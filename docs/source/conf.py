@@ -50,3 +50,7 @@ html_sidebars = {
 }
 
 html_baseurl = "https://nimvault.rgoswami.me/"
+
+# -- Discoverability and SEO -------------------------------------------------
+sitemap_url_scheme = "{link}"
+html_extra_path = ["robots.txt", "llms.txt", "llms-full.txt"]

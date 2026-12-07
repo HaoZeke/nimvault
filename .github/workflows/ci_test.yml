@@ -22,9 +22,9 @@ jobs:
           - nim-version: "binary:2.2.2"
             os: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: iffy/install-nim@v5
+      - uses: iffy/install-nim@5140e889e4be4eb366504640ea3699e073153efb # v5
         with:
           version: ${{ matrix.nim-version }}
         env:
