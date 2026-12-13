@@ -31,19 +31,19 @@ nim	appendFile	nimvault/manifest.html#appendFile,string,GpgConfig,string	proc ap
 nim	findAppendFile	nimvault/manifest.html#findAppendFile,string,GpgConfig,string	proc findAppendFile(repo: string; cfg: GpgConfig; id: string): string		160
 nim	dropAppendRecord	nimvault/manifest.html#dropAppendRecord,string,GpgConfig,string	proc dropAppendRecord(repo: string; cfg: GpgConfig; id: string)		169
 nim	sealKey	nimvault/manifest.html#sealKey,GpgConfig	proc sealKey(cfg: GpgConfig): string		180
-nim	loadSplitEntries	nimvault/manifest.html#loadSplitEntries,string,GpgConfig	proc loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;\n                 checkPresent = false): tuple[entries: seq[VaultEntry],\n    deks: DekTable, unread, unparsed: int]		235
-nim	saveEntryRecord	nimvault/manifest.html#saveEntryRecord,string,GpgConfig,VaultEntry,string	proc saveEntryRecord(repo: string; cfg: GpgConfig; e: VaultEntry; dek: string)		297
-nim	saveAppendRecord	nimvault/manifest.html#saveAppendRecord,string,GpgConfig,VaultEntry,string	proc saveAppendRecord(repo: string; cfg: GpgConfig; e: VaultEntry; dek: string)		336
-nim	saveSplitEntries	nimvault/manifest.html#saveSplitEntries,string,GpgConfig,seq[VaultEntry],DekTable	proc saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];\n                 deks: DekTable; force = false)		420
-nim	loadManifestMeta	nimvault/manifest.html#loadManifestMeta,string	proc loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();\n                 checkPresent = false; adoptUnsigned = false): tuple[\n    entries: seq[VaultEntry], sealKey: string, envelope: bool,\n    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]		445
-nim	loadManifest	nimvault/manifest.html#loadManifest,string	proc loadManifest(repo: string; verifySig = false; cfg = GpgConfig();\n             checkPresent = false): seq[VaultEntry]		568
-nim	saveManifest	nimvault/manifest.html#saveManifest,string,seq[VaultEntry],GpgConfig,string,DekTable	proc saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;\n             sealKey = ""; envelope = false;\n             knownDeks: DekTable = initTable[string, string]();\n             haveDeks = false; splitEntries = true)		573
-nim	saveManifestKeep	nimvault/manifest.html#saveManifestKeep,string,seq[VaultEntry],GpgConfig	proc saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;\n                 envelope = false)		626
-nim	blobIndexExists	nimvault/manifest.html#blobIndexExists,string	proc blobIndexExists(repo: string): bool		637
-nim	readBlobIndex	nimvault/manifest.html#readBlobIndex,string	proc readBlobIndex(repo: string): Table[string, string]		640
-nim	noteBlob	nimvault/manifest.html#noteBlob,string,string,string	proc noteBlob(repo, id, hash: string)		671
-nim	forgetBlob	nimvault/manifest.html#forgetBlob,string,string	proc forgetBlob(repo, id: string)		682
-nim	payloadBlobHashes	nimvault/manifest.html#payloadBlobHashes,string	proc payloadBlobHashes(repo: string): Table[string, string]		689
-nim	readDigestFile	nimvault/manifest.html#readDigestFile,string	proc readDigestFile(path: string): Table[string, string]		715
-nim	writeDigestFile	nimvault/manifest.html#writeDigestFile,string,seq[]	proc writeDigestFile(path: string; rows: seq[(string, string)])		727
-nim	vaultCipherDigests	nimvault/manifest.html#vaultCipherDigests,string	proc vaultCipherDigests(repo: string): seq[(string, string)]		739
+nim	loadSplitEntries	nimvault/manifest.html#loadSplitEntries,string,GpgConfig	proc loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;\n                 checkPresent = false): tuple[entries: seq[VaultEntry],\n    deks: DekTable, unread, unparsed: int]		213
+nim	saveEntryRecord	nimvault/manifest.html#saveEntryRecord,string,GpgConfig,VaultEntry,string	proc saveEntryRecord(repo: string; cfg: GpgConfig; e: VaultEntry; dek: string)		306
+nim	saveAppendRecord	nimvault/manifest.html#saveAppendRecord,string,GpgConfig,VaultEntry,string	proc saveAppendRecord(repo: string; cfg: GpgConfig; e: VaultEntry; dek: string)		345
+nim	saveSplitEntries	nimvault/manifest.html#saveSplitEntries,string,GpgConfig,seq[VaultEntry],DekTable	proc saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];\n                 deks: DekTable; force = false)		430
+nim	loadManifestMeta	nimvault/manifest.html#loadManifestMeta,string	proc loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();\n                 checkPresent = false; adoptUnsigned = false): tuple[\n    entries: seq[VaultEntry], sealKey: string, envelope: bool,\n    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]		455
+nim	loadManifest	nimvault/manifest.html#loadManifest,string	proc loadManifest(repo: string; verifySig = false; cfg = GpgConfig();\n             checkPresent = false): seq[VaultEntry]		578
+nim	saveManifest	nimvault/manifest.html#saveManifest,string,seq[VaultEntry],GpgConfig,string,DekTable	proc saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;\n             sealKey = ""; envelope = false;\n             knownDeks: DekTable = initTable[string, string]();\n             haveDeks = false; splitEntries = true)		583
+nim	saveManifestKeep	nimvault/manifest.html#saveManifestKeep,string,seq[VaultEntry],GpgConfig	proc saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;\n                 envelope = false)		636
+nim	blobIndexExists	nimvault/manifest.html#blobIndexExists,string	proc blobIndexExists(repo: string): bool		647
+nim	readBlobIndex	nimvault/manifest.html#readBlobIndex,string	proc readBlobIndex(repo: string): Table[string, string]		650
+nim	noteBlob	nimvault/manifest.html#noteBlob,string,string,string	proc noteBlob(repo, id, hash: string)		681
+nim	forgetBlob	nimvault/manifest.html#forgetBlob,string,string	proc forgetBlob(repo, id: string)		692
+nim	payloadBlobHashes	nimvault/manifest.html#payloadBlobHashes,string	proc payloadBlobHashes(repo: string): Table[string, string]		699
+nim	readDigestFile	nimvault/manifest.html#readDigestFile,string	proc readDigestFile(path: string): Table[string, string]		725
+nim	writeDigestFile	nimvault/manifest.html#writeDigestFile,string,seq[]	proc writeDigestFile(path: string; rows: seq[(string, string)])		737
+nim	vaultCipherDigests	nimvault/manifest.html#vaultCipherDigests,string	proc vaultCipherDigests(repo: string): seq[(string, string)]		749

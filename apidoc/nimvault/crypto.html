@@ -153,6 +153,14 @@
   <li><a class="reference" href="#publishSigned%2CGpgConfig%2Cstring%2Cstring" title="publishSigned(cfg: GpgConfig; tmp, dest: string)">publishSigned(cfg: GpgConfig; tmp, dest: string)</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">recalledRecord
+  <li><a class="reference" href="#recalledRecord%2CGpgConfig%2Cstring" title="recalledRecord(cfg: GpgConfig; path: string): string">recalledRecord(cfg: GpgConfig; path: string): string</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">rememberRecord
+  <li><a class="reference" href="#rememberRecord%2CGpgConfig%2Cstring%2Cstring" title="rememberRecord(cfg: GpgConfig; path, plain: string)">rememberRecord(cfg: GpgConfig; path, plain: string)</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">renameOver
   <li><a class="reference" href="#renameOver%2Cstring%2Cstring" title="renameOver(src, dest: string)">renameOver(src, dest: string)</a></li>
 
@@ -507,6 +515,30 @@
 </div>
 
 </div>
+<div id="recalledRecord-procs-all">
+  <div id="recalledRecord,GpgConfig,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#recalledRecord%2CGpgConfig%2Cstring"><span class="Identifier">recalledRecord</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">KeyError</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    The cached plaintext of <tt class="docutils literal"><span class="pre"><span class="Identifier">path</span></span></tt> when the file has not moved since this identity read it; empty otherwise.
+    
+  </dd>
+</div>
+
+</div>
+<div id="rememberRecord-procs-all">
+  <div id="rememberRecord,GpgConfig,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#rememberRecord%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">rememberRecord</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">path</span><span class="Other">,</span> <span class="Identifier">plain</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    
+    
+  </dd>
+</div>
+
+</div>
 <div id="renameOver-procs-all">
   <div id="renameOver,string,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#renameOver%2Cstring%2Cstring"><span class="Identifier">renameOver</span></a><span class="Other">(</span><span class="Identifier">src</span><span class="Other">,</span> <span class="Identifier">dest</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
@@ -663,7 +695,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-13 03:59:57 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-13 08:29:04 UTC</small>
       </div>
     </div>
   </div>
