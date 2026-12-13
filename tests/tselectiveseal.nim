@@ -174,6 +174,42 @@ Expire-Date: 0
       doAssert loadDeks(f.repo, f.cfg)[hiddenId] == hiddenKey
       doAssert get(f.repo, f.paths[0], f.cfg) == "selected change"
 
+    test "a selected seal decrypts each record once":
+      let f = fixture(keyId, fingerprint)
+      defer: removeDir(f.repo)
+      let shimDir = createTempDir("nimvault_selected_", "_shim")
+      defer: removeDir(shimDir)
+      let log = shimDir / "calls.log"
+      let realGpg = findExe("gpg")
+      doAssert realGpg.len > 0
+      writeFile(shimDir / "gpg",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " & log.quoteShell &
+        "\nexec " & realGpg.quoteShell & " \"$@\"\n")
+      setFilePermissions(shimDir / "gpg", {fpUserRead, fpUserWrite, fpUserExec})
+      writeFile(f.paths[0], "counted change")
+      let oldPath = getEnv("PATH")
+      putEnv("PATH", shimDir & ":" & oldPath)
+      try:
+        seal(f.repo, f.cfg, only = @[f.paths[0]])
+      finally:
+        putEnv("PATH", oldPath)
+      let calls = readFile(log)
+      let recordPrefix = entryDir(f.repo) & "/"
+      var recordReads, keyListings = 0
+      for line in calls.splitLines:
+        let words = line.splitWhitespace()
+        if "-d" in words and recordPrefix in line:
+          inc recordReads
+        if "--list-keys" in words:
+          inc keyListings
+      # Three records, each read by exactly one gpg, however many times the
+      # command walks the manifest. The signer lookups are per load, not per
+      # record: two specs for the records and two for the stub manifest.
+      doAssert recordReads == 3, calls
+      doAssert keyListings <= 4, calls
+      doAssert get(f.repo, f.paths[0], f.cfg) == "counted change"
+      doAssert get(f.repo, f.paths[1], f.cfg) == "original:second.txt"
+
     test "force and repeated normalized selectors affect one entry":
       let f = fixture(keyId, fingerprint)
       defer: removeDir(f.repo)
