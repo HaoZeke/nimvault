@@ -3,7 +3,8 @@
 ## Kept in its own module so neither backend has to know the other exists, and
 ## so the choice is made in exactly one place rather than at each call site.
 
-import std/[os, osproc, streams, strformat, strutils, posix, sysrand]
+import std/[os, osproc, streams, strformat, strutils, posix, sysrand, tables,
+            times]
 from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecrypt, gpgDecryptToString,
                   gpgStatusHas, gpgParallelism, sha256sum, gpgVerdict, vaultSigners,
                   gpgAgentRefused,
@@ -279,6 +280,37 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
       result[i] = (gpgDecryptToString(cfg, paths[i], verifySig, checkPresent), "")
     except CatchableError as err:
       result[i] = ("", err.msg)
+
+var recordCache {.threadvar.}: Table[string, tuple[mtime: times.Time, plain: string]]
+  ## Plaintext of the split records this process decrypted, with the
+  ## modification time each was read at. A record rewritten since is read
+  ## again. Only a read that checks no signature may be answered from here:
+  ## a load that verifies always decrypts, so the cache never stands in for
+  ## a signature check.
+
+proc recordCacheKey(cfg: GpgConfig, path: string): string =
+  ## What one identity could open says nothing about another, so the key
+  ## carries the keyring and the age identity next to the path. A process
+  ## that switches either (a library caller, the tests) reads again.
+  getEnv("GNUPGHOME") & "\n" & cfg.backend & "\n" & cfg.identity & "\n" & path
+
+proc rememberRecord*(cfg: GpgConfig, path, plain: string) =
+  try:
+    recordCache[recordCacheKey(cfg, path)] = (getLastModificationTime(path), plain)
+  except OSError:
+    discard
+
+proc recalledRecord*(cfg: GpgConfig, path: string): string =
+  ## The cached plaintext of `path` when the file has not moved since this
+  ## identity read it; empty otherwise.
+  let key = recordCacheKey(cfg, path)
+  if not recordCache.hasKey(key):
+    return ""
+  let (mtime, plain) = recordCache[key]
+  try:
+    if getLastModificationTime(path) == mtime: plain else: ""
+  except OSError:
+    ""
 
 proc effectiveSigner*(cfg: GpgConfig): string =
   ## An empty signer means the config was built without going through

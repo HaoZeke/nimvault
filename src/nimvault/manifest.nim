@@ -1,6 +1,6 @@
 ## Vault manifest operations: entry types, load/save, ID generation.
 
-import std/[os, strutils, strformat, sysrand, tables, sets, times, algorithm]
+import std/[os, strutils, strformat, sysrand, tables, sets, algorithm]
 import ./gpg
 import ./crypto
 import ./dek
@@ -210,28 +210,6 @@ proc parseEntryPlain(plain: string): tuple[ok: bool, entry: VaultEntry, dek: str
   if not got:
     result.ok = false
 
-var recordCache {.threadvar.}: Table[string, tuple[mtime: Time, plain: string]]
-  ## Plaintext of the split records this process decrypted, by path, with
-  ## the modification time it was read at. A record rewritten since is read
-  ## again.
-
-proc rememberRecord(path, plain: string) =
-  try:
-    recordCache[path] = (getLastModificationTime(path), plain)
-  except OSError:
-    discard
-
-proc recalledRecord(path: string): string =
-  ## The cached plaintext of `path` when the file has not moved since it
-  ## was read; empty otherwise.
-  if not recordCache.hasKey(path):
-    return ""
-  let (mtime, plain) = recordCache[path]
-  try:
-    if getLastModificationTime(path) == mtime: plain else: ""
-  except OSError:
-    ""
-
 proc loadSplitEntries*(repo: string, cfg: GpgConfig,
                        verifySig = false,
                        checkPresent = false): tuple[entries: seq[VaultEntry],
@@ -255,6 +233,7 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
       ("no identity matched" in low) or ("no identities matched" in low)
     else:
       gpgNoSecretKey(msg)
+  var paths: seq[string] = @[]
   for kind, path in walkDir(dir):
     if kind != pcFile:
       continue
@@ -263,21 +242,50 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
       continue
     if name.endsWith(".sig"):
       continue
-    let work = privateWorkDir()
-    let snap = work / ("record" &
-      (if name.endsWith(".age"): ".age" else: ".gpg"))
-    var plain = ""
-    var err = ""
-    try:
-      writeFile(snap, readFile(path))
-      let sig = path & ".sig"
-      if fileExists(sig):
-        writeFile(snap & ".sig", readFile(sig))
-      plain = verifyAndDecryptToString(cfg, snap, verifySig, checkPresent)
-    except CatchableError as problem:
-      err = problem.msg
-    finally:
-      discardPrivate(work)
+    paths.add(path)
+  var plains = newSeq[string](paths.len)
+  var errs = newSeq[string](paths.len)
+  # A command loads the records several times: once verified, then again
+  # from the save path with no signature asked for. Those later reads take
+  # what this process already decrypted. A load that verifies never does.
+  let unverified = not (verifySig or checkPresent)
+  var pending: seq[int] = @[]
+  for i, path in paths:
+    let cached = if unverified: recalledRecord(cfg, path) else: ""
+    if cached.len > 0:
+      plains[i] = cached
+    else:
+      pending.add(i)
+  if pending.len > 0 and not cfg.usesAge and cfg.effectiveSigner == "gpg":
+    # The signature is inside the ciphertext, so one gpg reads each record
+    # once and there is no detached file to keep in step with it. The
+    # allowed signers are resolved once for the batch, and the records are
+    # decrypted `gpgParallelism()` at a time.
+    var batch: seq[string] = @[]
+    for i in pending:
+      batch.add(paths[i])
+    let got = decryptManyToString(cfg, batch, verifySig, checkPresent)
+    for k, i in pending:
+      plains[i] = got[k].plain
+      errs[i] = got[k].err
+  else:
+    for i in pending:
+      let path = paths[i]
+      let work = privateWorkDir()
+      let snap = work / ("record" &
+        (if path.endsWith(".age"): ".age" else: ".gpg"))
+      try:
+        writeFile(snap, readFile(path))
+        let sig = path & ".sig"
+        if fileExists(sig):
+          writeFile(snap & ".sig", readFile(sig))
+        plains[i] = verifyAndDecryptToString(cfg, snap, verifySig, checkPresent)
+      except CatchableError as problem:
+        errs[i] = problem.msg
+      finally:
+        discardPrivate(work)
+  for i, path in paths:
+    let err = errs[i]
     if err.len > 0:
       if sigFailure(err):
         nvRaise(err, gpgFailureCode(err))
@@ -285,7 +293,8 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
         result.unread.inc
         continue
       nvRaise(err, gpgFailureCode(err))
-    rememberRecord(path, plain)
+    let plain = plains[i]
+    rememberRecord(cfg, path, plain)
     let parsed = parseEntryPlain(plain)
     if parsed.ok:
       result.entries.add(parsed.entry)
@@ -312,7 +321,7 @@ proc saveEntryRecord*(repo: string, cfg: GpgConfig, e: VaultEntry, dek: string) 
   finally:
     discardPrivate(work)
   publishSigned(cfg, tmp, dest)
-  rememberRecord(dest, content)
+  rememberRecord(cfg, dest, content)
 
 proc entryRecordUnchanged(repo: string, cfg: GpgConfig, e: VaultEntry,
                           dek: string): bool =
@@ -326,7 +335,7 @@ proc entryRecordUnchanged(repo: string, cfg: GpgConfig, e: VaultEntry,
   if path.len == 0:
     return false
   try:
-    let plain = recalledRecord(path)
+    let plain = recalledRecord(cfg, path)
     let parsed = parseEntryPlain(
       if plain.len > 0: plain else: decryptToString(cfg, path, false))
     parsed.ok and parsed.entry == e and parsed.dek == dek
@@ -366,7 +375,7 @@ proc saveAppendRecord*(repo: string, cfg: GpgConfig, e: VaultEntry, dek: string)
   syncPath(tmp)
   moveFile(tmp, dest)
   syncParentDir(dest)
-  rememberRecord(dest, content)
+  rememberRecord(cfg, dest, content)
 
 proc appendRecordUnchanged(repo: string, cfg: GpgConfig, e: VaultEntry,
                            dek: string): bool =
@@ -376,11 +385,11 @@ proc appendRecordUnchanged(repo: string, cfg: GpgConfig, e: VaultEntry,
   if path.len == 0:
     return false
   try:
-    let cached = recalledRecord(path)
+    let cached = recalledRecord(cfg, path)
     let plain = if cached.len > 0: cached
                 else: decryptToString(cfg, path, false)
     if cached.len == 0:
-      rememberRecord(path, plain)
+      rememberRecord(cfg, path, plain)
     let parsed = parseEntryPlain(plain)
     parsed.ok and parsed.entry == e and parsed.dek == dek
   except CatchableError:
@@ -404,13 +413,14 @@ proc loadAppendEntries(repo: string, cfg: GpgConfig): tuple[entries: seq[VaultEn
       continue
     if not (name.endsWith(".gpg") or name.endsWith(".age")):
       continue
-    var plain = ""
-    try:
-      plain = decryptToString(cfg, path, false)
-    except CatchableError:
-      result.unread.inc
-      continue
-    rememberRecord(path, plain)
+    var plain = recalledRecord(cfg, path)
+    if plain.len == 0:
+      try:
+        plain = decryptToString(cfg, path, false)
+      except CatchableError:
+        result.unread.inc
+        continue
+      rememberRecord(cfg, path, plain)
     let parsed = parseEntryPlain(plain)
     if parsed.ok:
       result.entries.add(parsed.entry)

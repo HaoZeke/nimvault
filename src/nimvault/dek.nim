@@ -264,6 +264,7 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
     let edir = dir / sub
     if not dirExists(edir):
       continue
+    var paths: seq[string] = @[]
     for kind, path in walkDir(edir):
       if kind != pcFile:
         continue
@@ -272,11 +273,25 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
         continue
       if not (name.endsWith(".gpg") or name.endsWith(".age")):
         continue
-      var plain = ""
-      try:
-        plain = decryptToString(cfg, path, false)
-      except CatchableError:
-        continue
+      paths.add(path)
+    # No signature is checked here, so a record this process has already
+    # decrypted is taken from the cache, and the rest go to gpg in one batch.
+    var plains = newSeq[string](paths.len)
+    var missing: seq[int] = @[]
+    for i, path in paths:
+      plains[i] = recalledRecord(cfg, path)
+      if plains[i].len == 0:
+        missing.add(i)
+    if missing.len > 0:
+      var batch: seq[string] = @[]
+      for i in missing:
+        batch.add(paths[i])
+      let got = decryptManyToString(cfg, batch, false)
+      for k, i in missing:
+        if got[k].err.len == 0:
+          plains[i] = got[k].plain
+          rememberRecord(cfg, paths[i], plains[i])
+    for plain in plains:
       for line in plain.splitLines:
         let s = line.strip()
         if s.len == 0 or s.startsWith("#"):

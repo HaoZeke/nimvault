@@ -1,0 +1,1 @@
+A command decrypts each split record once, in batches, and resolves the allowed signers once per load. A selected ``seal`` of one file in a vault of 267 entries drops from 809 gpg processes to under 300.
