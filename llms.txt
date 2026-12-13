@@ -1,0 +1,10 @@
+# nimvault
+
+> Encrypted repository secret and artifact vault CLI written in Nim.
+
+## Key Links
+
+- Documentation: https://nimvault.rgoswami.me/
+- Repository: https://github.com/HaoZeke/nimvault
+- Full technical overview: https://nimvault.rgoswami.me/llms-full.txt
+- Sitemap: https://nimvault.rgoswami.me/sitemap.xml
