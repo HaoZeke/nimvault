@@ -1,7 +1,8 @@
 ## GPG encryption/decryption and recipient resolution.
 
-import std/[os, osproc, strutils, strformat, streams, sequtils]
+import std/[os, osproc, strutils, strformat, sequtils, strtabs, posix]
 import checksums/sha2
+import ./fsat
 
 type
   NimvaultError* = object of CatchableError
@@ -30,6 +31,67 @@ proc nvRaise*(msg: string, code = 1) =
   let e = newException(NimvaultError, msg)
   e.code = if code <= 0: 1 else: code
   raise e
+
+proc scrubbedEnvKey(key: string): bool =
+  ## Dynamic linker and proxychains knobs. A static nimvault ignores
+  ## `LD_PRELOAD`; gpg, age, ssh-keygen and git do not, and they see the
+  ## passphrase on a pipe and the plaintext on stdout.
+  let k = key.toUpperAscii()
+  k == "LD_PRELOAD" or k == "LD_AUDIT" or k == "LD_LIBRARY_PATH" or
+    k == "LD_DEBUG" or k == "LD_PROFILE" or
+    k.startsWith("DYLD_") or k.startsWith("PROXYCHAINS_")
+
+proc childEnv*(): StringTableRef =
+  result = newStringTable()
+  for key, val in envPairs():
+    if not scrubbedEnvKey(key):
+      result[key] = val
+
+proc nvSpawn*(command: string, args: openArray[string],
+              options: set[ProcessOption]): Process =
+  ## `startProcess` with the loader/proxychains variables removed.
+  startProcess(command, args = args, env = childEnv(), options = options)
+
+proc prepareOwnedFile*(path: string) =
+  ## Make `path` a regular file mode 0600. A symlink already there is removed
+  ## and not followed, so a backend's `-o path` cannot be aimed at an inode
+  ## a malicious checkout planted (for example `.vault/manifest.gpg.tmp`).
+  if path.len == 0 or '\0' in path:
+    nvRaise("FATAL: invalid output path")
+  if symlinkExists(path):
+    removeFile(path)
+  var fd = posix.open(path.cstring,
+    posix.O_WRONLY or posix.O_CREAT or posix.O_EXCL or posix.O_CLOEXEC or
+    ONoFollow, 0o600.Mode)
+  if fd < 0 and posix.errno == posix.EEXIST:
+    fd = posix.open(path.cstring,
+      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+  if fd < 0:
+    nvRaise(&"FATAL: refusing to write {path}")
+  var st: Stat
+  if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode) or
+     posix.fchmod(fd, 0o600.Mode) != 0:
+    discard posix.close(fd)
+    nvRaise(&"FATAL: refusing to write {path}")
+  discard posix.close(fd)
+
+template withOwnedFd*(path: string, fd: untyped, body: untyped) =
+  ## `fd` is the regular file `prepareOwnedFile` just created. The child is
+  ## not given `path`, so it cannot follow a symlink swapped in afterwards.
+  prepareOwnedFile(path)
+  let fd = posix.open(path.cstring,
+    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+  if fd < 0:
+    nvRaise("FATAL: refusing to write " & path)
+  block:
+    var st: Stat
+    if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode):
+      discard posix.close(fd)
+      nvRaise("FATAL: refusing to write " & path)
+  try:
+    body
+  finally:
+    discard posix.close(fd)
 
 var nvQuiet* {.threadvar.}: bool  ## When true, suppress banners/echo (C ABI / MCP in-process)
 var nvNonInteractive* {.threadvar.}: bool
@@ -70,13 +132,13 @@ proc gpgSecretKeyPresent*(): bool =
     return secretKeyCache.present
   var present = false
   if findExe("gpg").len > 0:
-    let p = startProcess("gpg",
-      args = @["--batch", "--pinentry-mode", "error",
-               "--list-secret-keys", "--with-colons"],
-      options = {poUsePath, poStdErrToStdOut})
-    let output = p.outputStream.readAll()
-    discard p.waitForExit()
-    p.close()
+    let p = nvSpawn("gpg",
+      @["--batch", "--pinentry-mode", "error",
+        "--list-secret-keys", "--with-colons"],
+      {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, -1)
+    let output = got.output & got.err
     for line in output.splitLines:
       if line.startsWith("sec:") or line.startsWith("ssb:"):
         present = true
@@ -364,10 +426,10 @@ proc signerFingerprints*(specs: seq[string], secretOnly = false): seq[string] =
     var args = @["--batch", "--no-options", "--with-colons", "--fingerprint",
                  (if secretOnly: "--list-secret-keys" else: "--list-keys"), "--",
                  query]
-    let p = startProcess("gpg", args = args, options = {poUsePath, poStdErrToStdOut})
-    let listing = p.outputStream.readAll()
-    discard p.waitForExit()
-    p.close()
+    let p = nvSpawn("gpg", args, {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, -1)
+    let listing = got.output & got.err
     for key in parseListedKeys(listing):
       let fpr = normalizeHexSpec(if key.fpr.len > 0: key.fpr else: key.keyId)
       let ok =
@@ -460,16 +522,16 @@ proc gpgEncrypt*(cfg: GpgConfig, inPath, outPath: string) =
     "--trust-model", "always",
     "--local-user", signer,
     "--sign", "-e", "--recipient=" & cfg.recipient,
-    "--set-filename", "", "-o", outPath, "--", inPath]
+    "--set-filename", "", "-o", "-", "--", inPath]
   pinentryInsert(args)
-  let p = startProcess("gpg", args = args,
-    options = {poUsePath, poStdErrToStdOut})
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: gpg encrypt failed (exit {code}):\n{output}",
-            gpgFailureCode(output))
+  withOwnedFd(outPath, fd):
+    let p = nvSpawn("gpg", args, {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, fd)
+    if got.code != 0 or got.writeErr != 0:
+      shredRegular(outPath)
+      nvRaise(&"FATAL: gpg encrypt failed (exit {got.code}):\n{got.err}",
+              gpgFailureCode(got.err))
 
 proc gpgVerdict*(status, path: string, code: int, verifySig: bool,
                  allowed: seq[string], checkPresent = false): string =
@@ -515,13 +577,13 @@ proc holdsSecretKey(keyId: string): bool =
   ## only a stub.
   if keyId.len == 0 or not keyId.allIt(it in HexDigits):
     return false
-  let p = startProcess("gpg",
-    args = @["--batch", "--no-options", "--with-colons", "--list-secret-keys",
-             "--", keyId],
-    options = {poUsePath, poStdErrToStdOut})
-  let listing = p.outputStream.readAll()
-  discard p.waitForExit()
-  p.close()
+  let p = nvSpawn("gpg",
+    @["--batch", "--no-options", "--with-colons", "--list-secret-keys",
+      "--", keyId],
+    {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  let listing = got.output & got.err
   for line in listing.splitLines:
     let fields = line.split(':')
     if fields.len > 14 and fields[0] in ["sec", "ssb"] and
@@ -553,25 +615,34 @@ const gpgDecryptAttempts* = 3
 
 proc gpgDecrypt*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
   ## Decrypt a GPG-encrypted file to a target path. With `verifySig` the
-  ## signature must come from a key `cfg` names.
+  ## signature must come from a key `cfg` names. Plaintext is written to a
+  ## descriptor this process opened, not to a path gpg can follow.
   let allowed = if verifySig: vaultSigners(cfg) else: @[]
   var status = ""
   var code = 0
-  for attempt in 1 .. gpgDecryptAttempts:
-    var args = @[
-      "--batch", "--yes", "--quiet", "--status-fd", "2",
-      "-d", "-o", outPath, "--", inPath]
-    pinentryInsert(args)
-    let p = startProcess("gpg", args = args, options = {poUsePath})
-    discard p.outputStream.readAll()
-    status = p.errorStream.readAll()
-    code = p.waitForExit()
-    p.close()
-    if not gpgAgentRefused(status, code):
-      break
+  var writeErr = 0
+  withOwnedFd(outPath, fd):
+    for attempt in 1 .. gpgDecryptAttempts:
+      if posix.lseek(fd, 0, SEEK_SET) < 0 or posix.ftruncate(fd, 0) != 0:
+        nvRaise(&"FATAL: cannot reset {outPath}")
+      var args = @[
+        "--batch", "--yes", "--quiet", "--status-fd", "2",
+        "-d", "-o", "-", "--", inPath]
+      pinentryInsert(args)
+      let p = nvSpawn("gpg", args, {poUsePath})
+      var none = ""
+      let got = exchangeProcess(p, none, fd)
+      status = got.err
+      code = got.code
+      writeErr = got.writeErr
+      if not gpgAgentRefused(status, code):
+        break
   let problem = gpgVerdict(status, inPath, code, verifySig, allowed)
-  if problem.len > 0:
-    nvRaise(problem, gpgFailureCode(status))
+  if problem.len > 0 or writeErr != 0:
+    shredRegular(outPath)
+    if problem.len > 0:
+      nvRaise(problem, gpgFailureCode(status))
+    nvRaise(&"FATAL: gpg decrypt failed writing {outPath}")
 
 proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
                          checkPresent = false): string =
@@ -580,17 +651,20 @@ proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
   var code = 0
   for attempt in 1 .. gpgDecryptAttempts:
     var args = @[
-      "--batch", "--yes", "--quiet", "--status-fd", "2", "-d", "--", inPath]
+      "--batch", "--yes", "--quiet", "--status-fd", "2", "-d", "-o", "-", "--", inPath]
     pinentryInsert(args)
-    let p = startProcess("gpg", args = args, options = {poUsePath})
-    result = p.outputStream.readAll()
-    status = p.errorStream.readAll()
-    code = p.waitForExit()
-    p.close()
+    let p = nvSpawn("gpg", args, {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, -1)
+    result = got.output
+    status = got.err
+    code = got.code
     if not gpgAgentRefused(status, code):
       break
+    burnString(result)
   let problem = gpgVerdict(status, inPath, code, verifySig, allowed, checkPresent)
   if problem.len > 0:
+    burnString(result)
     nvRaise(problem, gpgFailureCode(status))
 
 proc gpgParallelism*(): int =

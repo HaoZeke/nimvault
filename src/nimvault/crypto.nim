@@ -3,38 +3,53 @@
 ## Kept in its own module so neither backend has to know the other exists, and
 ## so the choice is made in exactly one place rather than at each call site.
 
-import std/[os, osproc, streams, strformat, strutils, posix, sysrand, tables,
-            times]
+import std/[os, osproc, strformat, strutils, posix, sysrand, tables]
 from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecrypt, gpgDecryptToString,
                   gpgStatusHas, gpgParallelism, sha256sum, gpgVerdict, vaultSigners,
-                  gpgAgentRefused,
+                  gpgAgentRefused, nvSpawn, prepareOwnedFile, withOwnedFd,
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
 from ./age import ageEncrypt, ageDecrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
                   sshVerify, ageBinary, ageIdentityPath
-from ./fsat import ONoFollow
+from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString
+
+proc openOwnerDir(dir: string, create: bool): cint =
+  ## Directory fd for `dir`, mode 0700, owned by this uid. `O_NOFOLLOW` plus
+  ## `fchmod` on that fd: a path `chmod` after `lstat` can be swung onto a
+  ## symlink in between, and `chmod` follows it.
+  if dir.len == 0 or '\0' in dir:
+    nvRaise("FATAL: invalid directory")
+  if symlinkExists(dir):
+    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+  if not dirExists(dir):
+    if not create:
+      nvRaise(&"FATAL: directory does not exist: {dir}")
+    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
+      nvRaise(&"FATAL: cannot create runtime directory: {dir}")
+  if symlinkExists(dir):
+    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+  result = posix.open(dir.cstring,
+    posix.O_RDONLY or ODirectory or ONoFollow or posix.O_CLOEXEC)
+  if result < 0:
+    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+  var st: posix.Stat
+  if posix.fstat(result, st) != 0:
+    discard posix.close(result)
+    nvRaise(&"FATAL: cannot stat runtime directory: {dir}")
+  if not posix.S_ISDIR(st.st_mode):
+    discard posix.close(result)
+    nvRaise(&"FATAL: runtime directory is not a directory: {dir}")
+  if st.st_uid != posix.getuid():
+    discard posix.close(result)
+    nvRaise(&"FATAL: runtime directory is not owned by this user: {dir}")
+  if posix.fchmod(result, 0o700.Mode) != 0:
+    discard posix.close(result)
+    nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
 
 proc ensureOwnerDir*(dir: string) =
   ## Create `dir` mode 0700, or tighten a directory this user already owns.
   ## A symlink or another uid's directory is refused: plaintext and data keys
   ## are written underneath it.
-  if symlinkExists(dir):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  if not dirExists(dir):
-    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
-      nvRaise(&"FATAL: cannot create runtime directory: {dir}")
-  if symlinkExists(dir):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  var st: posix.Stat
-  if posix.lstat(dir.cstring, st) != 0:
-    nvRaise(&"FATAL: cannot stat runtime directory: {dir}")
-  if posix.S_ISLNK(st.st_mode):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  if not posix.S_ISDIR(st.st_mode):
-    nvRaise(&"FATAL: runtime directory is not a directory: {dir}")
-  if st.st_uid != posix.getuid():
-    nvRaise(&"FATAL: runtime directory is not owned by this user: {dir}")
-  if posix.chmod(dir.cstring, 0o700.Mode) != 0:
-    nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
+  discard posix.close(openOwnerDir(dir, true))
 
 proc privateWorkDir*(): string =
   ## Owner-only directory for plaintext and data keys that must not land in
@@ -47,46 +62,32 @@ proc privateWorkDir*(): string =
     else: getTempDir() / &"nimvault-{getuid()}"
   ensureOwnerDir(parent)
   var buf: array[8, byte]
-  doAssert urandom(buf)
+  if not urandom(buf):
+    nvRaise("FATAL: cannot read random bytes for a work directory")
   var id = ""
   for b in buf:
     id.add(b.toHex(2).toLowerAscii())
   result = parent / id
   if posix.mkdir(result.cstring, 0o700.Mode) != 0:
     nvRaise(&"FATAL: cannot create work directory: {result}")
-  setFilePermissions(result, {fpUserRead, fpUserWrite, fpUserExec})
+  discard posix.close(openOwnerDir(result, false))
 
 proc shredFile*(path: string) =
   ## Overwrite a regular file, then unlink it. A symlink is unlinked and not
   ## followed. Best effort: a filesystem that keeps old blocks can still
-  ## recover them.
-  if path.len == 0:
-    return
-  if symlinkExists(path):
-    try: removeFile(path) except CatchableError: discard
-    return
-  if not fileExists(path):
-    return
-  let fd = posix.open(path.cstring, posix.O_WRONLY or ONoFollow)
-  if fd >= 0:
-    var left = getFileSize(path)
-    var buf: array[8192, byte]
-    while left > 0:
-      let n = min(left.int, buf.len)
-      if not urandom(buf):
-        for i in 0 ..< buf.len: buf[i] = 0
-      let w = posix.write(fd, addr buf[0], n)
-      if w <= 0: break
-      left -= w
-    discard posix.fsync(fd)
-    discard posix.close(fd)
-  try: removeFile(path) except CatchableError: discard
+  ## recover them. Size comes from the descriptor: `getFileSize` follows a
+  ## name that may no longer be the inode we opened, and `O_WRONLY` on a FIFO
+  ## blocks.
+  shredRegular(path)
 
 proc discardPrivate*(dir: string) =
   ## Shred files under a work directory this process created, then remove it.
   if dir.len == 0 or symlinkExists(dir) or not dirExists(dir):
     return
-  for path in walkDirRec(dir, yieldFilter = {pcFile, pcLinkToFile}):
+  # `followFilter = {}` so a directory symlink planted under the work dir is
+  # not descended into. The default follows directories.
+  for path in walkDirRec(dir, yieldFilter = {pcFile, pcLinkToFile},
+                         followFilter = {}):
     shredFile(path)
   try: removeDir(dir) except CatchableError: discard
 
@@ -100,6 +101,12 @@ proc publishPending*(src, dest: string) =
   ## the record pointing at ciphertext that is no longer on disk.
   if renameAt(src.cstring, dest.cstring) != 0:
     nvRaise(&"FATAL: could not publish blob {dest}")
+
+proc renameReplace*(src, dest: string) =
+  ## `rename(2)` only. `moveFile` follows a symlink at `dest` when the two
+  ## paths are on different devices and it falls back to a copy.
+  if renameAt(src.cstring, dest.cstring) != 0:
+    nvRaise(&"FATAL: could not replace {dest}")
 
 proc renameOver*(src, dest: string) =
   ## `rename` replaces `dest` even when `dest` is a symlink, and does not
@@ -122,10 +129,11 @@ template withPrivateUmask*(body: untyped) =
 proc ensureVaultDir*(repo: string) =
   ## `.vault/` holds ciphertext, but a crash can leave a plaintext sidecar
   ## in it. Mode 0700 means another uid on the box cannot scoop that file.
+  ## `createDir` is mode 0777 masked by umask (0755 when umask is 022) and
+  ## `setFilePermissions` follows a symlink, so a `.vault` symlink both
+  ## widens the target and is chmod'd. Create 0700 and fchmod the fd.
   let d = repo / ".vault"
-  if not dirExists(d):
-    createDir(d)
-  setFilePermissions(d, {fpUserRead, fpUserWrite, fpUserExec})
+  discard posix.close(openOwnerDir(d, true))
 
 proc syncPath*(path: string) =
   ## Flush `path` to stable storage. Best effort: a file system that refuses
@@ -138,7 +146,7 @@ proc syncPath*(path: string) =
   ## suggests (Bornholt et al., ASPLOS 2016, doi:10.1145/2872362.2872406;
   ## Chidambaram et al., SOSP 2013, doi:10.1145/2517349.2522726), so the
   ## durability is made explicit rather than assumed.
-  let fd = posix.open(path.cstring, O_RDONLY)
+  let fd = posix.open(path.cstring, O_RDONLY or ONoFollow or O_CLOEXEC)
   if fd < 0:
     return
   discard fsync(fd)
@@ -236,6 +244,9 @@ proc decryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
 type Decrypted* = tuple[plain, err: string]
   ## One file's plaintext, or the message `decryptToString` would have raised.
 
+proc verifyAndDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
+                               checkPresent = false): string
+
 proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
                           verifySig = false, checkPresent = false): seq[Decrypted] =
   ## `decryptToString` over many small files, in the same order, with no
@@ -248,7 +259,12 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
   if cfg.usesAge:
     for i, path in paths:
       try:
-        result[i] = (ageDecryptToString(cfg, path), "")
+        let plain =
+          if verifySig or checkPresent:
+            verifyAndDecryptToString(cfg, path, verifySig, checkPresent)
+          else:
+            ageDecryptToString(cfg, path)
+        result[i] = (plain, "")
       except CatchableError as err:
         result[i] = ("", err.msg)
     return
@@ -260,33 +276,51 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
     var procs: seq[(int, Process)] = @[]
     for i in start .. stop:
       var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
-                   "-d", "--", paths[i]]
+                   "-d", "-o", "-", "--", paths[i]]
       pinentryInsert(args)
-      procs.add((i, startProcess("gpg", args = args, options = {poUsePath})))
+      procs.add((i, nvSpawn("gpg", args, {poUsePath})))
     for (i, p) in procs:
-      let plain = p.outputStream.readAll()
-      let status = p.errorStream.readAll()
-      let code = p.waitForExit()
-      p.close()
-      if gpgAgentRefused(status, code):
+      var none = ""
+      let got = exchangeProcess(p, none, -1)
+      if gpgAgentRefused(got.err, got.code):
         # Retried alone below: the refusal comes from concurrent decrypts.
+        var dropped = got.output
+        burnString(dropped)
         retry.add(i)
         continue
-      let problem = gpgVerdict(status, paths[i], code, verifySig, allowed,
+      let problem = gpgVerdict(got.err, paths[i], got.code, verifySig, allowed,
                                checkPresent)
-      result[i] = if problem.len > 0: ("", problem) else: (plain, "")
+      if problem.len > 0:
+        var dropped = got.output
+        burnString(dropped)
+        result[i] = ("", problem)
+      else:
+        result[i] = (got.output, "")
   for i in retry:
     try:
       result[i] = (gpgDecryptToString(cfg, paths[i], verifySig, checkPresent), "")
     except CatchableError as err:
       result[i] = ("", err.msg)
 
-var recordCache {.threadvar.}: Table[string, tuple[mtime: times.Time, plain: string]]
-  ## Plaintext of the split records this process decrypted, with the
-  ## modification time each was read at. A record rewritten since is read
-  ## again. Only a read that checks no signature may be answered from here:
-  ## a load that verifies always decrypts, so the cache never stands in for
-  ## a signature check.
+type RecordStamp = tuple[dev, ino, size, mtimeSec, mtimeNsec,
+                       ctimeSec, ctimeNsec: int64]
+
+proc recordStamp(path: string): RecordStamp =
+  ## Identity of the inode we decrypted, not just mtime. `utimensat` restores
+  ## mtime and leaves ctime changed; a rename-replace changes the inode.
+  var st: posix.Stat
+  if posix.stat(path.cstring, st) != 0:
+    raiseOSError(osLastError())
+  (st.st_dev.int64, st.st_ino.int64, st.st_size.int64,
+   st.st_mtim.tv_sec.int64, st.st_mtim.tv_nsec.int64,
+   st.st_ctim.tv_sec.int64, st.st_ctim.tv_nsec.int64)
+
+var recordCache {.threadvar.}: Table[string, tuple[stamp: RecordStamp, plain: string]]
+  ## Plaintext of the split records this process decrypted, with the inode
+  ## stamp each was read at. A record rewritten since is read again. Only a
+  ## read that checks no signature may be answered from here: a load that
+  ## verifies always decrypts, so the cache never stands in for a signature
+  ## check.
 
 proc recordCacheKey(cfg: GpgConfig, path: string): string =
   ## What one identity could open says nothing about another, so the key
@@ -296,7 +330,7 @@ proc recordCacheKey(cfg: GpgConfig, path: string): string =
 
 proc rememberRecord*(cfg: GpgConfig, path, plain: string) =
   try:
-    recordCache[recordCacheKey(cfg, path)] = (getLastModificationTime(path), plain)
+    recordCache[recordCacheKey(cfg, path)] = (recordStamp(path), plain)
   except OSError:
     discard
 
@@ -306,9 +340,9 @@ proc recalledRecord*(cfg: GpgConfig, path: string): string =
   let key = recordCacheKey(cfg, path)
   if not recordCache.hasKey(key):
     return ""
-  let (mtime, plain) = recordCache[key]
+  let (stamp, plain) = recordCache[key]
   try:
-    if getLastModificationTime(path) == mtime: plain else: ""
+    if recordStamp(path) == stamp: plain else: ""
   except OSError:
     ""
 
@@ -351,8 +385,11 @@ proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
   syncPath(tmp)
   if fileExists(tmpSig):
     syncPath(tmpSig)
-    moveFile(tmpSig, dest & ".sig")
-  moveFile(tmp, dest)
+    # `moveFile` copies through a symlink when rename returns EXDEV.
+    if renameAt(tmpSig.cstring, (dest & ".sig").cstring) != 0:
+      nvRaise(&"FATAL: could not publish signature {dest}.sig")
+  if renameAt(tmp.cstring, dest.cstring) != 0:
+    nvRaise(&"FATAL: could not publish {dest}")
   syncParentDir(dest)
 
 proc verifyManifest*(cfg: GpgConfig, path: string, requireSig: bool,
@@ -406,30 +443,32 @@ proc signaturesInBand*(cfg: GpgConfig): bool =
 proc decryptProcess*(cfg: GpgConfig, inPath, outPath: string): Process =
   ## Spawn a decryption of inPath to outPath. Both backends decrypt as a
   ## subprocess with the same shape, which is what lets the batching in
-  ## `unseal` and `status` stay backend-agnostic.
+  ## `unseal` and `status` stay backend-agnostic. The output file is created
+  ## here, mode 0600 and not a symlink, before `-o` names it.
+  prepareOwnedFile(outPath)
   if cfg.usesAge:
-    startProcess(ageBinary(),
-      args = @["-d", "-i", ageIdentityPath(cfg), "-o", outPath, "--", inPath],
-      options = {poUsePath})
+    nvSpawn(ageBinary(),
+      @["-d", "-i", ageIdentityPath(cfg), "-o", outPath, "--", inPath],
+      {poUsePath})
   else:
     var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
                  "-d", "-o", outPath, "--", inPath]
     pinentryInsert(args)
-    startProcess("gpg", args = args, options = {poUsePath})
+    nvSpawn("gpg", args, {poUsePath})
 
 proc decryptStream*(cfg: GpgConfig, inPath: string): Process =
   ## Spawn a decryption of `inPath` that writes the plaintext to stdout and,
   ## for gpg, its status lines to stderr. Where the bytes land is the
   ## caller's choice, so no path is handed to the backend.
   if cfg.usesAge:
-    startProcess(ageBinary(),
-      args = @["-d", "-i", ageIdentityPath(cfg), "--", inPath],
-      options = {poUsePath})
+    nvSpawn(ageBinary(),
+      @["-d", "-i", ageIdentityPath(cfg), "--", inPath],
+      {poUsePath})
   else:
     var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
-                 "-d", "--", inPath]
+                 "-d", "-o", "-", "--", inPath]
     pinentryInsert(args)
-    startProcess("gpg", args = args, options = {poUsePath})
+    nvSpawn("gpg", args, {poUsePath})
 
 proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
                     inPath, outPath: string, sign = true) =
@@ -454,14 +493,14 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
         nvRaise("FATAL: invalid recipient")
       args.add("-r")
       args.add(r)
-    args.add(@["-o", outPath, "--", inPath])
-    let p = startProcess(ageBinary(), args = args,
-                         options = {poUsePath, poStdErrToStdOut})
-    let output = p.outputStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      nvRaise(&"FATAL: age encrypt failed (exit {code}):\n{output}")
+    args.add(@["--", inPath])
+    withOwnedFd(outPath, fd):
+      let p = nvSpawn(ageBinary(), args, {poUsePath})
+      var none = ""
+      let got = exchangeProcess(p, none, fd)
+      if got.code != 0 or got.writeErr != 0:
+        shredRegular(outPath)
+        nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
   else:
     args.add(@["--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
                "--trust-model", "always"])
@@ -474,22 +513,30 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
       if r.len == 0 or r[0] == '-' or '\n' in r or '\r' in r or '\0' in r:
         nvRaise("FATAL: invalid recipient")
       args.add("--recipient=" & r)
-    args.add(@["--set-filename", "", "-o", outPath, "--", inPath])
-    let p = startProcess("gpg", args = args,
-                         options = {poUsePath, poStdErrToStdOut})
-    let output = p.outputStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      nvRaise(&"FATAL: gpg encrypt failed (exit {code}):\n{output}",
-              gpgFailureCode(output))
+    args.add(@["--set-filename", "", "-o", "-", "--", inPath])
+    withOwnedFd(outPath, fd):
+      let p = nvSpawn("gpg", args, {poUsePath})
+      var none = ""
+      let got = exchangeProcess(p, none, fd)
+      if got.code != 0 or got.writeErr != 0:
+        shredRegular(outPath)
+        nvRaise(&"FATAL: gpg encrypt failed (exit {got.code}):\n{got.err}",
+                gpgFailureCode(got.err))
+
+proc rejectOperand(value, what: string) =
+  if value.len == 0 or value[0] == '-' or '\n' in value or '\r' in value or
+     '\0' in value:
+    nvRaise(&"FATAL: invalid {what}")
 
 proc encryptProcess*(cfg: GpgConfig, inPath, outPath: string): Process =
+  prepareOwnedFile(outPath)
   if cfg.usesAge:
-    startProcess(ageBinary(),
-      args = @["-r", cfg.recipient, "-o", outPath, "--", inPath],
-      options = {poUsePath, poStdErrToStdOut})
+    rejectOperand(cfg.recipient, "recipient")
+    nvSpawn(ageBinary(),
+      @["-r", cfg.recipient, "-o", outPath, "--", inPath],
+      {poUsePath})
   else:
+    rejectOperand(cfg.recipient, "recipient")
     let signer = signingKey(cfg)
     var args = @[
       "--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
@@ -498,4 +545,4 @@ proc encryptProcess*(cfg: GpgConfig, inPath, outPath: string): Process =
       "--sign", "-e", "--recipient=" & cfg.recipient,
       "--set-filename", "", "-o", outPath, "--", inPath]
     pinentryInsert(args)
-    startProcess("gpg", args = args, options = {poUsePath, poStdErrToStdOut})
+    nvSpawn("gpg", args, {poUsePath})
