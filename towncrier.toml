@@ -2,7 +2,7 @@
 directory = "docs/newsfragments"
 filename = "CHANGELOG.rst"
 name = "nimvault"
-version = "0.5.5"
+version = "0.5.6"
 
 [[tool.towncrier.type]]
 directory = "security"

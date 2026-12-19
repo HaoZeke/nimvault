@@ -4,6 +4,14 @@ Changelog
 
 .. towncrier release notes start
 
+nimvault 0.5.6 (2026-12-19)
+===========================
+
+Security
+--------
+
+- Harden age/GPG command execution, key derivation, file locking, and O_NOFOLLOW vault writes against symlink and argument injection.
+
 nimvault 0.5.5 (2026-11-19)
 ===========================
 
