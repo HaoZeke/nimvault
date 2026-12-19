@@ -19,16 +19,27 @@
 ## 3. a `.nimvault` pointer file in the current git repository
 ## 4. the current git repository, which is the behaviour that predates this
 
-import std/[os, osproc, strutils, strformat]
+import std/[os, osproc, strutils, strformat, posix]
 import ./gpg
+import ./fsat
 
 const PointerFile* = ".nimvault"
 
 proc gitRoot*(): string =
-  let (output, code) = execCmdEx("git rev-parse --show-toplevel")
-  if code != 0:
+  ## `execCmdEx` runs a shell and merges stderr into stdout. `GIT_TRACE=1`
+  ## makes `git rev-parse` exit 0 with a trace line on stderr, and the merged
+  ## text is no longer a directory. The path is not a user argument, so it
+  ## does not need `--`.
+  let p = nvSpawn("git", ["rev-parse", "--show-toplevel"], {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  if got.code != 0:
     return ""
-  output.strip()
+  let path = got.output.strip()
+  if path.len == 0 or '\n' in path or '\0' in path or not path.isAbsolute or
+     not dirExists(path):
+    return ""
+  path
 
 proc expandUser(p: string): string =
   if p.startsWith("~/"): getHomeDir() / p[2 .. ^1] else: p
@@ -45,23 +56,44 @@ proc readPointer*(dir: string): string =
     let s = line.strip()
     if s.len == 0 or s.startsWith("#"):
       continue
+    if '\0' in s:
+      nvRaise("FATAL: .nimvault pointer contains a NUL byte")
     return expandUser(s)
   return ""
+
+proc canonicalDir(path: string): string =
+  var buf: array[4096, char]
+  let p = realpath(path.cstring, cast[cstring](addr buf[0]))
+  if p.isNil: path.absolutePath else: $cast[cstring](p)
+
+proc insideDir(root, path: string): bool =
+  let r = canonicalDir(root)
+  let p = canonicalDir(path)
+  p == r or p.startsWith(r & "/")
 
 proc resolveVaultRepo*(cliVault = ""): string =
   ## Directory that owns `.vault/`. Raises when nothing can be resolved, since
   ## every alternative silently operates on the wrong vault.
+  var fromPointer = false
+  var content = ""
   if cliVault.len > 0:
     result = expandUser(cliVault).absolutePath
   else:
     let env = getEnv("NIMVAULT_VAULT_REPO").strip()
     if env.len > 0:
+      if '\0' in env:
+        nvRaise("FATAL: NIMVAULT_VAULT_REPO contains a NUL byte")
       result = expandUser(env).absolutePath
     else:
       let here = gitRoot()
       if here.len > 0:
+        content = here
         let pointed = readPointer(here)
-        result = if pointed.len > 0: pointed.absolutePath else: here
+        if pointed.len > 0:
+          result = pointed.absolutePath
+          fromPointer = true
+        else:
+          result = here
       else:
         result = ""
 
@@ -72,6 +104,20 @@ proc resolveVaultRepo*(cliVault = ""): string =
             "repository.")
   if not dirExists(result):
     nvRaise(&"FATAL: vault repository does not exist: {result}")
+  var st: Stat
+  if stat(result.cstring, st) != 0 or not S_ISDIR(st.st_mode):
+    nvRaise(&"FATAL: vault repository is not a directory: {result}")
+  if st.st_uid != getuid():
+    nvRaise(&"FATAL: vault repository is not owned by this user: {result}")
+  # A committed `.nimvault` that names this checkout seals to whatever
+  # recipient that checkout's config says. The pointer exists to name a
+  # private repository outside the tree. `--vault` and the environment
+  # variable are explicit and are not refused here.
+  if fromPointer and content.len > 0 and insideDir(content, result):
+    nvRaise("FATAL: .nimvault points inside this repository.\n" &
+            &"  content: {content}\n" &
+            &"  pointer: {result}\n" &
+            "  Name a private vault repository outside this tree.")
 
 proc sameDir(a, b: string): bool =
   ## git prints the top level with symlinks resolved, and a path given on the

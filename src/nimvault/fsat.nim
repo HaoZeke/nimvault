@@ -7,7 +7,7 @@
 ## and is copied into a file this process created, so neither tool is handed
 ## a path to write.
 
-import std/[osproc, posix, sysrand]
+import std/[os, osproc, posix, sysrand, streams]
 
 var
   ONoFollow* {.importc: "O_NOFOLLOW", header: "<fcntl.h>".}: cint
@@ -30,6 +30,27 @@ proc fstatAt*(dirFd: cint, path: cstring, st: var Stat, flags: cint): cint
 
 proc sameFile*(a, b: Stat): bool =
   a.st_dev == b.st_dev and a.st_ino == b.st_ino
+
+proc burnBytes*(p: pointer, n: int) =
+  ## Zero `n` bytes at `p`. `volatile` so the C compiler cannot delete the
+  ## stores when the buffer is not read again (`memset` / `zeroMem` can be).
+  {.emit: """
+  {
+    volatile unsigned char *b = (volatile unsigned char *)`p`;
+    int i;
+    if (b != 0 && `n` > 0) {
+      for (i = 0; i < `n`; i++) b[i] = 0;
+    }
+  }
+  """.}
+
+proc burnString*(s: var string) =
+  ## `prepareMutation` copies a shared or literal buffer first. Zeroing the
+  ## literal itself is a write to read-only memory.
+  if s.len > 0:
+    prepareMutation(s)
+    burnBytes(addr s[0], s.len)
+  s.setLen(0)
 
 proc writeAll*(fd: cint, data: pointer, len: int): cint =
   ## 0 when every byte landed, else the errno of the write that failed.
@@ -58,7 +79,7 @@ proc overwriteFd*(fd: cint) =
   while left > 0:
     let n = min(left, buf.len)
     if not urandom(buf):
-      zeroMem(addr buf[0], buf.len)
+      burnBytes(addr buf[0], buf.len)
     if writeAll(fd, addr buf[0], n) != 0:
       break
     left -= n
@@ -126,3 +147,108 @@ proc drain*(jobs: var openArray[Drain]) =
   for i in 0 .. jobs.high:
     jobs[i].code = jobs[i].p.waitForExit()
     jobs[i].p.close()
+
+proc setNonBlock(fd: cint) =
+  let flags = fcntl(fd, F_GETFL, 0)
+  if flags >= 0:
+    discard fcntl(fd, F_SETFL, flags or O_NONBLOCK)
+
+proc exchangeProcess*(p: Process, input: var string, outFd: cint = -1):
+    tuple[output, err: string, code, writeErr: int] =
+  ## Feed `input` to the child while reading both of its pipes. age writes
+  ## plaintext before it has read the whole ciphertext, so filling stdin
+  ## first and only then reading stdout deadlocks once both pipes are full.
+  ## `input` is wiped before this returns: it is a passphrase or a key.
+  let inFd = p.inputHandle.cint
+  let outPipe = p.outputHandle.cint
+  let errPipe = p.errorHandle.cint
+  setNonBlock(inFd)
+  setNonBlock(outPipe)
+  setNonBlock(errPipe)
+  var off = 0
+  var inOpen = input.len > 0
+  var outOpen = true
+  var errOpen = true
+  if not inOpen:
+    streams.close(p.inputStream)
+  var buf: array[65536, char]
+  while inOpen or outOpen or errOpen:
+    var fds: seq[TPollfd] = @[]
+    var kind: seq[int] = @[]
+    if inOpen:
+      fds.add(TPollfd(fd: inFd, events: POLLOUT))
+      kind.add(0)
+    if outOpen:
+      fds.add(TPollfd(fd: outPipe, events: POLLIN))
+      kind.add(1)
+    if errOpen:
+      fds.add(TPollfd(fd: errPipe, events: POLLIN))
+      kind.add(2)
+    if poll(addr fds[0], fds.len.Tnfds, -1) < 0:
+      if errno == EINTR:
+        continue
+      p.kill()
+      if result.writeErr == 0:
+        result.writeErr = EIO
+      break
+    for i in 0 .. fds.high:
+      if fds[i].revents == 0:
+        continue
+      if kind[i] == 0:
+        if off >= input.len:
+          streams.close(p.inputStream)
+          inOpen = false
+          continue
+        let chunk = min(65536, input.len - off)
+        var piece = input[off ..< off + chunk]
+        let n = posix.write(inFd, addr piece[0], chunk)
+        burnString(piece)
+        if n < 0:
+          if errno == EINTR or errno == EAGAIN:
+            continue
+          streams.close(p.inputStream)
+          inOpen = false
+        elif n == 0:
+          streams.close(p.inputStream)
+          inOpen = false
+        else:
+          off += n
+          if off >= input.len:
+            streams.close(p.inputStream)
+            inOpen = false
+      else:
+        let n = posix.read(fds[i].fd, addr buf[0], buf.len)
+        if n < 0 and (errno == EINTR or errno == EAGAIN):
+          continue
+        if n <= 0:
+          if kind[i] == 1: outOpen = false else: errOpen = false
+        elif kind[i] == 2:
+          let at = result.err.len
+          result.err.setLen(at + n)
+          copyMem(addr result.err[at], addr buf[0], n)
+        elif outFd >= 0:
+          if result.writeErr == 0:
+            result.writeErr = writeAll(outFd, addr buf[0], n)
+        else:
+          let at = result.output.len
+          result.output.setLen(at + n)
+          copyMem(addr result.output[at], addr buf[0], n)
+  burnString(input)
+  result.code = p.waitForExit()
+  p.close()
+
+proc shredRegular*(path: string) =
+  ## Overwrite a regular file through an O_NOFOLLOW descriptor, then unlink
+  ## it. A symlink is unlinked and not followed. A FIFO is not opened for
+  ## write: that open blocks until a reader appears.
+  if path.len == 0 or '\0' in path:
+    return
+  if symlinkExists(path):
+    try: removeFile(path) except CatchableError: discard
+    return
+  let fd = posix.open(path.cstring,
+    posix.O_WRONLY or posix.O_CLOEXEC or posix.O_NONBLOCK or ONoFollow)
+  if fd >= 0:
+    overwriteFd(fd)
+    discard posix.close(fd)
+  try: removeFile(path) except CatchableError: discard

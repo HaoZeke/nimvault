@@ -23,9 +23,16 @@ import std/[os, posix, strformat]
 import std/locks as thrlocks
 import ./gpg
 import ./crypto
+import ./fsat
+
+proc flock(fd, op: cint): cint {.importc: "flock", header: "<sys/file.h>".}
+const
+  LockEx = 2.cint
+  LockNb = 4.cint
 
 type VaultLock* = object
   fd: cint
+  dirFd: cint
   path: string
   owns: bool
 
@@ -40,18 +47,30 @@ proc lockDir(): string =
     getTempDir() / &"nimvault-{getuid()}"
 
 proc lockPath*(repo: string): string =
-  ## One lock per vault, named by the resolved repo path so two checkouts of
-  ## the same project do not share one.
-  let key = sha256sumBytes(expandFilename(repo))
+  ## One lock per vault. `expandFilename` does not resolve symlinks, so two
+  ## names for the same directory would otherwise take two locks and both
+  ## would write.
+  var keySrc = expandFilename(repo)
+  if dirExists(repo):
+    var buf: array[4096, char]
+    let p = realpath(repo.cstring, cast[cstring](addr buf[0]))
+    if not p.isNil:
+      keySrc = $cast[cstring](p)
+  let key = sha256sumBytes(keySrc)
   lockDir() / (key & ".lock")
+
+proc closeFd(fd: var cint) =
+  if fd >= 0:
+    discard close(fd)
+    fd = -1
 
 proc dropOwned(l: var VaultLock) =
   if not l.owns:
     l.fd = -1
+    l.dirFd = -1
     return
-  if l.fd >= 0:
-    discard close(l.fd)
-    l.fd = -1
+  closeFd(l.fd)
+  closeFd(l.dirFd)
   l.owns = false
   thrlocks.release(threadGate)
 
@@ -69,11 +88,14 @@ proc `=destroy`(l: VaultLock) =
     return
   if l.fd >= 0:
     discard close(l.fd)
+  if l.dirFd >= 0:
+    discard close(l.dirFd)
   thrlocks.release(threadGate)
 
 proc `=wasMoved`(l: var VaultLock) =
   ## A bitwise reset would leave `fd` at 0 and the destructor would close stdin.
   l.fd = -1
+  l.dirFd = -1
   l.owns = false
 
 proc `=copy`(dst: var VaultLock, src: VaultLock) {.error:
@@ -103,31 +125,67 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
   ## Waiting rather than failing at once is deliberate: the common contention is
   ## two short commands overlapping, and failing there would push a pointless
   ## retry onto the caller.
+  ##
+  ## The name is opened with `openat` and `O_NOFOLLOW` from a directory fd, so
+  ## a symlink at the lock path is not followed. After `F_SETLK` the inode is
+  ## compared with the directory entry: an unlink-and-recreate between the
+  ## open and the lock does not count. A `flock` on the directory fd stays
+  ## held for the same lifetime, so a later unlink of the lock file does not
+  ## let a second nimvault lock a new inode. The kernel drops both when this
+  ## process exits.
   takeGate(timeoutMs)
   var handed = false
+  var dirFd: cint = -1
+  var fd: cint = -1
   try:
     let dir = lockDir()
     ensureOwnerDir(dir)
     let path = lockPath(repo)
-    let fd = open(path.cstring, O_RDWR or O_CREAT or O_CLOEXEC, 0o600.Mode)
-    if fd < 0:
-      nvRaise(&"FATAL: cannot open vault lock: {path}")
-
-    result = VaultLock(fd: fd, path: path, owns: false)
+    let name = extractFilename(path)
+    dirFd = open(dir.cstring, O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
+    if dirFd < 0:
+      nvRaise(&"FATAL: cannot open vault lock directory: {dir}")
     const stepMs = 50
     var waited = 0
-    while not tryFlock(fd):
+    while flock(dirFd, LockEx or LockNb) != 0:
       if waited >= timeoutMs:
-        discard close(fd)
-        result.fd = -1
         nvRaise(&"FATAL: vault is locked by another nimvault call " &
                 &"(waited {timeoutMs} ms)")
       sleep(stepMs)
       waited += stepMs
-    result.owns = true
-    handed = true
+    var droppedLink = false
+    while true:
+      fd = openAt(dirFd, name.cstring,
+                  O_RDWR or O_CREAT or O_CLOEXEC or ONoFollow, 0o600.Mode)
+      if fd < 0 and errno == ELOOP and not droppedLink:
+        discard unlinkAt(dirFd, name.cstring, 0)
+        droppedLink = true
+        continue
+      if fd < 0:
+        nvRaise(&"FATAL: cannot open vault lock: {path}")
+      if fchmod(fd, 0o600.Mode) != 0:
+        nvRaise(&"FATAL: cannot restrict vault lock: {path}")
+      if tryFlock(fd):
+        var mine, named: Stat
+        let same = fstat(fd, mine) == 0 and
+                   fstatAt(dirFd, name.cstring, named, AtSymlinkNoFollow) == 0 and
+                   sameFile(mine, named) and mine.st_nlink != 0
+        if same:
+          result = VaultLock(fd: fd, dirFd: dirFd, path: path, owns: true)
+          fd = -1
+          dirFd = -1
+          handed = true
+          break
+      closeFd(fd)
+      if waited >= timeoutMs:
+        nvRaise(&"FATAL: vault is locked by another nimvault call " &
+                &"(waited {timeoutMs} ms)")
+      sleep(stepMs)
+      waited += stepMs
   finally:
     if not handed:
+      closeFd(fd)
+      closeFd(dirFd)
       thrlocks.release(threadGate)
 
 template withVaultLock*(repo: string, body: untyped) =

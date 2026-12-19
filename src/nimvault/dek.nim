@@ -32,10 +32,11 @@
 ## no new dependency and no hand-rolled primitive.
 
 import std/[os, osproc, streams, strutils, strformat, sysrand, tables,
-            algorithm, sets]
+            algorithm, sets, posix]
 import ./gpg
 from ./age import ageKeygenBinary, ageRecipientForIdentity, ageBinary
 import ./crypto
+import ./fsat
 
 const
   KeysFileStem* = "keys"
@@ -203,21 +204,27 @@ proc newDek*(cfg: GpgConfig): string =
   if cfg.usesAge:
     # An age identity is the only thing age will decrypt with unattended, so
     # that is what a data key is for this backend.
-    let p = startProcess(ageKeygenBinary(), args = @[],
-                         options = {poUsePath, poStdErrToStdOut})
-    let output = p.outputStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      nvRaise(&"FATAL: age-keygen failed (exit {code}):\n{output}")
+    let p = nvSpawn(ageKeygenBinary(), [], {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, -1)
+    if got.code != 0:
+      var noise = got.output & got.err
+      burnString(noise)
+      nvRaise(&"FATAL: age-keygen failed (exit {got.code})")
+    var output = got.output
     for line in output.splitLines:
       let s = line.strip()
       if s.startsWith("AGE-SECRET-KEY-"):
-        return s
-    nvRaise("FATAL: age-keygen produced no identity")
+        result.add(s)
+        break
+    burnString(output)
+    if result.len == 0:
+      nvRaise("FATAL: age-keygen produced no identity")
+    return
   else:
     var buf: array[DekBytes, byte]
-    doAssert urandom(buf)
+    if not urandom(buf):
+      nvRaise("FATAL: cannot read random bytes for a data key")
     for b in buf:
       result.add(b.toHex(2).toLowerAscii())
 
@@ -231,6 +238,10 @@ proc loadDeksFromKeys*(repo: string, cfg: GpgConfig): DekTable =
     if kind != pcFile:
       continue
     let name = path.extractFilename
+    # `.tmp` siblings are crash leftovers. Loading them lets the last name
+    # `walkDir` returns replace a published data key.
+    if not (name.endsWith(".gpg") or name.endsWith(".age")):
+      continue
     if name.startsWith(KeysFileStem & ".") or
        name == KeysFileStem & ".gpg" or name == KeysFileStem & ".age":
       candidates.add(path)
@@ -261,6 +272,13 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
   if not dirExists(dir):
     return
   for sub in ["a", "e"]:
+    # `a/` is unsigned on purpose. `e/` is the signed record. A seal verifies
+    # the manifest, then calls this. A cache miss on `e/` must check the
+    # signature: otherwise a record swapped in between those calls is the
+    # data key the next signed record stores, and the old blob cannot be
+    # opened. A decrypt failure that is not a signature failure is another
+    # wrap group and is skipped.
+    let verify = sub == "e" and cfg.effectiveSigner != "none"
     let edir = dir / sub
     if not dirExists(edir):
       continue
@@ -274,8 +292,8 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
       if not (name.endsWith(".gpg") or name.endsWith(".age")):
         continue
       paths.add(path)
-    # No signature is checked here, so a record this process has already
-    # decrypted is taken from the cache, and the rest go to gpg in one batch.
+    # A hit is plaintext already read for this inode (dev, ino, size, mtime
+    # and ctime). A miss is decrypted below.
     var plains = newSeq[string](paths.len)
     var missing: seq[int] = @[]
     for i, path in paths:
@@ -286,11 +304,15 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
       var batch: seq[string] = @[]
       for i in missing:
         batch.add(paths[i])
-      let got = decryptManyToString(cfg, batch, false)
+      let got = decryptManyToString(cfg, batch, verify)
       for k, i in missing:
         if got[k].err.len == 0:
           plains[i] = got[k].plain
           rememberRecord(cfg, paths[i], plains[i])
+        elif verify and ("signature verification failed" in got[k].err or
+                         "missing signature" in got[k].err or
+                         "signature required" in got[k].err):
+          nvRaise(got[k].err)
     for plain in plains:
       for line in plain.splitLines:
         let s = line.strip()
@@ -347,8 +369,8 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
     var content = "# vault-keys-v6\n"
     for l in groupLines:
       content.add(l & "\n")
-    writeFile(plainPath, content)
-    setFilePermissions(plainPath, {fpUserRead, fpUserWrite})
+    withPrivateUmask:
+      writeFile(plainPath, content)
     let tmp = path & ".tmp"
     try:
       encryptFileTo(cfg, recipsOf.getOrDefault(gid, @[cfg.recipient]),
@@ -356,7 +378,7 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
     finally:
       discardPrivate(work)
     syncPath(tmp)
-    moveFile(tmp, path)
+    renameReplace(tmp, path)
     syncParentDir(path)
 
   # A selected seal updates affected groups without pruning others.
@@ -387,42 +409,68 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
       except CatchableError:
         discard
 
+proc ensurePlainDir(dir: string) =
+  ## `createDir` follows a symlink. A parent swapped for a symlink would
+  ## receive the ciphertext.
+  if dir.len == 0 or '\0' in dir or symlinkExists(dir):
+    nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
+  if not dirExists(dir):
+    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
+      nvRaise(&"FATAL: cannot create {dir}")
+  if symlinkExists(dir) or not dirExists(dir):
+    nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
+
 proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
   ## Encrypt a payload under its data key. No recipient is involved, which is
   ## the whole point. Write beside the live blob and rename so a crash
   ## does not truncate the last sealed copy.
-  createDir(outPath.parentDir)
+  ensurePlainDir(outPath.parentDir)
   let tmp = outPath & ".tmp"
   if cfg.usesAge:
     let recip = ageRecipientForIdentity(dek)
-    let p = startProcess(ageBinary(),
-      args = @["-r", recip, "-o", tmp, "--", inPath],
-      options = {poUsePath, poStdErrToStdOut})
-    let output = p.outputStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      if fileExists(tmp): removeFile(tmp)
-      nvRaise(&"FATAL: age encrypt failed (exit {code}):\n{output}")
+    if recip.len == 0 or recip[0] == '-' or '\0' in recip or '\n' in recip:
+      nvRaise("FATAL: invalid age recipient")
+    withOwnedFd(tmp, fd):
+      let p = nvSpawn(ageBinary(), @["-r", recip, "--", inPath], {poUsePath})
+      var none = ""
+      let got = exchangeProcess(p, none, fd)
+      if got.code != 0 or got.writeErr != 0:
+        shredRegular(tmp)
+        nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
   else:
     # Passphrase on a pipe, never argv: /proc/<pid>/cmdline is world readable.
-    let p = startProcess("gpg",
-      args = @["--batch", "--yes", "--quiet", "--symmetric",
-               "--cipher-algo", "AES256", "--passphrase-fd", "0",
-               "--pinentry-mode", "loopback",
-               "--set-filename", "", "-o", tmp, "--", inPath],
-      options = {poUsePath, poStdErrToStdOut})
-    p.inputStream.write(dek & "\n")
-    p.inputStream.close()
-    let output = p.outputStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      if fileExists(tmp): removeFile(tmp)
-      nvRaise(&"FATAL: gpg symmetric encrypt failed (exit {code}):\n{output}")
+    withOwnedFd(tmp, fd):
+      let p = nvSpawn("gpg",
+        @["--batch", "--yes", "--quiet", "--symmetric",
+          "--cipher-algo", "AES256", "--passphrase-fd", "0",
+          "--pinentry-mode", "loopback",
+          "--set-filename", "", "-o", "-", "--", inPath],
+        {poUsePath})
+      var secret = dek & "\n"
+      let got = exchangeProcess(p, secret, fd)
+      if got.code != 0 or got.writeErr != 0:
+        shredRegular(tmp)
+        nvRaise(&"FATAL: gpg symmetric encrypt failed (exit {got.code}):\n{got.err}")
   syncPath(tmp)
-  moveFile(tmp, outPath)
+  renameReplace(tmp, outPath)
   syncParentDir(outPath)
+
+proc writePrivateFile(path, data: string) =
+  ## Create `path` as a regular file mode 0600 and write `data` through that
+  ## descriptor. `writeFile` is mode 0666 masked by umask and follows a symlink.
+  prepareOwnedFile(path)
+  let fd = posix.open(path.cstring,
+    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+  if fd < 0:
+    nvRaise(&"FATAL: cannot write {path}")
+  var payload = data
+  var rc = 0
+  if payload.len > 0:
+    rc = writeAll(fd, addr payload[0], payload.len)
+  burnString(payload)
+  discard posix.close(fd)
+  if rc != 0:
+    nvRaise(&"FATAL: cannot write {path}")
 
 proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
                            work: var string): Process =
@@ -433,23 +481,23 @@ proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
   if cfg.usesAge:
     work = privateWorkDir()
     let identFile = work / "identity"
-    writeFile(identFile, dek & "\n")
-    setFilePermissions(identFile, {fpUserRead, fpUserWrite})
-    result = startProcess(ageBinary(),
-      args = @["-d", "-i", identFile, "--", inPath],
-      options = {poUsePath})
+    writePrivateFile(identFile, dek & "\n")
+    result = nvSpawn(ageBinary(),
+      @["-d", "-i", identFile, "--", inPath], {poUsePath})
   else:
-    result = startProcess("gpg",
-      args = @["--batch", "--yes", "--quiet", "--decrypt",
-               "--passphrase-fd", "0", "--pinentry-mode", "loopback",
-               "--", inPath],
-      options = {poUsePath})
+    result = nvSpawn("gpg",
+      @["--batch", "--yes", "--quiet", "--decrypt",
+        "--passphrase-fd", "0", "--pinentry-mode", "loopback",
+        "-o", "-", "--", inPath],
+      {poUsePath})
     # A gpg that exits before reading the key fails on its own; the caller
     # still has to reap it, so a closed pipe is not raised from here.
+    var secret = dek & "\n"
     try:
-      result.inputStream.write(dek & "\n")
+      result.inputStream.write(secret)
     except IOError, OSError:
       discard
+    burnString(secret)
     try:
       result.inputStream.close()
     except IOError, OSError:
@@ -461,30 +509,26 @@ proc decryptWithDekToString*(cfg: GpgConfig, dek, inPath: string): string =
   if cfg.usesAge:
     let work = privateWorkDir()
     let identFile = work / "identity"
-    writeFile(identFile, dek & "\n")
-    setFilePermissions(identFile, {fpUserRead, fpUserWrite})
+    writePrivateFile(identFile, dek & "\n")
     defer:
       discardPrivate(work)
-    let p = startProcess(ageBinary(),
-      args = @["-d", "-i", identFile, "--", inPath],
-      options = {poUsePath})
-    result = p.outputStream.readAll()
-    let err = p.errorStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      nvRaise(&"FATAL: age decrypt failed (exit {code}):\n{err}")
+    let p = nvSpawn(ageBinary(),
+      @["-d", "-i", identFile, "--", inPath], {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, -1)
+    if got.code != 0:
+      nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
+    result = got.output
   else:
-    let p = startProcess("gpg",
-      args = @["--batch", "--yes", "--quiet", "--decrypt",
-               "--passphrase-fd", "0", "--pinentry-mode", "loopback",
-               "--", inPath],
-      options = {poUsePath})
-    p.inputStream.write(dek & "\n")
-    p.inputStream.close()
-    result = p.outputStream.readAll()
-    let err = p.errorStream.readAll()
-    let code = p.waitForExit()
-    p.close()
-    if code != 0:
-      nvRaise(&"FATAL: gpg symmetric decrypt failed (exit {code}):\n{err}")
+    let p = nvSpawn("gpg",
+      @["--batch", "--yes", "--quiet", "--decrypt",
+        "--passphrase-fd", "0", "--pinentry-mode", "loopback",
+        "-o", "-", "--", inPath],
+      {poUsePath})
+    var secret = dek & "\n"
+    let got = exchangeProcess(p, secret, -1)
+    if got.code != 0:
+      var dropped = got.output
+      burnString(dropped)
+      nvRaise(&"FATAL: gpg symmetric decrypt failed (exit {got.code}):\n{got.err}")
+    result = got.output

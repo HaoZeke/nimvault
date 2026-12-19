@@ -17,8 +17,9 @@
 ## 04:00 requires: GPG's alternative is an agent whose cache expires, which
 ## fails silently on some later morning.
 
-import std/[os, osproc, streams, strformat, strutils]
-from ./gpg import GpgConfig, nvRaise
+import std/[os, osproc, strformat, strutils]
+from ./gpg import GpgConfig, nvRaise, nvSpawn, withOwnedFd
+import ./fsat
 
 const
   ageBins = ["age", "rage"]        ## rage is a drop-in; prefer whichever exists
@@ -43,20 +44,22 @@ proc ageRecipientForIdentity*(identity: string): string =
   ## Public recipient for an `AGE-SECRET-KEY-...` identity, so a payload can be
   ## encrypted under a data key the vault holds privately. The identity goes in
   ## on a pipe rather than a file so it never lands on disk unencrypted.
-  let p = startProcess(ageKeygenBinary(), args = @["-y"],
-                       options = {poUsePath, poStdErrToStdOut})
-  p.inputStream.write(identity & "\n")
-  p.inputStream.close()
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: age-keygen -y failed (exit {code}):\n{output}")
+  let p = nvSpawn(ageKeygenBinary(), @["-y"], {poUsePath})
+  var secret = identity & "\n"
+  let got = exchangeProcess(p, secret, -1)
+  if got.code != 0:
+    var noise = got.output & got.err
+    burnString(noise)
+    nvRaise(&"FATAL: age-keygen -y failed (exit {got.code})")
+  var output = got.output
   for line in output.splitLines:
     let s = line.strip()
     if s.startsWith("age1"):
-      return s
-  nvRaise("FATAL: age-keygen -y produced no recipient")
+      result.add(s)
+      break
+  burnString(output)
+  if result.len == 0:
+    nvRaise("FATAL: age-keygen -y produced no recipient")
 
 proc expandTilde(p: string): string =
   if p.startsWith("~/"): getHomeDir() / p[2 .. ^1] else: p
@@ -79,40 +82,38 @@ proc ageEncrypt*(cfg: GpgConfig, inPath, outPath: string) =
   if cfg.recipient[0] == '-' or '\n' in cfg.recipient or
      '\r' in cfg.recipient or '\0' in cfg.recipient:
     nvRaise("FATAL: invalid age recipient")
-  let p = startProcess(ageBinary(),
-    args = @["-r", cfg.recipient, "-o", outPath, "--", inPath],
-    options = {poUsePath, poStdErrToStdOut})
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: age encrypt failed (exit {code}):\n{output}")
+  withOwnedFd(outPath, fd):
+    let p = nvSpawn(ageBinary(),
+      @["-r", cfg.recipient, "--", inPath], {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, fd)
+    if got.code != 0 or got.writeErr != 0:
+      shredRegular(outPath)
+      nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
 
 proc ageDecrypt*(cfg: GpgConfig, inPath, outPath: string) =
   let ident = ageIdentityPath(cfg)
-  let p = startProcess(ageBinary(),
-    args = @["-d", "-i", ident, "-o", outPath, "--", inPath],
-    options = {poUsePath, poStdErrToStdOut})
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: age decrypt failed (exit {code}):\n{output}")
+  withOwnedFd(outPath, fd):
+    let p = nvSpawn(ageBinary(),
+      @["-d", "-i", ident, "--", inPath], {poUsePath})
+    var none = ""
+    let got = exchangeProcess(p, none, fd)
+    if got.code != 0 or got.writeErr != 0:
+      shredRegular(outPath)
+      nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
 
 proc ageDecryptBytesToString*(cfg: GpgConfig, cipher: string): string =
   ## Decrypt ciphertext bytes provided by the caller.
   let ident = ageIdentityPath(cfg)
-  let p = startProcess(ageBinary(),
-    args = @["-d", "-i", ident, "--", "-"],
-    options = {poUsePath})
-  p.inputStream.write(cipher)
-  p.inputStream.close()
-  result = p.outputStream.readAll()
-  let err = p.errorStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: age decrypt failed (exit {code}):\n{err}")
+  let p = nvSpawn(ageBinary(),
+    @["-d", "-i", ident, "--", "-"], {poUsePath})
+  # age copies plaintext out as it reads ciphertext. Writing the whole
+  # buffer before reading stdout fills both pipes and the process never exits.
+  var pending = cipher
+  let got = exchangeProcess(p, pending, -1)
+  if got.code != 0:
+    nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
+  result = got.output
 
 proc ageDecryptToString*(cfg: GpgConfig, inPath: string): string =
   ageDecryptBytesToString(cfg, readFile(inPath))
@@ -137,20 +138,20 @@ proc sshSign*(cfg: GpgConfig, path: string) =
   if fileExists(sigPath):
     removeFile(sigPath)
 
-  let p = startProcess(sshKeygenBin,
-    args = @["-Y", "sign", "-f", key, "-n", "nimvault", path],
-    options = {poUsePath, poStdErrToStdOut})
+  # `--` keeps a path whose name is an ssh-keygen flag (`-A`, `--help`) from
+  # being parsed as one. `-A` during `-Y sign` signs stdin and exits 0
+  # without writing `<path>.sig`.
+  let p = nvSpawn(sshKeygenBin,
+    @["-Y", "sign", "-f", key, "-n", "nimvault", "--", path], {poUsePath})
   # ssh-keygen reads a passphrase from stdin when it wants one. With a pipe on
   # the other end and nobody closing it, an unencrypted key still leaves the
   # process waiting on input that never arrives, and the seal hangs with the
   # signature half written. Closing it turns that into an immediate, reportable
   # failure instead.
-  p.inputStream.close()
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: ssh-keygen sign failed (exit {code}):\n{output}")
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  if got.code != 0:
+    nvRaise(&"FATAL: ssh-keygen sign failed (exit {got.code}):\n{got.output}{got.err}")
   # A zero exit with no signature on disk would leave an unverifiable vault
   # that reported success, which is the failure this whole path exists to prevent.
   if not fileExists(sigPath):
@@ -172,17 +173,13 @@ proc sshVerifyPayload(cfg: GpgConfig, path, payload: string) =
   if cfg.signerIdentity.len == 0:
     nvRaise("FATAL: signer is ssh but no signer_identity is configured")
 
-  let p = startProcess(sshKeygenBin,
-    args = @["-Y", "verify", "-f", allowed, "-I", cfg.signerIdentity,
-             "-n", "nimvault", "-s", sig],
-    options = {poUsePath, poStdErrToStdOut})
-  p.inputStream.write(payload)
-  p.inputStream.close()
-  let output = p.outputStream.readAll()
-  let code = p.waitForExit()
-  p.close()
-  if code != 0:
-    nvRaise(&"FATAL: signature verification failed for {path}:\n{output}")
+  let p = nvSpawn(sshKeygenBin,
+    @["-Y", "verify", "-f", allowed, "-I", cfg.signerIdentity,
+      "-n", "nimvault", "-s", sig], {poUsePath})
+  var body = payload
+  let got = exchangeProcess(p, body, -1)
+  if got.code != 0:
+    nvRaise(&"FATAL: signature verification failed for {path}:\n{got.output}{got.err}")
 
 proc sshVerify*(cfg: GpgConfig, path, payload: string) =
   sshVerifyPayload(cfg, path, payload)
