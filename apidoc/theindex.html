@@ -126,6 +126,14 @@
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc blobPath(repo: string; cfg: GpgConfig; id: string): string" href="nimvault/crypto.html#blobPath%2Cstring%2CGpgConfig%2Cstring">crypto: proc blobPath(repo: string; cfg: GpgConfig; id: string): string</a></li>
           </ul></dd>
+<dt><a name="burnBytes" href="#burnBytes"><span>burnBytes:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc burnBytes(p: pointer; n: int)" href="nimvault/fsat.html#burnBytes%2Cpointer%2Cint">fsat: proc burnBytes(p: pointer; n: int)</a></li>
+          </ul></dd>
+<dt><a name="burnString" href="#burnString"><span>burnString:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc burnString(s: var string)" href="nimvault/fsat.html#burnString%2Cstring">fsat: proc burnString(s: var string)</a></li>
+          </ul></dd>
 <dt><a name="check" href="#check"><span>check:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc check(repo: string; cfg: GpgConfig; digests = &quot;&quot;; writeDigests = &quot;&quot;;
@@ -147,6 +155,10 @@
 <dt><a name="checkVault" href="#checkVault"><span>checkVault:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc checkVault(repo: string; cfg: GpgConfig; digests = &quot;&quot;): CheckResult" href="nimvault/commands.html#checkVault%2Cstring%2CGpgConfig%2Cstring">commands: proc checkVault(repo: string; cfg: GpgConfig; digests = &quot;&quot;): CheckResult</a></li>
+          </ul></dd>
+<dt><a name="childEnv" href="#childEnv"><span>childEnv:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc childEnv(): StringTableRef" href="nimvault/gpg.html#childEnv">gpg: proc childEnv(): StringTableRef</a></li>
           </ul></dd>
 <dt><a name="Decrypted" href="#Decrypted"><span>Decrypted:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -293,6 +305,12 @@
 <dt><a name="EnvelopeHeader" href="#EnvelopeHeader"><span>EnvelopeHeader:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: const EnvelopeHeader" href="nimvault/manifest.html#EnvelopeHeader">manifest: const EnvelopeHeader</a></li>
+          </ul></dd>
+<dt><a name="exchangeProcess" href="#exchangeProcess"><span>exchangeProcess:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc exchangeProcess(p: Process; input: var string; outFd: cint = -1): tuple[
+    output, err: string, code, writeErr: int]" href="nimvault/fsat.html#exchangeProcess%2CProcess%2Cstring%2Ccint">fsat: proc exchangeProcess(p: Process; input: var string; outFd: cint = -1): tuple[
+    output, err: string, code, writeErr: int]</a></li>
           </ul></dd>
 <dt><a name="expandHome" href="#expandHome"><span>expandHome:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -546,6 +564,10 @@
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc nvRaise(msg: string; code = 1)" href="nimvault/gpg.html#nvRaise%2Cstring%2Cint">gpg: proc nvRaise(msg: string; code = 1)</a></li>
           </ul></dd>
+<dt><a name="nvSpawn" href="#nvSpawn"><span>nvSpawn:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc nvSpawn(command: string; args: openArray[string]; options: set[ProcessOption]): Process" href="nimvault/gpg.html#nvSpawn%2Cstring%2CopenArray%5Bstring%5D%2Cset%5BProcessOption%5D">gpg: proc nvSpawn(command: string; args: openArray[string]; options: set[ProcessOption]): Process</a></li>
+          </ul></dd>
 <dt><a name="ODirectory" href="#ODirectory"><span>ODirectory:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="fsat: var ODirectory" href="nimvault/fsat.html#ODirectory">fsat: var ODirectory</a></li>
@@ -577,6 +599,10 @@
 <dt><a name="PointerFile" href="#PointerFile"><span>PointerFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="vaultrepo: const PointerFile" href="nimvault/vaultrepo.html#PointerFile">vaultrepo: const PointerFile</a></li>
+          </ul></dd>
+<dt><a name="prepareOwnedFile" href="#prepareOwnedFile"><span>prepareOwnedFile:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc prepareOwnedFile(path: string)" href="nimvault/gpg.html#prepareOwnedFile%2Cstring">gpg: proc prepareOwnedFile(path: string)</a></li>
           </ul></dd>
 <dt><a name="privateWorkDir" href="#privateWorkDir"><span>privateWorkDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -641,6 +667,10 @@
 <dt><a name="renameOver" href="#renameOver"><span>renameOver:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc renameOver(src, dest: string)" href="nimvault/crypto.html#renameOver%2Cstring%2Cstring">crypto: proc renameOver(src, dest: string)</a></li>
+          </ul></dd>
+<dt><a name="renameReplace" href="#renameReplace"><span>renameReplace:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc renameReplace(src, dest: string)" href="nimvault/crypto.html#renameReplace%2Cstring%2Cstring">crypto: proc renameReplace(src, dest: string)</a></li>
           </ul></dd>
 <dt><a name="resolveBlob" href="#resolveBlob"><span>resolveBlob:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -749,6 +779,10 @@
 <dt><a name="shredFile" href="#shredFile"><span>shredFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc shredFile(path: string)" href="nimvault/crypto.html#shredFile%2Cstring">crypto: proc shredFile(path: string)</a></li>
+          </ul></dd>
+<dt><a name="shredRegular" href="#shredRegular"><span>shredRegular:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc shredRegular(path: string)" href="nimvault/fsat.html#shredRegular%2Cstring">fsat: proc shredRegular(path: string)</a></li>
           </ul></dd>
 <dt><a name="signaturesInBand" href="#signaturesInBand"><span>signaturesInBand:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -898,6 +932,10 @@
     (string, seq[string], string)]" href="nimvault/commands.html#whoRows%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
     (string, seq[string], string)]</a></li>
           </ul></dd>
+<dt><a name="withOwnedFd" href="#withOwnedFd"><span>withOwnedFd:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: template withOwnedFd(path: string; fd: untyped; body: untyped)" href="nimvault/gpg.html#withOwnedFd.t%2Cstring%2Cuntyped%2Cuntyped">gpg: template withOwnedFd(path: string; fd: untyped; body: untyped)</a></li>
+          </ul></dd>
 <dt><a name="withPrivateUmask" href="#withPrivateUmask"><span>withPrivateUmask:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: template withPrivateUmask(body: untyped)" href="nimvault/crypto.html#withPrivateUmask.t%2Cuntyped">crypto: template withPrivateUmask(body: untyped)</a></li>
@@ -924,7 +962,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-13 10:26:30 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-19 09:12:42 UTC</small>
       </div>
     </div>
   </div>

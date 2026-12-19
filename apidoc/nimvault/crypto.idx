@@ -1,35 +1,36 @@
 nimTitle	crypto	nimvault/crypto.html	module nimvault/crypto		0
-nim	ensureOwnerDir	nimvault/crypto.html#ensureOwnerDir,string	proc ensureOwnerDir(dir: string)		16
-nim	privateWorkDir	nimvault/crypto.html#privateWorkDir	proc privateWorkDir(): string		39
-nim	shredFile	nimvault/crypto.html#shredFile,string	proc shredFile(path: string)		59
-nim	discardPrivate	nimvault/crypto.html#discardPrivate,string	proc discardPrivate(dir: string)		85
-nim	publishPending	nimvault/crypto.html#publishPending,string,string	proc publishPending(src, dest: string)		97
-nim	renameOver	nimvault/crypto.html#renameOver,string,string	proc renameOver(src, dest: string)		104
-nim	withPrivateUmask	nimvault/crypto.html#withPrivateUmask.t,untyped	template withPrivateUmask(body: untyped)		112
-nim	ensureVaultDir	nimvault/crypto.html#ensureVaultDir,string	proc ensureVaultDir(repo: string)		122
-nim	syncPath	nimvault/crypto.html#syncPath,string	proc syncPath(path: string)		130
-nim	syncParentDir	nimvault/crypto.html#syncParentDir,string	proc syncParentDir(path: string)		147
-nim	usesAge	nimvault/crypto.html#usesAge,GpgConfig	proc usesAge(cfg: GpgConfig): bool		151
-nim	blobExt	nimvault/crypto.html#blobExt,GpgConfig	proc blobExt(cfg: GpgConfig): string		154
-nim	blobPath	nimvault/crypto.html#blobPath,string,GpgConfig,string	proc blobPath(repo: string; cfg: GpgConfig; id: string): string		161
-nim	findBlob	nimvault/crypto.html#findBlob,string,GpgConfig,string	proc findBlob(repo: string; cfg: GpgConfig; id: string): string		165
-nim	resolveBlob	nimvault/crypto.html#resolveBlob,string,GpgConfig,string,string	proc resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string): string		177
-nim	manifestPath	nimvault/crypto.html#manifestPath,string,GpgConfig	proc manifestPath(repo: string; cfg: GpgConfig): string		202
-nim	findManifest	nimvault/crypto.html#findManifest,string,GpgConfig	proc findManifest(repo: string; cfg: GpgConfig): string		206
-nim	encryptFile	nimvault/crypto.html#encryptFile,GpgConfig,string,string	proc encryptFile(cfg: GpgConfig; inPath, outPath: string)		220
-nim	decryptFile	nimvault/crypto.html#decryptFile,GpgConfig,string,string	proc decryptFile(cfg: GpgConfig; inPath, outPath: string; verifySig = false)		224
-nim	decryptToString	nimvault/crypto.html#decryptToString,GpgConfig,string	proc decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                checkPresent = false): string		231
-nim	Decrypted	nimvault/crypto.html#Decrypted	tuple Decrypted		236
-nim	decryptManyToString	nimvault/crypto.html#decryptManyToString,GpgConfig,seq[string]	proc decryptManyToString(cfg: GpgConfig; paths: seq[string]; verifySig = false;\n                    checkPresent = false): seq[Decrypted]		239
-nim	rememberRecord	nimvault/crypto.html#rememberRecord,GpgConfig,string,string	proc rememberRecord(cfg: GpgConfig; path, plain: string)		297
-nim	recalledRecord	nimvault/crypto.html#recalledRecord,GpgConfig,string	proc recalledRecord(cfg: GpgConfig; path: string): string		303
-nim	effectiveSigner	nimvault/crypto.html#effectiveSigner,GpgConfig	proc effectiveSigner(cfg: GpgConfig): string		315
-nim	signManifest	nimvault/crypto.html#signManifest,GpgConfig,string	proc signManifest(cfg: GpgConfig; path: string)		324
-nim	publishSigned	nimvault/crypto.html#publishSigned,GpgConfig,string,string	proc publishSigned(cfg: GpgConfig; tmp, dest: string)		335
-nim	verifyManifest	nimvault/crypto.html#verifyManifest,GpgConfig,string,bool	proc verifyManifest(cfg: GpgConfig; path: string; requireSig: bool;\n               checkPresent = false)		358
-nim	verifyAndDecryptToString	nimvault/crypto.html#verifyAndDecryptToString,GpgConfig,string	proc verifyAndDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                         checkPresent = false): string		377
-nim	signaturesInBand	nimvault/crypto.html#signaturesInBand,GpgConfig	proc signaturesInBand(cfg: GpgConfig): bool		394
-nim	decryptProcess	nimvault/crypto.html#decryptProcess,GpgConfig,string,string	proc decryptProcess(cfg: GpgConfig; inPath, outPath: string): Process		406
-nim	decryptStream	nimvault/crypto.html#decryptStream,GpgConfig,string	proc decryptStream(cfg: GpgConfig; inPath: string): Process		420
-nim	encryptFileTo	nimvault/crypto.html#encryptFileTo,GpgConfig,seq[string],string,string	proc encryptFileTo(cfg: GpgConfig; recipients: seq[string]; inPath, outPath: string;\n              sign = true)		434
-nim	encryptProcess	nimvault/crypto.html#encryptProcess,GpgConfig,string,string	proc encryptProcess(cfg: GpgConfig; inPath, outPath: string): Process		487
+nim	ensureOwnerDir	nimvault/crypto.html#ensureOwnerDir,string	proc ensureOwnerDir(dir: string)		48
+nim	privateWorkDir	nimvault/crypto.html#privateWorkDir	proc privateWorkDir(): string		54
+nim	shredFile	nimvault/crypto.html#shredFile,string	proc shredFile(path: string)		75
+nim	discardPrivate	nimvault/crypto.html#discardPrivate,string	proc discardPrivate(dir: string)		83
+nim	publishPending	nimvault/crypto.html#publishPending,string,string	proc publishPending(src, dest: string)		98
+nim	renameReplace	nimvault/crypto.html#renameReplace,string,string	proc renameReplace(src, dest: string)		105
+nim	renameOver	nimvault/crypto.html#renameOver,string,string	proc renameOver(src, dest: string)		111
+nim	withPrivateUmask	nimvault/crypto.html#withPrivateUmask.t,untyped	template withPrivateUmask(body: untyped)		119
+nim	ensureVaultDir	nimvault/crypto.html#ensureVaultDir,string	proc ensureVaultDir(repo: string)		129
+nim	syncPath	nimvault/crypto.html#syncPath,string	proc syncPath(path: string)		138
+nim	syncParentDir	nimvault/crypto.html#syncParentDir,string	proc syncParentDir(path: string)		155
+nim	usesAge	nimvault/crypto.html#usesAge,GpgConfig	proc usesAge(cfg: GpgConfig): bool		159
+nim	blobExt	nimvault/crypto.html#blobExt,GpgConfig	proc blobExt(cfg: GpgConfig): string		162
+nim	blobPath	nimvault/crypto.html#blobPath,string,GpgConfig,string	proc blobPath(repo: string; cfg: GpgConfig; id: string): string		169
+nim	findBlob	nimvault/crypto.html#findBlob,string,GpgConfig,string	proc findBlob(repo: string; cfg: GpgConfig; id: string): string		173
+nim	resolveBlob	nimvault/crypto.html#resolveBlob,string,GpgConfig,string,string	proc resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string): string		185
+nim	manifestPath	nimvault/crypto.html#manifestPath,string,GpgConfig	proc manifestPath(repo: string; cfg: GpgConfig): string		210
+nim	findManifest	nimvault/crypto.html#findManifest,string,GpgConfig	proc findManifest(repo: string; cfg: GpgConfig): string		214
+nim	encryptFile	nimvault/crypto.html#encryptFile,GpgConfig,string,string	proc encryptFile(cfg: GpgConfig; inPath, outPath: string)		228
+nim	decryptFile	nimvault/crypto.html#decryptFile,GpgConfig,string,string	proc decryptFile(cfg: GpgConfig; inPath, outPath: string; verifySig = false)		232
+nim	decryptToString	nimvault/crypto.html#decryptToString,GpgConfig,string	proc decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                checkPresent = false): string		239
+nim	Decrypted	nimvault/crypto.html#Decrypted	tuple Decrypted		244
+nim	verifyAndDecryptToString	nimvault/crypto.html#verifyAndDecryptToString,GpgConfig,string	proc verifyAndDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                         checkPresent = false): string		247
+nim	decryptManyToString	nimvault/crypto.html#decryptManyToString,GpgConfig,seq[string]	proc decryptManyToString(cfg: GpgConfig; paths: seq[string]; verifySig = false;\n                    checkPresent = false): seq[Decrypted]		250
+nim	rememberRecord	nimvault/crypto.html#rememberRecord,GpgConfig,string,string	proc rememberRecord(cfg: GpgConfig; path, plain: string)		331
+nim	recalledRecord	nimvault/crypto.html#recalledRecord,GpgConfig,string	proc recalledRecord(cfg: GpgConfig; path: string): string		337
+nim	effectiveSigner	nimvault/crypto.html#effectiveSigner,GpgConfig	proc effectiveSigner(cfg: GpgConfig): string		349
+nim	signManifest	nimvault/crypto.html#signManifest,GpgConfig,string	proc signManifest(cfg: GpgConfig; path: string)		358
+nim	publishSigned	nimvault/crypto.html#publishSigned,GpgConfig,string,string	proc publishSigned(cfg: GpgConfig; tmp, dest: string)		369
+nim	verifyManifest	nimvault/crypto.html#verifyManifest,GpgConfig,string,bool	proc verifyManifest(cfg: GpgConfig; path: string; requireSig: bool;\n               checkPresent = false)		395
+nim	signaturesInBand	nimvault/crypto.html#signaturesInBand,GpgConfig	proc signaturesInBand(cfg: GpgConfig): bool		431
+nim	decryptProcess	nimvault/crypto.html#decryptProcess,GpgConfig,string,string	proc decryptProcess(cfg: GpgConfig; inPath, outPath: string): Process		443
+nim	decryptStream	nimvault/crypto.html#decryptStream,GpgConfig,string	proc decryptStream(cfg: GpgConfig; inPath: string): Process		459
+nim	encryptFileTo	nimvault/crypto.html#encryptFileTo,GpgConfig,seq[string],string,string	proc encryptFileTo(cfg: GpgConfig; recipients: seq[string]; inPath, outPath: string;\n              sign = true)		473
+nim	encryptProcess	nimvault/crypto.html#encryptProcess,GpgConfig,string,string	proc encryptProcess(cfg: GpgConfig; inPath, outPath: string): Process		531

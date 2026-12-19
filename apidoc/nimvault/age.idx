@@ -1,13 +1,13 @@
 nimTitle	age	nimvault/age.html	module nimvault/age		0
-nim	ageBinary	nimvault/age.html#ageBinary	proc ageBinary(): string		27
-nim	ageKeygenBinary	nimvault/age.html#ageKeygenBinary	proc ageKeygenBinary(): string		35
-nim	ageRecipientForIdentity	nimvault/age.html#ageRecipientForIdentity,string	proc ageRecipientForIdentity(identity: string): string		42
-nim	ageIdentityPath	nimvault/age.html#ageIdentityPath,GpgConfig	proc ageIdentityPath(cfg: GpgConfig): string		64
-nim	ageEncrypt	nimvault/age.html#ageEncrypt,GpgConfig,string,string	proc ageEncrypt(cfg: GpgConfig; inPath, outPath: string)		74
-nim	ageDecrypt	nimvault/age.html#ageDecrypt,GpgConfig,string,string	proc ageDecrypt(cfg: GpgConfig; inPath, outPath: string)		91
-nim	ageDecryptBytesToString	nimvault/age.html#ageDecryptBytesToString,GpgConfig,string	proc ageDecryptBytesToString(cfg: GpgConfig; cipher: string): string		102
-nim	ageDecryptToString	nimvault/age.html#ageDecryptToString,GpgConfig,string	proc ageDecryptToString(cfg: GpgConfig; inPath: string): string		117
-nim	sshSign	nimvault/age.html#sshSign,GpgConfig,string	proc sshSign(cfg: GpgConfig; path: string)		122
-nim	sshVerify	nimvault/age.html#sshVerify,GpgConfig,string,string	proc sshVerify(cfg: GpgConfig; path, payload: string)		187
-nim	sshVerify	nimvault/age.html#sshVerify,GpgConfig,string	proc sshVerify(cfg: GpgConfig; path: string)		190
-nimgrp	sshverify	nimvault/age.html#sshVerify-procs-all	proc		187
+nim	ageBinary	nimvault/age.html#ageBinary	proc ageBinary(): string		28
+nim	ageKeygenBinary	nimvault/age.html#ageKeygenBinary	proc ageKeygenBinary(): string		36
+nim	ageRecipientForIdentity	nimvault/age.html#ageRecipientForIdentity,string	proc ageRecipientForIdentity(identity: string): string		43
+nim	ageIdentityPath	nimvault/age.html#ageIdentityPath,GpgConfig	proc ageIdentityPath(cfg: GpgConfig): string		67
+nim	ageEncrypt	nimvault/age.html#ageEncrypt,GpgConfig,string,string	proc ageEncrypt(cfg: GpgConfig; inPath, outPath: string)		77
+nim	ageDecrypt	nimvault/age.html#ageDecrypt,GpgConfig,string,string	proc ageDecrypt(cfg: GpgConfig; inPath, outPath: string)		94
+nim	ageDecryptBytesToString	nimvault/age.html#ageDecryptBytesToString,GpgConfig,string	proc ageDecryptBytesToString(cfg: GpgConfig; cipher: string): string		105
+nim	ageDecryptToString	nimvault/age.html#ageDecryptToString,GpgConfig,string	proc ageDecryptToString(cfg: GpgConfig; inPath: string): string		118
+nim	sshSign	nimvault/age.html#sshSign,GpgConfig,string	proc sshSign(cfg: GpgConfig; path: string)		123
+nim	sshVerify	nimvault/age.html#sshVerify,GpgConfig,string,string	proc sshVerify(cfg: GpgConfig; path, payload: string)		184
+nim	sshVerify	nimvault/age.html#sshVerify,GpgConfig,string	proc sshVerify(cfg: GpgConfig; path: string)		187
+nimgrp	sshverify	nimvault/age.html#sshVerify-procs-all	proc		184

@@ -112,7 +112,7 @@
     <div class="section" id="6">
   <h1><a class="toc-backref" href="#6">Imports</a></h1>
   <dl class="item">
-    <a class="reference external" href="gpg.html">gpg</a>, <a class="reference external" href="crypto.html">crypto</a>
+    <a class="reference external" href="gpg.html">gpg</a>, <a class="reference external" href="crypto.html">crypto</a>, <a class="reference external" href="fsat.html">fsat</a>
   </dl>
 </div>
 <div class="section" id="7">
@@ -141,6 +141,7 @@
     
     <p>Take the vault lock, waiting up to <tt class="docutils literal"><span class="pre"><span class="Identifier">timeoutMs</span></span></tt> for a holder to finish.</p>
 <p>Waiting rather than failing at once is deliberate: the common contention is two short commands overlapping, and failing there would push a pointless retry onto the caller.</p>
+<p>The name is opened with <tt class="docutils literal"><span class="pre"><span class="Identifier">openat</span></span></tt> and <tt class="docutils literal"><span class="pre"><span class="Identifier">O_NOFOLLOW</span></span></tt> from a directory fd, so a symlink at the lock path is not followed. After <tt class="docutils literal"><span class="pre"><span class="Identifier">F_SETLK</span></span></tt> the inode is compared with the directory entry: an unlink-and-recreate between the open and the lock does not count. A <tt class="docutils literal"><span class="pre"><span class="Identifier">flock</span></span></tt> on the directory fd stays held for the same lifetime, so a later unlink of the lock file does not let a second nimvault lock a new inode. The kernel drops both when this process exits.</p>
 
     
   </dd>
@@ -153,7 +154,7 @@
     <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    One lock per vault, named by the resolved repo path so two checkouts of the same project do not share one.
+    One lock per vault. <tt class="docutils literal"><span class="pre"><span class="Identifier">expandFilename</span></span></tt> does not resolve symlinks, so two names for the same directory would otherwise take two locks and both would write.
     
   </dd>
 </div>
@@ -197,7 +198,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-13 10:26:30 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-19 09:12:42 UTC</small>
       </div>
     </div>
   </div>
