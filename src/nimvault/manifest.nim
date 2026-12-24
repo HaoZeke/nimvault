@@ -7,8 +7,16 @@ import ./dek
 
 type
   EntryKind* = enum
+    ## The manifest stores the entry kind as text.
+    ##
+    ## .. raw:: html
+    ##
+    ##    <dl>
+    ##      <dt id="ekFile"><code>ekFile</code></dt><dd>A regular file, stored as <code>file</code>.</dd>
+    ##      <dt id="ekDir"><code>ekDir</code></dt><dd>A directory, stored as <code>dir</code>.</dd>
+    ##    </dl>
     ekFile = "file",    ## Regular file entry
-    ekDir = "dir"      ## Directory entry (for future use)
+    ekDir = "dir"      ## Directory entry
   ## hash = SHA-256 of ciphertext blob; contentHash = SHA-256 of plaintext (optional, v4+).
   VaultEntry* = tuple[id, path, hash: string, kind: EntryKind, contentHash: string]
   ## An unsigned `.vault/a/` fragment a keyed load refused to trust.

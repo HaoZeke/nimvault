@@ -20,6 +20,7 @@ docs/source/**/*.rst
 docs/source/*.rst
 docs/source/**/*.svg
 docs/source/*.svg
+!docs/source/_static/badges/*-badge.svg
 
 # Generated DOT diagrams
 docs/orgmode/*.svg
