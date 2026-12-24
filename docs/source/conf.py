@@ -3,6 +3,7 @@ project = "nimvault"
 copyright = "2025-2026, Rohit Goswami"
 author = "Rohit Goswami"
 html_logo = "../../branding/logo/nimvault.svg"
+html_favicon = "../../branding/favicon-32.png"
 
 # -- General configuration ---------------------------------------------------
 extensions = [
