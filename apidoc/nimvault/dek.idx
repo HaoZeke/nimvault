@@ -1,18 +1,18 @@
 nimTitle	dek	nimvault/dek.html	module nimvault/dek		0
-nim	KeysFileStem	nimvault/dek.html#KeysFileStem	const KeysFileStem		42
-nim	DekTable	nimvault/dek.html#DekTable	type DekTable		45
-nim	normalizedRecipients	nimvault/dek.html#normalizedRecipients,seq[string]	proc normalizedRecipients(recips: seq[string]): seq[string]		58
-nim	groupId	nimvault/dek.html#groupId,seq[string]	proc groupId(recips: seq[string]): string		69
-nim	wrapMatch	nimvault/dek.html#wrapMatch,GpgConfig,string	proc wrapMatch(cfg: GpgConfig; path: string): tuple[recipients: seq[string],\n    rule: string]		140
-nim	recipientsFor	nimvault/dek.html#recipientsFor,GpgConfig,string	proc recipientsFor(cfg: GpgConfig; path: string): seq[string]		166
-nim	groupKeysPath	nimvault/dek.html#groupKeysPath,string,GpgConfig,string	proc groupKeysPath(repo: string; cfg: GpgConfig; gid: string): string		171
-nim	keyFiles	nimvault/dek.html#keyFiles,string,GpgConfig	proc keyFiles(repo: string; cfg: GpgConfig): seq[string]		174
-nim	keysPath	nimvault/dek.html#keysPath,string,GpgConfig	proc keysPath(repo: string; cfg: GpgConfig): string		188
-nim	findKeysFile	nimvault/dek.html#findKeysFile,string,GpgConfig	proc findKeysFile(repo: string; cfg: GpgConfig): string		191
-nim	newDek	nimvault/dek.html#newDek,GpgConfig	proc newDek(cfg: GpgConfig): string		202
-nim	loadDeksFromKeys	nimvault/dek.html#loadDeksFromKeys,string,GpgConfig	proc loadDeksFromKeys(repo: string; cfg: GpgConfig): DekTable		231
-nim	loadDeks	nimvault/dek.html#loadDeks,string,GpgConfig	proc loadDeks(repo: string; cfg: GpgConfig): DekTable		262
-nim	saveDeksGrouped	nimvault/dek.html#saveDeksGrouped,string,GpgConfig,DekTable,Table[string,string],Table[string,seq[string]],seq[string]	proc saveDeksGrouped(repo: string; cfg: GpgConfig; deks: DekTable;\n                groupOf: Table[string, string];\n                recipsOf: Table[string, seq[string]];\n                onlyGroups: seq[string] = @[])		331
-nim	encryptWithDek	nimvault/dek.html#encryptWithDek,GpgConfig,string,string,string	proc encryptWithDek(cfg: GpgConfig; dek, inPath, outPath: string)		423
-nim	decryptWithDekStream	nimvault/dek.html#decryptWithDekStream,GpgConfig,string,string,string	proc decryptWithDekStream(cfg: GpgConfig; dek, inPath: string; work: var string): Process		475
-nim	decryptWithDekToString	nimvault/dek.html#decryptWithDekToString,GpgConfig,string,string	proc decryptWithDekToString(cfg: GpgConfig; dek, inPath: string): string		506
+nim	KeysFileStem	nimvault/dek.html#KeysFileStem	const KeysFileStem		43
+nim	DekTable	nimvault/dek.html#DekTable	type DekTable		46
+nim	normalizedRecipients	nimvault/dek.html#normalizedRecipients,seq[string]	proc normalizedRecipients(recips: seq[string]): seq[string]		59
+nim	groupId	nimvault/dek.html#groupId,seq[string]	proc groupId(recips: seq[string]): string		70
+nim	wrapMatch	nimvault/dek.html#wrapMatch,GpgConfig,string	proc wrapMatch(cfg: GpgConfig; path: string): tuple[recipients: seq[string],\n    rule: string]		141
+nim	recipientsFor	nimvault/dek.html#recipientsFor,GpgConfig,string	proc recipientsFor(cfg: GpgConfig; path: string): seq[string]		167
+nim	groupKeysPath	nimvault/dek.html#groupKeysPath,string,GpgConfig,string	proc groupKeysPath(repo: string; cfg: GpgConfig; gid: string): string		172
+nim	keyFiles	nimvault/dek.html#keyFiles,string,GpgConfig	proc keyFiles(repo: string; cfg: GpgConfig): seq[string]		175
+nim	keysPath	nimvault/dek.html#keysPath,string,GpgConfig	proc keysPath(repo: string; cfg: GpgConfig): string		189
+nim	findKeysFile	nimvault/dek.html#findKeysFile,string,GpgConfig	proc findKeysFile(repo: string; cfg: GpgConfig): string		192
+nim	newDek	nimvault/dek.html#newDek,GpgConfig	proc newDek(cfg: GpgConfig): string		203
+nim	loadDeksFromKeys	nimvault/dek.html#loadDeksFromKeys,string,GpgConfig	proc loadDeksFromKeys(repo: string; cfg: GpgConfig): DekTable		232
+nim	loadDeks	nimvault/dek.html#loadDeks,string,GpgConfig	proc loadDeks(repo: string; cfg: GpgConfig): DekTable		263
+nim	saveDeksGrouped	nimvault/dek.html#saveDeksGrouped,string,GpgConfig,DekTable,Table[string,string],Table[string,seq[string]],seq[string]	proc saveDeksGrouped(repo: string; cfg: GpgConfig; deks: DekTable;\n                groupOf: Table[string, string];\n                recipsOf: Table[string, seq[string]];\n                onlyGroups: seq[string] = @[])		332
+nim	encryptWithDek	nimvault/dek.html#encryptWithDek,GpgConfig,string,string,string	proc encryptWithDek(cfg: GpgConfig; dek, inPath, outPath: string)		424
+nim	decryptWithDekStream	nimvault/dek.html#decryptWithDekStream,GpgConfig,string,string,string	proc decryptWithDekStream(cfg: GpgConfig; dek, inPath: string; work: var string): Process		476
+nim	decryptWithDekToString	nimvault/dek.html#decryptWithDekToString,GpgConfig,string,string	proc decryptWithDekToString(cfg: GpgConfig; dek, inPath: string): string		507

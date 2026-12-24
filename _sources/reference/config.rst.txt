@@ -78,7 +78,7 @@ Whitespace around the ``=`` is ignored. Recognized keys:
 ``allowed_signers`` and ``signer_identity`` decide whose ssh signature verifies.
 Whoever can change the file can change who may sign and who can read. Review
 a diff to it as you would review code, before the next ``unseal`` or ``seal``.
-See the `threat model <../explanation/threat-model.rst>`_.
+See the `threat model <../explanation/threat-model.html>`_.
 
 3 Per-path recipients
 ---------------------
@@ -113,7 +113,7 @@ sealed to ``recipient`` instead, and nothing is written.
 
 ``nimvault who PATH`` prints the path, the recipients and the glob that
 matched, without decrypting. With no path it lists the entries this identity
-can open. See `machine writers <../howto/machine-writers.rst>`_.
+can open. See `machine writers <../howto/machine-writers.html>`_.
 
 3.1 How it works
 ~~~~~~~~~~~~~~~~

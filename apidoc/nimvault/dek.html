@@ -156,38 +156,15 @@
     
     <div id="tocRoot"></div>
     
-    <p class="module-desc"><pre>Per-file data keys, and the payload encryption that uses them (format v6).
-
-Until v6 each blob was encrypted straight to the recipient. Both backends do
-envelope encryption internally -- GPG draws a session key per file, age a
-file key -- but that wrapping lives *inside* the blob, so the recipient is
-baked into every payload and changing or adding one rewrites the whole vault.
-For a vault of a few hundred entries that is a full re-encrypt to let a
-second machine read, and a diff nobody can review.
-
-v6 hoists the key out of the payload. Each blob is encrypted under its own
-random data key; the data keys live together in one small file encrypted to
-the recipients. Adding a machine or rotating a recipient key then rewrites
-that one file and leaves every payload alone.
-
-What that gives, precisely: rotation of the *wrapping*. A data key that has
-already leaked stays useful to whoever holds it, because the old ciphertext
-is unchanged -- recovering from that needs the payload re-encrypted, which is
-what `rotate --rekey` is for. The distinction between cheap rewrapping and
-real re-encryption is the subject of Everspaugh et al., CRYPTO 2017
-(doi:10.1007/978-3-319-63697-9_4); updatable encryption exists to narrow the
-gap (Lehmann and Tackmann, EUROCRYPT 2018,
-doi:10.1007/978-3-319-78372-7_22). Conflating the two is how a tool claims a
-compromise was handled when it was not.
-
-Per backend the &quot;data key&quot; is whatever opens a payload non-interactively:
-
-| Backend | Data key | Payload |
-| gpg | 256-bit passphrase, hex | `gpg --symmetric` |
-| age | x25519 identity | `age -r &lt;recipient&gt;` |
-
-Both are ordinary documented modes of the backend already in use, so v6 adds
-no new dependency and no hand-rolled primitive.</pre>
+    <p class="module-desc"><p>Per-file data keys, and the payload encryption that uses them (format v6).</p>
+<p>Until v6 each blob was encrypted straight to the recipient. Both backends do envelope encryption internally -- GPG draws a session key per file, age a file key -- but that wrapping lives <em>inside</em> the blob, so the recipient is baked into every payload and changing or adding one rewrites the whole vault. For a vault of a few hundred entries that is a full re-encrypt to let a second machine read, and a diff nobody can review.</p>
+<p>v6 hoists the key out of the payload. Each blob is encrypted under its own random data key; the data keys live together in one small file encrypted to the recipients. Adding a machine or rotating a recipient key then rewrites that one file and leaves every payload alone.</p>
+<p>What that gives, precisely: rotation of the <em>wrapping</em>. A data key that has already leaked stays useful to whoever holds it, because the old ciphertext is unchanged -- recovering from that needs the payload re-encrypted, which is what <tt class="docutils literal"><span class="pre"><span class="Identifier">rotate</span> <span class="Operator">--</span><span class="Identifier">rekey</span></span></tt> is for. The distinction between cheap rewrapping and real re-encryption is the subject of Everspaugh et al., CRYPTO 2017 (doi:10.1007/978-3-319-63697-9_4); updatable encryption exists to narrow the gap (Lehmann and Tackmann, EUROCRYPT 2018, doi:10.1007/978-3-319-78372-7_22). Conflating the two is how a tool claims a compromise was handled when it was not.</p>
+<p>Per backend the &quot;data key&quot; is whatever opens a payload non-interactively:</p>
+<table border="1" class="docutils"><tr><th>Backend</th><th>Data key</th><th>Payload</th></tr>
+<tr><td>gpg</td><td>256-bit passphrase, hex</td><td><tt class="docutils literal"><span class="pre"><span class="Identifier">gpg</span> <span class="Operator">--</span><span class="Identifier">symmetric</span></span></tt></td></tr>
+<tr><td>age</td><td>x25519 identity</td><td><tt class="docutils literal"><span class="pre"><span class="Identifier">age</span> <span class="Operator">-</span><span class="Identifier">r</span> <span class="Operator">&lt;</span><span class="Identifier">recipient</span><span class="Operator">&gt;</span></span></tt></td></tr>
+</table><p>Both are ordinary documented modes of the backend already in use, so v6 adds no new dependency and no hand-rolled primitive.</p>
 </p>
     <div class="section" id="6">
   <h1><a class="toc-backref" href="#6">Imports</a></h1>
@@ -437,7 +414,7 @@ no new dependency and no hand-rolled primitive.</pre>
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-19 09:13:03 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-24 09:02:36 UTC</small>
       </div>
     </div>
   </div>

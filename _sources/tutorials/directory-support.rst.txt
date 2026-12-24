@@ -249,8 +249,8 @@ Key points
 Next steps
 ----------
 
-- `chezmoi integration <../howto/chezmoi.rst>`_ -- use nimvault with dotfile managers
+- `chezmoi integration <../howto/chezmoi.html>`_ -- use nimvault with dotfile managers
 
-- `CLI reference <../reference/cli.rst>`_ -- all commands and flags
+- `CLI reference <../reference/cli.html>`_ -- all commands and flags
 
-- `Manifest format <../reference/manifest.rst>`_ -- how the encrypted index works
+- `Manifest format <../reference/manifest.html>`_ -- how the encrypted index works

@@ -175,7 +175,7 @@ added payloads. Without a secret key, ``check`` fails on a signer-configured
 vault unless ``--public-only`` is set. That mode compares payload ids to
 ``.vault/blob-index`` and does not decrypt; the index shows accidental drift
 only. ``--digests`` diffs a previous snapshot of the ciphertext and is the
-tamper signal. See `machine writers <../howto/machine-writers.rst>`_.
+tamper signal. See `machine writers <../howto/machine-writers.html>`_.
 
 For the signed records this prevents forgery (attacker encrypts a malicious
 blob to your public key), ciphertext swapping (attacker renames blobs), and

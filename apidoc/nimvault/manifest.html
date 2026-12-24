@@ -61,7 +61,7 @@
       <li><a class="reference" href="#AppendSkip" title="AppendSkip = tuple[id, path, msg: string]">AppendSkip</a></li>
 <li><a class="reference" href="#EntryKind" title="EntryKind = enum
   ekFile = &quot;file&quot;,          ## Regular file entry
-  ekDir = &quot;dir&quot;              ## Directory entry (for future use)
+  ekDir = &quot;dir&quot;              ## Directory entry
                              ## hash = SHA-256 of ciphertext blob; contentHash = SHA-256 of plaintext (optional, v4+).">EntryKind</a></li>
 <li><a class="reference" href="#VaultEntry" title="VaultEntry = tuple[id, path, hash: string, kind: EntryKind, contentHash: string]">VaultEntry</a></li>
 
@@ -283,11 +283,14 @@
 <div id="EntryKind">
   <dt><pre><a href="manifest.html#EntryKind"><span class="Identifier">EntryKind</span></a> <span class="Other">=</span> <span class="Keyword">enum</span>
   <span class="Identifier">ekFile</span> <span class="Other">=</span> <span class="StringLit">&quot;file&quot;</span><span class="Other">,</span>          <span class="Comment">## Regular file entry</span>
-  <span class="Identifier">ekDir</span> <span class="Other">=</span> <span class="StringLit">&quot;dir&quot;</span>              <span class="Comment">## Directory entry (for future use)</span>
+  <span class="Identifier">ekDir</span> <span class="Other">=</span> <span class="StringLit">&quot;dir&quot;</span>              <span class="Comment">## Directory entry</span>
                              <span class="Comment">## hash = SHA-256 of ciphertext blob; contentHash = SHA-256 of plaintext (optional, v4+).</span></pre></dt>
   <dd>
     
-    
+    The manifest stores the entry kind as text.<dl>
+  <dt id="ekFile"><code>ekFile</code></dt><dd>A regular file, stored as <code>file</code>.</dd>
+  <dt id="ekDir"><code>ekDir</code></dt><dd>A directory, stored as <code>dir</code>.</dd>
+</dl>
     
   </dd>
 </div>
@@ -852,7 +855,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-19 09:13:03 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-24 09:02:36 UTC</small>
       </div>
     </div>
   </div>

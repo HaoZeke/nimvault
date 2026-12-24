@@ -155,12 +155,12 @@ Clean up
 Next steps
 ----------
 
-- `Encrypting directories <tutorials/directory-support.rst>`_ -- add entire directories with ``add-dir``
+- `Encrypting directories <tutorials/directory-support.html>`_ -- add entire directories with ``add-dir``
 
-- `chezmoi integration <howto/chezmoi.rst>`_ -- use nimvault to encrypt dotfiles secrets
+- `chezmoi integration <howto/chezmoi.html>`_ -- use nimvault to encrypt dotfiles secrets
 
-- `CLI reference <reference/cli.rst>`_ -- all commands and flags
+- `CLI reference <reference/cli.html>`_ -- all commands and flags
 
-- `Configuration <reference/config.rst>`_ -- recipient resolution chain
+- `Configuration <reference/config.html>`_ -- recipient resolution chain
 
-- `Manifest format <reference/manifest.rst>`_ -- how the encrypted index works
+- `Manifest format <reference/manifest.html>`_ -- how the encrypted index works
