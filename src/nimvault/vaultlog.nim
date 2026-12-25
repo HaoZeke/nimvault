@@ -939,9 +939,10 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
     # them is worth reading first.
     try:
       let old = loadLogs(repo, cfg, readMemory(repo))
-      for line in driftLines(logDrift(old, diskState(repo))):
-        stderr.writeLine("warning: not what the old log says, and signed as " &
-                         "it is: " & line)
+      if old.enabled:
+        for line in driftLines(logDrift(old, diskState(repo))):
+          stderr.writeLine("warning: not what the old log says, and signed " &
+                           "as it is: " & line)
     except NimvaultError as problem:
       stderr.writeLine("warning: the files could not be compared with the " &
                        "old log: " & problem.msg.replace("FATAL: ", ""))
@@ -980,8 +981,11 @@ proc acceptChanges*(repo: string, cfg: GpgConfig,
   # signature beside the old file. Signed like that, the pair would never
   # verify again.
   for sub in ["", EntryDirName]:
+    let here = if sub.len > 0: repo / ".vault" / sub else: repo / ".vault"
+    if symlinkExists(here):
+      continue
     var halves: seq[string] = @[]
-    for kind, path in walkDir(repo / ".vault" / sub):
+    for kind, path in walkDir(here):
       if kind == pcFile and path.endsWith(".tmp"):
         halves.add(path[0 ..< path.len - ".tmp".len])
     for dest in halves:
