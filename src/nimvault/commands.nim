@@ -442,13 +442,18 @@ proc gitCapture(repo: string, args: seq[string],
   ## With `there` git looks for the repository from `repo` on. A hook runs with
   ## variables that name the repository and the index of its own command, which
   ## a scan of that index wants and a question about another tree does not.
+  ## Without a git to start the code is 127, as in a shell.
   let env = childEnv()
   if there:
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
                  "GIT_PREFIX"]:
       env.del(name)
-  let p = startProcess("git", args = @["-C", repo, "--no-pager"] & args,
-                       env = env, options = {poUsePath})
+  var p: Process
+  try:
+    p = startProcess("git", args = @["-C", repo, "--no-pager"] & args,
+                     env = env, options = {poUsePath})
+  except OSError:
+    return ("", 127)
   var none = ""
   let got = exchangeProcess(p, none, -1)
   (got.output, got.code)
@@ -491,6 +496,13 @@ proc workTreeOf(path: string): string =
       return dir
     dir = dir.parentDir
 
+proc ownTrees(repo: string, cfg: GpgConfig): seq[string] =
+  ## The work trees a vault is about: the one `.vault/` is in, and the one its
+  ## root is in. Any other repository is not the vault's to change.
+  result.add(workTreeOf(canonicalPath(repo / ".vault")))
+  if cfg.root.len > 0:
+    result.add(workTreeOf(canonicalPath(cfg.root / "x")))
+
 type Listed = tuple[tree, path: string]
 
 proc gitListed(cfg: GpgConfig, entries: seq[VaultEntry],
@@ -498,8 +510,6 @@ proc gitListed(cfg: GpgConfig, entries: seq[VaultEntry],
   ## The files of `entries` that `git ls-files` names when it is given `args`,
   ## each asked for in the work tree that holds it: the root of a vault can be
   ## another repository than the one the vault is in.
-  if findExe("git").len == 0:
-    return
   var inTree = initTable[string, seq[string]]()
   for e in entries:
     let real = canonicalPath(resolvePath(cfg, e.path))
@@ -512,7 +522,8 @@ proc gitListed(cfg: GpgConfig, entries: seq[VaultEntry],
       let got = gitCapture(tree, @["--literal-pathspecs", "ls-files", "-z"] &
                                  args & @["--"] & batch, there = true)
       if got.code != 0:
-        # No repository after all, or one git does not read for this user.
+        # No repository after all, one git does not read for this user, or no
+        # git.
         break
       let listed = toHashSet(splitZ(got.outp))
       for path in batch:
@@ -527,9 +538,7 @@ proc refuseTracked(repo: string, cfg: GpgConfig, entries: seq[VaultEntry]) =
   ## word: `seal` would then sign what they wrote, and what `unseal` puts there
   ## goes into the next commit. A file in some other repository can be tracked
   ## on purpose, so that one is only named.
-  var own = @[workTreeOf(canonicalPath(repo / ".vault"))]
-  if cfg.root.len > 0:
-    own.add(workTreeOf(canonicalPath(cfg.root / "x")))
+  let own = ownTrees(repo, cfg)
   var bad: seq[string] = @[]
   for (tree, path) in gitListed(cfg, entries, @[]):
     if tree in own:
@@ -621,47 +630,69 @@ proc persistDeks(repo: string, cfg: GpgConfig, deks: DekTable,
 
 proc trackGitignore(repo, absPath, storedPath: string, cfg: GpgConfig,
                     noGitignore: bool) =
-  var gitPath = storedPath
-  if gitPath.startsWith("~/") or isAbsolute(gitPath):
-    try:
-      gitPath = relativePath(absPath, repo)
-    except ValueError:
-      gitPath = absPath.extractFilename
-  if gitPath.startsWith(".."):
-    gitPath = absPath.extractFilename
-  let checkPath = gitPath
-  let (_, lsCode) = execCmdEx(&"git ls-files --error-unmatch -- {checkPath.quoteShell}",
-    workingDir = repo)
-  if lsCode == 0:
-    stderr.writeLine &"FATAL: {storedPath} is already tracked by git"
-    nvRaise(&"  Run 'git rm --cached -- {checkPath.quoteShell}' to untrack it first.")
-  let (_, gitCheckCode) = execCmdEx(&"git check-ignore -q -- {checkPath.quoteShell}",
-    workingDir = repo)
-  if gitCheckCode != 0:
-    if noGitignore:
-      stderr.writeLine &"WARNING: {storedPath} is NOT gitignored"
-    else:
-      let gitignorePath = repo / ".gitignore"
-      if symlinkExists(gitignorePath):
-        # git does not read a linked .gitignore, and the line would go to
-        # whatever file the link names.
-        nvRaise(&"FATAL: {gitignorePath} is a symbolic link, which git " &
-                "ignores.\n  Replace it with a file, or pass --no-gitignore.")
-      var f: File
-      if open(f, gitignorePath, fmAppend):
-        f.writeLine(gitignorePattern(gitPath))
-        f.close()
-        # Another .gitignore further down, or a later line, can take the
-        # pattern back. 128 is git saying there is no repository to ask.
-        let (_, ignored) = execCmdEx(
-          &"git check-ignore -q -- {checkPath.quoteShell}", workingDir = repo)
-        if ignored == 1:
-          nvRaise(&"FATAL: git still does not ignore {storedPath} after a line " &
-                  "for it went into .gitignore.\n  Another rule takes it back " &
-                  "(`git check-ignore -v`). Nothing was added to the vault.")
-        stderr.writeLine &"Added {gitPath} to .gitignore"
-      else:
-        stderr.writeLine &"WARNING: {storedPath} is NOT gitignored -- could not write .gitignore"
+  ## Keep the plaintext at `absPath` out of git, in the work tree that holds
+  ## it: refuse a file git tracks, and write a `.gitignore` line for one git
+  ## does not ignore. In a repository that is not the vault's to change both
+  ## are only named, and a file in no repository needs no line.
+  let real = canonicalPath(absPath)
+  let tree = workTreeOf(real)
+  let ours = tree.len == 0 or tree in ownTrees(repo, cfg)
+  var base = tree
+  if ours and pathInRepo(repo, absPath).len > 0:
+    # `--vault DIR` can name a directory below the top of its work tree; the
+    # line then goes into the file beside `.vault/`.
+    base = resolvedBase(repo)
+  if base.len == 0:
+    return
+  let rel = relativePath(real, base)
+  let listed = gitCapture(base, @["--literal-pathspecs", "ls-files", "-z",
+                                  "--", rel], there = true)
+  if listed.code == 0 and listed.outp.len > 0:
+    if ours:
+      nvRaise(&"FATAL: {shown(storedPath)} is already tracked by git\n" &
+              &"  Run 'git rm --cached -- {rel.quoteShell}' in {base} to " &
+              "untrack it first.")
+    stderr.writeLine(&"WARNING: git tracks {shown(real)}, which this vault keeps")
+    return
+
+  proc checkIgnore(): int =
+    # 0 ignored, 1 not, 128 no repository to ask. The `./` keeps a name that
+    # starts with a colon from reading as pathspec magic.
+    gitCapture(base, @["check-ignore", "-q", "--", "./" & rel],
+               there = true).code
+
+  let before = checkIgnore()
+  if before == 0:
+    return
+  if noGitignore or not ours:
+    if ours or before == 1:
+      stderr.writeLine(&"WARNING: {shown(storedPath)} is NOT gitignored")
+    return
+  let target = base / ".gitignore"
+  if symlinkExists(target):
+    # git does not read a linked .gitignore, and the line would go to whatever
+    # file the link names.
+    nvRaise(&"FATAL: {target} is a symbolic link, which git ignores.\n" &
+            "  Replace it with a file, or pass --no-gitignore.")
+  try:
+    let have = if fileExists(target): readFile(target) else: ""
+    let f = open(target, fmAppend)
+    defer: f.close()
+    if have.len > 0 and have[^1] != '\n':
+      # The line would become the tail of the last pattern, and break both.
+      f.write("\n")
+    f.write(gitignorePattern(rel) & "\n")
+  except IOError:
+    stderr.writeLine(&"WARNING: {shown(storedPath)} is NOT gitignored -- " &
+                     "could not write .gitignore")
+    return
+  # Another .gitignore further down, or a later line, can take the pattern
+  # back.
+  if checkIgnore() == 1:
+    nvRaise(&"FATAL: git still does not ignore {shown(storedPath)} after a " &
+            &"line for it went into {target}.\n  Another rule takes it back " &
+            "(`git check-ignore -v`). The vault is unchanged.")
+  stderr.writeLine(&"Added {shown(rel)} to {shown(target)}")
 
 proc samePath(a, b: string): bool =
   ## One file under two spellings, as in `/x/./y` and `/x/y`.
@@ -1625,9 +1656,8 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   if not moving and not fileExists(newAbs):
     nvRaise(&"FATAL: file not found at {oldAbs} or {newAbs}")
   let deks = allDeks(repo, cfg, meta.deks)
-  if pathInRepo(repo, newAbs).len > 0:
-    # The line `add` wrote names the old path.
-    trackGitignore(repo, newAbs, newStored, cfg, noGitignore = false)
+  # The line `add` wrote names the old path.
+  trackGitignore(repo, newAbs, newStored, cfg, noGitignore = false)
 
   readyToWrite(repo, cfg, vlog)
   if moving:
