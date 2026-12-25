@@ -1210,6 +1210,69 @@ block gitignoreLineIsLiteral:
   removeDir(r)
   echo "PASS: gitignore lines match the path literally"
 
+block ignoreLineGoesWhereTheFileIs:
+  ## A stored path is relative to `root`. Read as one below the directory of
+  ## the vault, the line names another file and git still picks the plaintext up.
+  proc ignored(repo, path: string): bool =
+    gitCode(repo, @["check-ignore", "-q", "--", path]) == 0
+  proc ignoreFile(repo: string): string =
+    if fileExists(repo / ".gitignore"): readFile(repo / ".gitignore") else: ""
+
+  # A root below the top of the repository the vault is in.
+  let r = setupRepo()
+  createDir(r / "sub")
+  writeFile(r / "a.txt", "public")
+  doAssert gitCode(r, @["add", "--", "a.txt"]) == 0
+  writeFile(r / "sub" / "a.txt", "secret")
+  let below = GpgConfig(recipient: keyId, root: r / "sub")
+  add(r, r / "sub" / "a.txt", below)
+  doAssert ignored(r, "sub/a.txt"), "the vaulted file is not ignored"
+  doAssert ignoreFile(r) == "/sub/a.txt\n", ignoreFile(r)
+  move(r, r / "sub" / "a.txt", r / "sub" / "c.txt", below)
+  doAssert ignored(r, "sub/c.txt"), "mv left its target visible to git"
+  writeFile(r / "sub" / "b.txt", "tracked")
+  doAssert gitCode(r, @["add", "--", "sub/b.txt"]) == 0
+  var msg = ""
+  try:
+    add(r, r / "sub" / "b.txt", below)
+  except CatchableError as e:
+    msg = e.msg
+  doAssert "already tracked by git" in msg, "got: " & msg
+
+  # A root in another repository, with one more repository inside it.
+  let v = setupRepo()
+  let g = setupRepo()
+  let across = GpgConfig(recipient: keyId, root: g)
+  writeFile(g / "token", "secret")
+  add(v, g / "token", across)
+  doAssert ignored(g, "token"), "the vaulted file is not ignored"
+  let inner = g / "inner"
+  createDir(inner)
+  doAssert gitCode(inner, @["init", "-q"]) == 0
+  writeFile(inner / "key", "secret")
+  add(v, inner / "key", across)
+  doAssert ignoreFile(inner) == "", "that repository is not the vault's to change"
+  doAssert ignoreFile(g) == "/token\n", ignoreFile(g)
+  doAssert ignoreFile(v) == "", "the vault's own .gitignore names no file of it"
+
+  # A root in no repository.
+  let lone = setupRepo()
+  let plain = createTempDir("nimvault_audit_", "_plain")
+  writeFile(plain / "config", "secret")
+  add(lone, plain / "config", GpgConfig(recipient: keyId, root: plain))
+  doAssert ignoreFile(lone) == "", ignoreFile(lone)
+  doAssert not fileExists(plain / ".gitignore")
+
+  # A last line that has no line end stays a line of its own.
+  let t = setupRepo()
+  writeFile(t / ".gitignore", "*.log")
+  writeFile(t / "s.txt", "secret")
+  add(t, t / "s.txt", GpgConfig(recipient: keyId, root: t))
+  doAssert ignoreFile(t) == "*.log\n/s.txt\n", ignoreFile(t)
+  for dir in [r, v, g, lone, plain, t]:
+    removeDir(dir)
+  echo "PASS: the ignore line goes into the repository that holds the file"
+
 block gpgOperandDashDash:
   ## An input path that looks like a flag must not become a flag. gpg --help
   ## exits 0, which would look like a successful encrypt.
