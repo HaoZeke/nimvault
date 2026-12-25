@@ -10,12 +10,12 @@ encrypted, signed, and decrypted on every operation.
 An optional combined ~.vault/manifest.gpg~ (or ~.age~) remains as a
 compatibility stub for shared metadata such as the seal key.
 
-#+begin_src dot :file ../images/manifest_flow.svg :exports results
+#+attr_rst: :alt GPG decrypts the records in the folder e and checks their signature. They become a table in memory and then a list of entries, and saving goes the same way back.
+#+begin_src dot :file manifest_flow.svg
 digraph G {
     rankdir=LR;
-    node [shape=box, style=filled, fillcolor="white", fontname="Jost", fontsize=12];
-    edge [fontname="Jost", fontsize=11, color="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fillcolor="white", fontsize=12];
+    edge [fontsize=11, color="#004D40"];
 
     manifest_gpg [label="split records in e/\n(signed + encrypted)"];
     gpg [label="GPG decrypt\n+ verify sig", fillcolor="#FF655D", fontcolor="white"];

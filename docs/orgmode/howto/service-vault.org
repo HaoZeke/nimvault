@@ -20,12 +20,12 @@ worse than one that was never configured, because it still looks configured.
 
 * The shape
 
-#+begin_src dot :file ../images/service_vault.svg :exports results
+#+attr_rst: :alt A systemd timer asks the service vault for one credential at 04:00. The personal vault never shares its key with it.
+#+begin_src dot :file service_vault.svg
 digraph G {
     rankdir=LR;
-    node [shape=box, style=filled, fillcolor="white", fontname="Jost", fontsize=12, color="#004D40", fontcolor="#004D40"];
-    edge [fontname="Jost", fontsize=11, color="#004D40", fontcolor="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fillcolor="white", fontsize=12, color="#004D40", fontcolor="#004D40"];
+    edge [fontsize=11, color="#004D40", fontcolor="#004D40"];
 
     personal [label="personal vault\n~/.vault\npassphrase key"];
     service  [label="service vault\n~/svc/.vault\nunattended key", fillcolor="#F1DB4B"];

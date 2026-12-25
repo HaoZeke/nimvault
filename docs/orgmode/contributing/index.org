@@ -23,19 +23,12 @@ pixi run test
 
 * Building docs
 
+The manual is written in Org files under =docs/orgmode=.
+This command builds it into =docs/build=, together with the pages of =nim doc=:
+
 #+begin_src bash
-# Install docs dependencies
-pixi install -e docs
-
-# Build Sphinx site + Nim API docs
 pixi run -e docs docbld
-
-# Output: docs/build/
 #+end_src
-
-The doc pipeline converts orgmode files to RST via ~ox-rst~ (Emacs batch mode),
-then builds with Sphinx. Nim API docs are generated separately via ~nim doc
---project~.
 
 * Project structure
 
@@ -57,7 +50,7 @@ tests/
   tgpg.nim       -- GPG unit tests (throwaway key)
   tage.nim       -- age backend tests
   tcommands.nim  -- integration tests (temp git repo)
-  tmeta.nim      -- version and workflow-shape locks
+  tmeta.nim      -- the library shares the version of the package
 #+end_src
 
 Tests require a working GPG installation. Test suites create throwaway GPG keys
@@ -87,6 +80,11 @@ Use towncrier fragments in ~docs/newsfragments/~:
 # Create a fragment (types: added, changed, fixed, removed, security, dev, misc)
 echo "Added seal command parallelism" > docs/newsfragments/42.added
 #+end_src
+
+* Releases
+
+A maintainer releases as the [[https://github.com/stackhands/.github/blob/main/RELEASING.md][shared guide]] describes.
+The tag builds the binaries for Linux and macOS and publishes them with a bill of materials, checksums and signed statements.
 
 * Linting
 

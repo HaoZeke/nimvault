@@ -4,19 +4,18 @@
 Use [[https://keybase.io][Keybase]] as a portable store for your GPG private key. On any new machine,
 pull the key from Keybase to provision GPG, and ~nimvault~ works immediately.
 
-#+begin_src dot :file ../images/keybase_flow.svg :exports results
+#+attr_rst: :alt The key goes to Keybase once. On a new machine, keybase login, the export into GPG and the trust setting come before nimvault unseal.
+#+begin_src dot :file keybase_flow.svg
 digraph G {
     rankdir=LR;
-    node [shape=box, style=filled, fillcolor="white", fontname="Jost", fontsize=12];
-    edge [fontname="Jost", fontsize=11, color="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fillcolor="white", fontsize=12];
+    edge [fontsize=11, color="#004D40"];
 
     subgraph cluster_once {
         label="One-time setup";
         style=dashed;
         color="#004D40";
         fontcolor="#004D40";
-        fontname="Jost";
         fontsize=10;
         gpggen [label="Generate GPG key\n(or use existing)"];
         kbselect [label="keybase pgp select\n--import", fillcolor="#F1DB4B"];
@@ -27,7 +26,6 @@ digraph G {
         style=dashed;
         color="#004D40";
         fontcolor="#004D40";
-        fontname="Jost";
         fontsize=10;
         kblogin [label="keybase login"];
         kbexport [label="keybase pgp export\n--secret | gpg --import", fillcolor="#F1DB4B"];

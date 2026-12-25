@@ -13,24 +13,22 @@ test = "nimble test -y"
 install = "nimble build -y -d:release && install -Dm755 bin/nimvault ~/.local/bin/nimvault"
 
 [feature.docs.dependencies]
-python = ">=3.12,<4"
-emacs = ">=30.2,<31"
-graphviz = ">=12,<13"
-pandoc = ">=3.9,<4"
+curl = "*"
+emacs = ">=30"
+graphviz = "*"
+nim = "==2.4.4"
+python = ">=3.12"
 
 [feature.docs.pypi-dependencies]
-shibuya = ">=2025.12.13, <2026"
-sphinx = ">=9.0.4, <10"
-sphinx-sitemap = ">=2.9.0, <3"
+meerkat-stats = { git = "https://github.com/TurtleTech-ehf/meerkat", tag = "v0.10.0", extras = ["site"] }
 
 [feature.docs.tasks]
-mkrst = { cmd = "emacs --batch --load export.el", cwd = "docs" }
-sphinxbld = { cmd = "sphinx-build docs/source/ docs/build", depends-on = [
-  "mkrst",
-] }
-nimdoc = { cmd = "nim doc --project --index:on --outdir:docs/build/apidoc src/nimvault.nim" }
-docbld = { depends-on = ["sphinxbld", "nimdoc"] }
-docdel = { cmd = "rm -rf build source/*.rst", cwd = "docs" }
+# The package of Nim 2.4.4 has no tools/dochack, from which `nim doc` makes the script of its pages.
+dochack = """curl -fsSL --create-dirs --output-dir $CONDA_PREFIX/nim/tools/dochack --remote-name-all \
+  https://raw.githubusercontent.com/nim-lang/Nim/fb70e19b9ad56e973408e95ddbf90eced9c41ce9/tools/dochack/dochack.nim \
+  https://raw.githubusercontent.com/nim-lang/Nim/fb70e19b9ad56e973408e95ddbf90eced9c41ce9/tools/dochack/fuzzysearch.nim"""
+nimdoc = { cmd = "nimble install -y cligen checksums && nim doc --project --index:on --outdir:build/apidoc --path:src src/nimvault.nim", depends-on = ["dochack"] }
+docbld = { cmd = "sphinx-build -W --keep-going docs/source docs/build", depends-on = ["nimdoc"] }
 
 [environments]
-docs = { features = ["docs"] }
+docs = { features = ["docs"], no-default-feature = true }
