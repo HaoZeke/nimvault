@@ -142,15 +142,17 @@ proc doGc(recipient = "", dryRun = false, vault = "") =
     commands.gc(repo, cfg, dryRun)
 
 proc doCheck(recipient = "", vault = "", json = false, noninteractive = false,
-             publicOnly = false, digests = "", writeDigests = "") =
-  ## Blob-vs-manifest consistency. `--public-only` compares the blob-index,
-  ## which detects accidental drift; `--digests` is the tamper check.
-  ## Exits 2 when anything is off, so a hook or a CI job can gate on it.
+             publicOnly = false, digests = "", writeDigests = "",
+             requireLog = false) =
+  ## Compare every payload with the manifest, and every file with the vault log
+  ## when there is one. `--public-only` uses no secret key: it compares with the
+  ## log, or without one with the blob-index, which detects accidental drift
+  ## only. Exits 2 when anything is off, so a hook or a CI job can gate on it.
   ## `--digests` compares ciphertext hashes to a previous list. `--write-digests`
   ## records the list that is on disk now.
   cliRunJson json:
     let (repo, cfg) = prepare(recipient, vault, publicOnly, noninteractive)
-    let code = commands.check(repo, cfg, digests, writeDigests, json)
+    let code = commands.check(repo, cfg, digests, writeDigests, json, requireLog)
     if code != 0:
       quit code
 
@@ -203,23 +205,30 @@ proc doDoctor(recipient = "", vault = "", json = false, noninteractive = false,
               publicOnly = false) =
   cliRunJson json:
     let (repo, cfg) = prepare(recipient, vault, publicOnly, noninteractive)
-    commands.doctor(repo, cfg, json)
+    let code = commands.doctor(repo, cfg, json)
+    if code != 0:
+      quit code
 
 proc doLog(args: seq[string] = @[], recipient = "", vault = "", dir = "",
-           writer = "", reset = false, noninteractive = false) =
+           writer = "", reset = false, json = false, noninteractive = false) =
   ## The signed, append-only log of the files under `.vault/`.
   ## `status` (the default) lists writers and files that differ. `init`
   ## starts the log, `accept [PATH...]` signs files as they are, `export
-  ## --dir DIR` writes tlog-tiles trees, `repin` forgets remembered
-  ## checkpoints.
-  cliRun:
+  ## --dir DIR` writes tlog-tiles trees, `repin` takes the logs and the config
+  ## as they are now for what later loads are compared with.
+  let action = if args.len > 0: args[0] else: "status"
+  let rest = if args.len > 1: args[1 .. ^1] else: @[]
+  # A flag of another action is refused: `repin --writer A` would otherwise
+  # forget every writer.
+  if (rest.len > 0 and action != "accept") or (reset and action != "init") or
+     ((dir.len > 0 or writer.len > 0) and action != "export") or
+     (json and action != "status"):
+    stderr.writeLine "usage: nimvault log [status [--json] | init [--reset] | " &
+      "accept [PATH...] | export --dir DIR [--writer ID] | repin]"
+    quit 1
+  cliRunJson json:
     let (repo, cfg) = prepare(recipient, vault, false, noninteractive)
-    let action = if args.len > 0: args[0] else: "status"
-    let rest = if args.len > 1: args[1 .. ^1] else: @[]
-    if action != "accept" and rest.len > 0:
-      stderr.writeLine "usage: nimvault log [status|init|accept [PATH...]|export|repin]"
-      quit 1
-    commands.logCommand(repo, cfg, action, rest, dir, writer, reset)
+    commands.logCommand(repo, cfg, action, rest, dir, writer, reset, json)
 
 proc doVersion() =
   ## Print package version (also via --version / -V before dispatch).
@@ -237,6 +246,8 @@ proc main*(args: seq[string] = commandLineParams()) =
   const rh = "GPG recipient key id (or use .vault/config / NIMVAULT_GPG_RECIPIENT)"
   const vh = "vault repository holding .vault/ (or NIMVAULT_VAULT_REPO, or a " &
              ".nimvault pointer file)"
+  const poh = "use no secret key: compare files to the signed vault log, or " &
+              "without a log to the blob-index (accidental drift only)"
   dispatchMulti(
     [doSeal, cmdName = "seal", positional = "path",
      help = {"recipient": rh, "vault": vh,
@@ -272,7 +283,8 @@ proc main*(args: seq[string] = commandLineParams()) =
      help = {"recipient": rh, "vault": vh,
              "json": "one JSON object on stdout; exit 2 when inconsistent",
              "noninteractive": "fail instead of prompting for a passphrase",
-             "publicOnly": "compare blobs to the blob-index for accidental drift, not tampering",
+             "publicOnly": poh,
+             "requireLog": "fail when the vault has no signed log",
              "digests": "compare ciphertext hashes to this previous list",
              "writeDigests": "write the ciphertext hashes that are on disk now"}],
     [doGc, cmdName = "gc",
@@ -312,6 +324,7 @@ proc main*(args: seq[string] = commandLineParams()) =
              "dir": "with export, the directory the tlog-tiles trees go under",
              "writer": "with export, only this writer's log",
              "reset": "with init, drop the existing logs and start from the files on disk",
+             "json": "with status, one JSON object on stdout",
              "noninteractive": "fail instead of prompting for a passphrase"}],
     [doVersion, cmdName = "version"],
   )

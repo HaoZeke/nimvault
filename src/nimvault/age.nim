@@ -120,22 +120,28 @@ proc ageDecryptToString*(cfg: GpgConfig, inPath: string): string =
 
 ## --- detached signing over the manifest ---
 
+proc sshSigningKey*(cfg: GpgConfig): string =
+  ## The configured private key, or an error that says what is missing.
+  if cfg.signKey.len == 0:
+    nvRaise("FATAL: signer is ssh but no sign_key is configured")
+  result = expandTilde(cfg.signKey)
+  if not fileExists(result):
+    nvRaise(&"FATAL: ssh signing key not found: {result}")
+
 proc sshSign*(cfg: GpgConfig, path: string) =
   ## Write `<path>.sig`. The namespace is fixed so a signature made for this
   ## tool cannot be replayed as one made for git or anything else using the
   ## same key.
-  if cfg.signKey.len == 0:
-    nvRaise("FATAL: signer is ssh but no sign_key is configured")
-  let key = expandTilde(cfg.signKey)
-  if not fileExists(key):
-    nvRaise(&"FATAL: ssh signing key not found: {key}")
+  let key = sshSigningKey(cfg)
   # Remove any previous signature first. Both `add` and `seal` save the
   # manifest, and age encryption is non-deterministic, so the second save
   # produces different ciphertext from the first. A signature left in place
   # from the earlier save then describes content that no longer exists, and the
   # vault fails to verify while every individual command reports success.
+  # A symbolic link goes too, dangling or not: ssh-keygen would write the
+  # signature through it.
   let sigPath = path & ".sig"
-  if fileExists(sigPath):
+  if symlinkExists(sigPath) or fileExists(sigPath):
     removeFile(sigPath)
 
   # `--` keeps a path whose name is an ssh-keygen flag (`-A`, `--help`) from

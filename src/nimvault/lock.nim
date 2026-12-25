@@ -18,6 +18,10 @@
 ## Closing any descriptor of the lock file drops every lock this process holds
 ## on it, so the descriptor stays open until the mutex is about to be released,
 ## and a moved-from lock must not close descriptor 0.
+##
+## The runtime directory comes from the environment, and a timer or a system
+## unit has another one than a login shell. A `flock` on `.vault` itself, when
+## it is there, keeps those apart as well. It leaves nothing behind.
 
 import std/[os, posix, strformat]
 import std/locks as thrlocks
@@ -33,6 +37,7 @@ const
 type VaultLock* = object
   fd: cint
   dirFd: cint
+  vaultFd: cint
   path: string
   owns: bool
 
@@ -68,8 +73,10 @@ proc dropOwned(l: var VaultLock) =
   if not l.owns:
     l.fd = -1
     l.dirFd = -1
+    l.vaultFd = -1
     return
   closeFd(l.fd)
+  closeFd(l.vaultFd)
   closeFd(l.dirFd)
   l.owns = false
   thrlocks.release(threadGate)
@@ -88,6 +95,8 @@ proc `=destroy`(l: VaultLock) =
     return
   if l.fd >= 0:
     discard close(l.fd)
+  if l.vaultFd >= 0:
+    discard close(l.vaultFd)
   if l.dirFd >= 0:
     discard close(l.dirFd)
   thrlocks.release(threadGate)
@@ -96,6 +105,7 @@ proc `=wasMoved`(l: var VaultLock) =
   ## A bitwise reset would leave `fd` at 0 and the destructor would close stdin.
   l.fd = -1
   l.dirFd = -1
+  l.vaultFd = -1
   l.owns = false
 
 proc `=copy`(dst: var VaultLock, src: VaultLock) {.error:
@@ -133,10 +143,14 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
   ## held for the same lifetime, so a later unlink of the lock file does not
   ## let a second nimvault lock a new inode. The kernel drops both when this
   ## process exits.
+  ##
+  ## The `flock` on `.vault` is taken last. A file system that has none (some
+  ## network mounts) is no reason to fail: the other two locks still hold.
   takeGate(timeoutMs)
   var handed = false
   var dirFd: cint = -1
   var fd: cint = -1
+  var vaultFd: cint = -1
   try:
     let dir = lockDir()
     ensureOwnerDir(dir)
@@ -171,9 +185,21 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
                    fstatAt(dirFd, name.cstring, named, AtSymlinkNoFollow) == 0 and
                    sameFile(mine, named) and mine.st_nlink != 0
         if same:
-          result = VaultLock(fd: fd, dirFd: dirFd, path: path, owns: true)
+          let vault = repo / ".vault"
+          vaultFd = open(vault.cstring,
+                         O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
+          while vaultFd >= 0 and flock(vaultFd, LockEx or LockNb) != 0 and
+                (errno == EWOULDBLOCK or errno == EINTR):
+            if waited >= timeoutMs:
+              nvRaise(&"FATAL: vault is locked by another nimvault call " &
+                      &"(waited {timeoutMs} ms)")
+            sleep(stepMs)
+            waited += stepMs
+          result = VaultLock(fd: fd, dirFd: dirFd, vaultFd: vaultFd,
+                             path: path, owns: true)
           fd = -1
           dirFd = -1
+          vaultFd = -1
           handed = true
           break
       closeFd(fd)
@@ -185,8 +211,14 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
   finally:
     if not handed:
       closeFd(fd)
+      closeFd(vaultFd)
       closeFd(dirFd)
       thrlocks.release(threadGate)
+
+proc acquireIf*(needed: bool, repo: string): VaultLock =
+  ## The vault lock when `needed`, and otherwise a lock that holds nothing.
+  if needed:
+    result = acquire(repo)
 
 template withVaultLock*(repo: string, body: untyped) =
   ## Run `body` as the only call mutating this vault.

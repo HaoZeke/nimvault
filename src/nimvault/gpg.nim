@@ -18,6 +18,8 @@ type
     ## cover every blob.
     backend*: string        ## "gpg" (default) | "age"
     identity*: string       ## age identity file; required when backend is age
+    configuredRecipient*: string  ## `recipient` as `.vault/config` has it
+    configuredIdentity*: string   ## `identity` as `.vault/config` has it
     signer*: string         ## "gpg" (default) | "ssh" | "none"
     signKey*: string        ## ssh private key used to sign the manifest
     allowedSigners*: string ## ssh allowed-signers file used to verify it
@@ -280,6 +282,8 @@ proc initGpgConfig*(cliRecipient: string, repo: string): GpgConfig =
     recipient: recipient,
     root: root,
     configuredRoot: c.root,
+    configuredRecipient: c.recipient,
+    configuredIdentity: c.identity,
     backend: backend,
     identity: identity,
     signer: signer,
@@ -442,6 +446,22 @@ proc signerFingerprints*(specs: seq[string], secretOnly = false): seq[string] =
 
 proc vaultSigners*(cfg: GpgConfig): seq[string] =
   signerFingerprints(vaultSignerSpecs(cfg))
+
+var respelled {.threadvar.}: tuple[configured, given: string, same: bool]
+
+proc settledRecipient*(cfg: GpgConfig): string =
+  ## The recipient as `.vault/config` spells it, also where a flag or the
+  ## environment names the same key another way. Two machines with two
+  ## spellings of one key would otherwise each take the records the other
+  ## wrote for ones sealed to somebody else, and write them all again.
+  let known = cfg.configuredRecipient
+  if known.len == 0 or known == cfg.recipient or cfg.backend == "age":
+    return cfg.recipient
+  if respelled.configured != known or respelled.given != cfg.recipient:
+    let keys = signerFingerprints(@[known])
+    respelled = (known, cfg.recipient,
+                 keys.len > 0 and keys == signerFingerprints(@[cfg.recipient]))
+  if respelled.same: known else: cfg.recipient
 
 proc exactKeySpec(s: string): bool =
   ## An email address, key ID or fingerprint. gpg matches any other string
@@ -645,13 +665,17 @@ proc gpgDecrypt*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
     nvRaise(&"FATAL: gpg decrypt failed writing {outPath}")
 
 proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
-                         checkPresent = false): string =
+                         checkPresent = false, limit = 0): string =
+  ## `limit` is the most bytes gpg may write, 0 for no limit. OpenPGP
+  ## compresses, so a small file can decrypt to any size.
   let allowed = if verifySig or checkPresent: vaultSigners(cfg) else: @[]
   var status = ""
   var code = 0
   for attempt in 1 .. gpgDecryptAttempts:
-    var args = @[
-      "--batch", "--yes", "--quiet", "--status-fd", "2", "-d", "-o", "-", "--", inPath]
+    var args = @["--batch", "--yes", "--quiet", "--status-fd", "2"]
+    if limit > 0:
+      args.add(@["--max-output", $limit])
+    args.add(@["-d", "-o", "-", "--", inPath])
     pinentryInsert(args)
     let p = nvSpawn("gpg", args, {poUsePath})
     var none = ""
@@ -713,12 +737,14 @@ proc gpgParallelism*(): int =
   if result > 64: result = 64
 
 proc sha256sum*(path: string): string =
-  const chunk = 1024 * 1024
   var ctx = initSha_256()
   var f: File
   if not open(f, path, fmRead):
     nvRaise(&"FATAL: cannot open for hashing: {path}")
   defer: f.close()
+  # Most files here are records of under a kilobyte, so the buffer is no
+  # larger than the file.
+  let chunk = clamp(getFileSize(f), 4096, 1024 * 1024).int
   var buf = newString(chunk)
   while true:
     let n = f.readBuffer(addr buf[0], chunk)
@@ -740,3 +766,26 @@ proc sha256sumBytes*(data: string): string =
   for i in 0 ..< d.len:
     result.add toHex(int(d[i]), 2)
   result = result.toLowerAscii()
+
+proc trustSettings*(repo: string): seq[tuple[name, value: string]] =
+  ## The settings of `.vault/config` that decide who can read the vault, whose
+  ## signature counts and where plaintext goes. The file is plain text that
+  ## anybody who can push can edit, so a checkout with a vault log remembers
+  ## them (see `vaultlog`). Only the file is read: a flag or an environment
+  ## variable is the choice of whoever runs the command.
+  ##
+  ## `sign_key` is left out: it names a private key on this machine, and a
+  ## signature by the wrong one does not verify. For an ssh signer the keys in
+  ## the allowed-signers file count as well as its name.
+  let c = parseVaultConfig(repo / ".vault" / "config")
+  var allowed = c.allowedSigners
+  if allowed.len > 0 and (c.signer == "ssh" or
+                          (c.signer.len == 0 and c.backend == "age")):
+    let list = if allowed.startsWith("~/"): getHomeDir() / allowed[2 .. ^1]
+               else: allowed
+    allowed.add("\n" & (if fileExists(list): sha256sum(list) else: "missing"))
+  for (name, value) in {"backend": c.backend, "recipient": c.recipient,
+                        "wrap": c.wraps.join("\n"), "identity": c.identity,
+                        "signer": c.signer, "allowed_signers": allowed,
+                        "signer_identity": c.signerIdentity, "root": c.root}:
+    result.add((name, value))

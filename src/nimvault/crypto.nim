@@ -3,7 +3,7 @@
 ## Kept in its own module so neither backend has to know the other exists, and
 ## so the choice is made in exactly one place rather than at each call site.
 
-import std/[os, osproc, strformat, strutils, posix, sysrand, tables]
+import std/[os, osproc, strformat, strutils, posix, sysrand, tables, sets]
 from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecrypt, gpgDecryptToString,
                   gpgStatusHas, gpgParallelism, sha256sum, gpgVerdict, vaultSigners,
                   gpgAgentRefused, nvSpawn, prepareOwnedFile, withOwnedFd,
@@ -95,18 +95,41 @@ proc renameAt(src, dest: cstring): cint {.importc: "rename", header: "<stdio.h>"
   ## `rename(2)`. Replaces `dest` when it is a symlink and does not follow it.
   ## Nim's posix module does not wrap this call.
 
+var written {.threadvar.}: HashSet[string]
+  ## The files the running command put in place or removed, by normalized
+  ## path. The vault log signs those under `.vault/` and no others: a file
+  ## that something else changed meanwhile is not this command's to vouch for.
+
+proc noteWritten*(path: string) =
+  written.incl(normalizedPath(path))
+
+proc writtenFiles*(): HashSet[string] =
+  written
+
+proc forgetWritten*() =
+  written.clear()
+
+proc removeNoted*(path: string) =
+  ## Remove a file under `.vault/` when it is there. It is noted either way:
+  ## the command means it to be gone.
+  if fileExists(path) or symlinkExists(path):
+    removeFile(path)
+  noteWritten(path)
+
 proc publishPending*(src, dest: string) =
   ## Replace `dest` with `src`. A failed rename leaves `src` where it is:
   ## the record may already name those bytes, and deleting them would leave
   ## the record pointing at ciphertext that is no longer on disk.
   if renameAt(src.cstring, dest.cstring) != 0:
     nvRaise(&"FATAL: could not publish blob {dest}")
+  noteWritten(dest)
 
 proc renameReplace*(src, dest: string) =
   ## `rename(2)` only. `moveFile` follows a symlink at `dest` when the two
   ## paths are on different devices and it falls back to a copy.
   if renameAt(src.cstring, dest.cstring) != 0:
     nvRaise(&"FATAL: could not replace {dest}")
+  noteWritten(dest)
 
 proc renameOver*(src, dest: string) =
   ## `rename` replaces `dest` even when `dest` is a symlink, and does not
@@ -184,11 +207,11 @@ proc findBlob*(repo: string, cfg: GpgConfig, id: string): string =
 
 proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string,
                   promote = true): string =
-  ## The live blob when it matches `expectedHash`. A `.pending` sibling is
-  ## the ciphertext a seal wrote before it could rename it into place; if
-  ## that sibling is the one the record names, promote it. With `promote`
-  ## off nothing on disk changes: a blob that only its pending sibling
-  ## matches is then reported as not matching.
+  ## The file that holds the payload `expectedHash` names, or "" when none
+  ## does. Next to the live blob that can be its `.pending` sibling: the
+  ## ciphertext a command wrote before the record that names it, and could not
+  ## rename afterwards. With `promote` it is renamed into place first; without,
+  ## nothing on disk changes and the path returned is the pending one.
   if expectedHash.len == 0:
     return findBlob(repo, cfg, id)
   let live = findBlob(repo, cfg, id)
@@ -199,12 +222,15 @@ proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string,
     if promote and fileExists(pend):
       try: removeFile(pend) except CatchableError: discard
     return live
-  if promote and matches(pend):
+  if matches(pend):
+    if not promote:
+      return pend
     let dest = blobPath(repo, cfg, id)
     if renameAt(pend.cstring, dest.cstring) != 0:
       if matches(dest): return dest
       if matches(live): return live
       return ""
+    noteWritten(dest)
     syncPath(dest)
     syncParentDir(dest)
     return dest
@@ -240,15 +266,21 @@ proc decryptFile*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
   else: gpgDecrypt(cfg, inPath, outPath, verifySig)
 
 proc decryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
-                      checkPresent = false): string =
+                      checkPresent = false, limit = 0): string =
+  ## age does not compress, so `limit` has nothing to bound there.
   if cfg.usesAge: ageDecryptToString(cfg, inPath)
-  else: gpgDecryptToString(cfg, inPath, verifySig, checkPresent)
+  else: gpgDecryptToString(cfg, inPath, verifySig, checkPresent, limit)
 
 type Decrypted* = tuple[plain, err: string]
   ## One file's plaintext, or the message `decryptToString` would have raised.
 
 proc verifyAndDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
                                checkPresent = false): string
+
+const MaxRecordBytes* = 65_536
+  ## The most one record or fragment may decrypt to: an entry line holds one
+  ## path, two hashes and a key. A fragment is not signed, so without a bound
+  ## anybody could have every command unpack a file of zeros into memory.
 
 proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
                           verifySig = false, checkPresent = false): seq[Decrypted] =
@@ -257,7 +289,8 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
   ## `gpgParallelism()` processes at a time; a vault of a few hundred split
   ## records otherwise pays one process start and one agent round trip per
   ## record, in series, on every command that loads the manifest. age stays
-  ## sequential, since its decrypt is in-process fast.
+  ## sequential, since its decrypt is in-process fast. A file that decrypts to
+  ## more than `MaxRecordBytes` is a failure.
   result = newSeq[Decrypted](paths.len)
   if cfg.usesAge:
     for i, path in paths:
@@ -279,6 +312,7 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
     var procs: seq[(int, Process)] = @[]
     for i in start .. stop:
       var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
+                   "--max-output", $MaxRecordBytes,
                    "-d", "-o", "-", "--", paths[i]]
       pinentryInsert(args)
       procs.add((i, nvSpawn("gpg", args, {poUsePath})))
@@ -301,7 +335,8 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
         result[i] = (got.output, "")
   for i in retry:
     try:
-      result[i] = (gpgDecryptToString(cfg, paths[i], verifySig, checkPresent), "")
+      result[i] = (gpgDecryptToString(cfg, paths[i], verifySig, checkPresent,
+                                      MaxRecordBytes), "")
     except CatchableError as err:
       result[i] = ("", err.msg)
 
@@ -391,9 +426,27 @@ proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
     # `moveFile` copies through a symlink when rename returns EXDEV.
     if renameAt(tmpSig.cstring, (dest & ".sig").cstring) != 0:
       nvRaise(&"FATAL: could not publish signature {dest}.sig")
+    noteWritten(dest & ".sig")
   if renameAt(tmp.cstring, dest.cstring) != 0:
     nvRaise(&"FATAL: could not publish {dest}")
+  noteWritten(dest)
   syncParentDir(dest)
+
+proc finishPublish*(cfg: GpgConfig, dest: string): bool =
+  ## Complete a `publishSigned` that stopped between its two renames. The
+  ## signature at `<dest>.sig` then covers `<dest>.tmp` and not `dest`, and
+  ## that is the only case in which this renames anything.
+  let tmp = dest & ".tmp"
+  if cfg.effectiveSigner != "ssh" or symlinkExists(tmp) or
+     not fileExists(tmp) or not fileExists(dest & ".sig"):
+    return false
+  try:
+    sshVerify(cfg, dest, readFile(tmp))
+  except CatchableError:
+    return false
+  renameReplace(tmp, dest)
+  syncParentDir(dest)
+  true
 
 proc verifyManifest*(cfg: GpgConfig, path: string, requireSig: bool,
                      checkPresent = false) =

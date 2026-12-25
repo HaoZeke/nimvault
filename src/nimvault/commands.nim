@@ -6,20 +6,29 @@
 import std/[os, osproc, strutils, strformat, streams, terminal, sets, sequtils,
             tables, posix, json, algorithm]
 import ./gpg, ./manifest, ./crypto, ./lock, ./dek, ./fsat, ./vaultlog
-from ./tlog import toHexLower
+from ./tlog import toHexLower, shown
 # NimvaultError, nvRaise, nvQuiet from gpg
 
 proc recordsNeedSig(cfg: GpgConfig): bool =
   ## `signer = none` vaults have no record signature to check.
   cfg.effectiveSigner != "none"
 
-proc readerLog(repo: string, cfg: GpgConfig, allowUnsigned: bool): VaultLog =
-  ## The vault log for a command that reads. `--allow-unsigned` waives
-  ## signatures, and a checkpoint signature is one of them. A `signer = none`
-  ## vault has none to waive: its log still says what every file hashes to
-  ## and what this checkout has seen, so it is checked either way.
-  if allowUnsigned and recordsNeedSig(cfg): VaultLog()
-  else: beginLog(repo, cfg)
+proc guardRead(repo: string, cfg: GpgConfig, allowUnsigned = false) =
+  ## Compare what a reading command is about to trust with the vault log. The
+  ## command itself writes nothing the log speaks for, so it signs nothing.
+  ##
+  ## `--allow-unsigned` waives signatures, and a checkpoint signature is one of
+  ## them. A `signer = none` vault has none to waive: its log still says what
+  ## every file hashes to and what this checkout has seen, so it is checked
+  ## either way.
+  if not (allowUnsigned and recordsNeedSig(cfg)):
+    discard beginLog(repo, cfg)
+
+proc readBlob(repo: string, cfg: GpgConfig, id, hash: string): string =
+  ## `resolveBlob` for a command that reads. A payload that still has its
+  ## `.pending` name is renamed into place only in a vault without a log: the
+  ## rename is a change the log would have to sign.
+  resolveBlob(repo, cfg, id, hash, promote = not logEnabled(repo))
 
 proc banner(msg: string) =
   if nvQuiet: return
@@ -477,14 +486,7 @@ proc persistDeks(repo: string, cfg: GpgConfig, deks: DekTable,
     groupOf[e.id] = gid
     recipsOf[gid] = recips
   if live.len == 0:
-    # Only drop key files this identity can open. Unread wrap-group
-    # files belong to another machine.
-    for path in keyFiles(repo, cfg):
-      try:
-        discard decryptToString(cfg, path, false)
-        removeFile(path)
-      except CatchableError:
-        discard
+    discard retireKeyFiles(repo, cfg)
     return
   saveDeksGrouped(repo, cfg, live, groupOf, recipsOf)
 
@@ -511,20 +513,82 @@ proc trackGitignore(repo, absPath, storedPath: string, cfg: GpgConfig,
       stderr.writeLine &"WARNING: {storedPath} is NOT gitignored"
     else:
       let gitignorePath = repo / ".gitignore"
+      if symlinkExists(gitignorePath):
+        # git does not read a linked .gitignore, and the line would go to
+        # whatever file the link names.
+        nvRaise(&"FATAL: {gitignorePath} is a symbolic link, which git " &
+                "ignores.\n  Replace it with a file, or pass --no-gitignore.")
       var f: File
       if open(f, gitignorePath, fmAppend):
         f.writeLine(gitignorePattern(gitPath))
         f.close()
+        # Another .gitignore further down, or a later line, can take the
+        # pattern back. 128 is git saying there is no repository to ask.
+        let (_, ignored) = execCmdEx(
+          &"git check-ignore -q -- {checkPath.quoteShell}", workingDir = repo)
+        if ignored == 1:
+          nvRaise(&"FATAL: git still does not ignore {storedPath} after a line " &
+                  "for it went into .gitignore.\n  Another rule takes it back " &
+                  "(`git check-ignore -v`). Nothing was added to the vault.")
         stderr.writeLine &"Added {gitPath} to .gitignore"
       else:
         stderr.writeLine &"WARNING: {storedPath} is NOT gitignored -- could not write .gitignore"
+
+proc samePath(a, b: string): bool =
+  ## One file under two spellings, as in `/x/./y` and `/x/y`.
+  normalizedPath(a) == normalizedPath(b)
+
+proc pendingId(path: string): string =
+  let name = path.extractFilename
+  if name.endsWith(".gpg.pending"):
+    return name[0 ..< (name.len - ".gpg.pending".len)]
+  if name.endsWith(".age.pending"):
+    return name[0 ..< (name.len - ".age.pending".len)]
+  name.split('.')[0]
+
+proc discardPendingUnlessRecorded(repo: string, cfg: GpgConfig,
+                                  paths: seq[string]) =
+  ## Drop pending ciphertext the record does not name. A record that already
+  ## names it is the durable copy; the next write renames the file into place.
+  ## When the records cannot be read, leave every pending file for that write.
+  var named = initHashSet[string]()
+  var known = true
+  try:
+    for ent in loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg):
+      if ent.hash.len > 0:
+        named.incl(ent.id & "\t" & ent.hash)
+  except CatchableError:
+    known = false
+  if not known:
+    return
+  for pend in paths:
+    if not fileExists(pend):
+      continue
+    let key = pendingId(pend) & "\t" & sha256sum(pend)
+    if key notin named:
+      try: removeFile(pend) except CatchableError: discard
+
+proc publishAll(repo: string, cfg: GpgConfig, ids: seq[string]) =
+  ## Give payloads their live names, once the records that name them are down.
+  for id in ids:
+    let dest = crypto.blobPath(repo, cfg, id)
+    let pend = dest & ".pending"
+    if fileExists(pend):
+      publishPending(pend, dest)
+      syncPath(dest)
+  if ids.len > 0:
+    syncParentDir(crypto.blobPath(repo, cfg, ids[0]))
 
 proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
                 entries: var seq[VaultEntry], deks: var DekTable) =
   ## Encrypt one file under a fresh data key and append the entry. Shared by
   ## `add` and `addDir` so a new file in a sealed vault is v6 from the start.
+  ##
+  ## The payload gets its pending name, as in `seal`: with no record yet, one
+  ## under its live name would be an orphan for as long as nobody runs `gc`.
+  ## `saveAdded` gives it the live one.
   for e in entries:
-    if resolvePath(cfg, e.path) == absPath:
+    if samePath(resolvePath(cfg, e.path), absPath):
       nvRaise(&"Already in vault: {storePath(cfg, absPath, repo)}")
   if symlinkExists(absPath):
     nvRaise(&"FATAL: refusing symlink: {absPath}")
@@ -538,14 +602,35 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   discard recipientsFor(cfg, storedPath)
   trackGitignore(repo, absPath, storedPath, cfg, noGitignore)
   let id = genId()
-  let outPath = crypto.blobPath(repo, cfg, id)
+  let pend = crypto.blobPath(repo, cfg, id) & ".pending"
   let key = newDek(cfg)
-  encryptWithDek(cfg, key, absPath, outPath)
-  let blobHash = sha256sum(outPath)
+  encryptWithDek(cfg, key, absPath, pend)
   deks[id] = key
-  entries.add((id, storedPath, blobHash, ekFile, sha256sum(absPath)))
-  noteBlob(repo, id, blobHash)
+  entries.add((id, storedPath, sha256sum(pend), ekFile, sha256sum(absPath)))
   nvEcho(&"  {storedPath}")
+
+proc addFiles(repo: string, cfg: GpgConfig, vlog: VaultLog,
+              files: seq[string], noGitignore: bool): seq[VaultEntry] =
+  ## Encrypt `files`, write their records and publish the payloads. Returns
+  ## the new entries. A failure leaves nothing behind that no record names.
+  var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  var deks = loadDeks(repo, cfg)
+  let known = entries.len
+  readyToWrite(repo, cfg, vlog)
+  try:
+    for path in files:
+      addOneFile(repo, path, cfg, noGitignore, entries, deks)
+    saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
+                     haveDeks = true)
+  except CatchableError:
+    discardPendingUnlessRecorded(repo, cfg, entries[known .. ^1].mapIt(
+      crypto.blobPath(repo, cfg, it.id) & ".pending"))
+    raise
+  result = entries[known .. ^1]
+  publishAll(repo, cfg, result.mapIt(it.id))
+  for e in result:
+    noteBlob(repo, e.id, e.hash)
+  persistDeks(repo, cfg, deks, entries)
 
 proc addPublicFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
                    announce: bool) =
@@ -569,13 +654,18 @@ proc addPublicFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   ensureVaultDir(repo)
   trackGitignore(repo, absPath, storedPath, cfg, noGitignore)
   let id = genId()
-  let outPath = crypto.blobPath(repo, cfg, id)
+  let pend = crypto.blobPath(repo, cfg, id) & ".pending"
   let key = newDek(cfg)
-  encryptWithDek(cfg, key, absPath, outPath)
-  let blobHash = sha256sum(outPath)
-  let entry = (id, storedPath, blobHash, ekFile, sha256sum(absPath))
-  saveAppendRecord(repo, cfg, entry, key)
-  noteBlob(repo, id, blobHash)
+  try:
+    encryptWithDek(cfg, key, absPath, pend)
+    let entry = (id, storedPath, sha256sum(pend), ekFile, sha256sum(absPath))
+    saveAppendRecord(repo, cfg, entry, key)
+  except CatchableError:
+    # The fragment is the last thing written, so nothing names the payload.
+    try: removeFile(pend) except CatchableError: discard
+    raise
+  publishAll(repo, cfg, @[id])
+  noteBlob(repo, id, sha256sum(crypto.blobPath(repo, cfg, id)))
   nvEcho(&"  {storedPath}")
   nvEcho(&"  id:   {id}")
   nvEcho(&"  path: {storedPath}")
@@ -594,7 +684,7 @@ proc discardSnapshot(snap: var BlobSnapshot) =
 
 proc assertBlobMatches(repo: string, cfg: GpgConfig, e: VaultEntry,
                        requireSig: bool) =
-  let inPath = resolveBlob(repo, cfg, e.id, e.hash)
+  let inPath = readBlob(repo, cfg, e.id, e.hash)
   if inPath.len == 0:
     if e.hash.len > 0:
       stderr.writeLine &"FATAL: integrity check failed for {e.path}"
@@ -617,7 +707,7 @@ proc snapshotBlob(repo: string, cfg: GpgConfig, e: VaultEntry,
                   requireSig: bool): BlobSnapshot =
   ## Hash and decrypt the same bytes by decrypting a private snapshot.
   assertBlobMatches(repo, cfg, e, requireSig)
-  let inPath = resolveBlob(repo, cfg, e.id, e.hash)
+  let inPath = readBlob(repo, cfg, e.id, e.hash)
   let cipher = readFile(inPath)
   if e.hash.len > 0 and sha256sumBytes(cipher) != e.hash:
     stderr.writeLine &"FATAL: integrity check failed for {e.path}"
@@ -659,8 +749,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
   ## subset of the vault otherwise has to model that split in whatever tool
   ## sits above this one, which is both duplicated and invisible from here.
   let lk {.used.} = acquire(repo)
-  var vlog = readerLog(repo, cfg, allowUnsigned)
-  defer: closeLog(repo, cfg, vlog)
+  guardRead(repo, cfg, allowUnsigned)
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
@@ -810,35 +899,18 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
 
   nvEcho(&"\nUnsealed {entries.len} file(s).")
 
-proc pendingId(path: string): string =
-  let name = path.extractFilename
-  if name.endsWith(".gpg.pending"):
-    return name[0 ..< (name.len - ".gpg.pending".len)]
-  if name.endsWith(".age.pending"):
-    return name[0 ..< (name.len - ".age.pending".len)]
-  name.split('.')[0]
+proc noteUnopened(n: int, command: string) =
+  ## A machine in one wrap group cannot do anything about the records of the
+  ## others, and has to say that they stayed as they were.
+  if n > 0:
+    stderr.writeLine(&"  {n} record(s) do not open with this machine's secret " &
+                     &"keys and stay as they are;\n  run `{command}` on a " &
+                     "machine that opens them too")
 
-proc discardPendingUnlessRecorded(repo: string, cfg: GpgConfig,
-                                  paths: seq[string]) =
-  ## Drop pending ciphertext the record does not name. A record that already
-  ## names it is the durable copy; the next read promotes the file. When the
-  ## records cannot be read, leave every pending file for that read.
-  var named = initHashSet[string]()
-  var known = true
-  try:
-    for ent in loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg):
-      if ent.hash.len > 0:
-        named.incl(ent.id & "\t" & ent.hash)
-  except CatchableError:
-    known = false
-  if not known:
-    return
-  for pend in paths:
-    if not fileExists(pend):
-      continue
-    let key = pendingId(pend) & "\t" & sha256sum(pend)
-    if key notin named:
-      try: removeFile(pend) except CatchableError: discard
+const OldReaderNote =
+  "A recipient that was removed keeps the data keys it has seen and still " &
+  "opens those payloads.\n`nimvault rotate --rekey` encrypts every payload " &
+  "again. Secrets it has read have to be replaced."
 
 proc seal*(repo: string, cfg: GpgConfig, force = false,
            only: seq[string] = @[]) =
@@ -852,13 +924,13 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   ## the blob's own hash all still agree with the manifest. `force` re-encrypts
   ## regardless.
   ##
-  ## A change to the seal key (the recipient, a wrap rule, the signer) does
-  ## not re-encrypt a payload that sits under its own data key: such a payload
-  ## names no recipient and carries no signature, so only its record is
-  ## written again, to the recipients and under the signer the configuration
-  ## now names. A payload with no data key has the old recipient inside it,
-  ## and a payload the other backend wrote cannot be opened by this one; those
-  ## are re-encrypted.
+  ## A change to the recipient, a wrap rule or the signer does not re-encrypt a
+  ## payload that sits under its own data key: such a payload names no
+  ## recipient and carries no signature. Its record is written again, to the
+  ## recipients and under the signer the configuration now names, and only when
+  ## those are not the ones the record states. A payload with no data key has
+  ## the old recipient inside it, and a payload the other backend wrote cannot
+  ## be opened by this one; those are re-encrypted.
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
@@ -879,25 +951,20 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       nvEcho(&"public-key writer; {n} sealed record(s) left untouched")
     return
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  warnSkips(meta.skippedAppends)
   let entries = meta.entries
   let selective = only.len > 0
   let selected = if selective: selectSealEntries(cfg, entries, only)
                  else: entries
-  var selectedIds = initHashSet[string]()
-  for e in selected:
-    selectedIds.incl(e.id)
   if entries.len == 0:
     if splitRecordIds(repo).len > 0 or appendRecordIds(repo).len > 0:
       nvRaise("FATAL: no records this identity can open.\n" &
               "  Refusing to treat the vault as empty (unread wrap groups stay).")
-    # Still drop the data keys this identity can open. Returning here
-    # used to leave a key file behind for entries that no longer exist.
-    for path in keyFiles(repo, cfg):
-      try:
-        discard decryptToString(cfg, path, false)
-        removeFile(path)
-      except CatchableError:
-        discard
+    # Still drop the data keys this identity can open. A key no payload on disk
+    # needs is one more thing that opens old ciphertext.
+    if keyFiles(repo, cfg).len > 0:
+      readyToWrite(repo, cfg, vlog)
+      discard retireKeyFiles(repo, cfg)
     nvEcho("vault is empty")
     return
 
@@ -914,12 +981,23 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       nvRaise("  Run 'nimvault unseal' first, or 'nimvault rm' to remove the entry.")
     assertReadPath(cfg, repo, src)
 
+  # No recorded key means a v4 or older manifest, or a stub that is gone. A
+  # machine that only a wrap rule names cannot open the stub. It knows nothing
+  # about the settings of the vault as a whole and goes by what each record
+  # states, or it would take every seal for the first one after a change.
   let currentKey = sealKey(cfg)
-  # No recorded key means a v4 or older manifest, or a stub that is gone.
-  let keyMoved = meta.sealKey.len == 0 or meta.sealKey != currentKey
+  let keyMoved = not meta.stubUnread and meta.sealKey != currentKey
   if selective and keyMoved:
     nvRaise("FATAL: selected seal requires unchanged recorded encryption settings.\n" &
             "  A vault-wide migration or key rotation requires an explicit full seal.")
+  let moved = keyMoved or meta.partial
+  let stale = staleWraps(cfg, selected, meta.wraps, moved)
+  # A rowless stub that says what holds now. `partial` stays for as long as
+  # some record neither states its settings nor opens here.
+  let partial = meta.unopened > 0 and (keyMoved or meta.partial)
+  let split = hasSplitEntries(repo)
+  let restub = not selective and not meta.stubUnread and
+    (keyMoved or partial != meta.partial or (split and meta.rows))
 
   # Format v6: each payload is encrypted under its own data key, and the data
   # key travels in the entry's record, encrypted to the recipients. Adding a
@@ -929,34 +1007,33 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   # A fresh key per re-encryption rather than a reused one: a key that never
   # outlives the bytes it protects is the cheaper thing to reason about.
   var deks = loadDeks(repo, cfg)
-  let splitSeal = hasSplitEntries(repo)
 
   var plainHashes = initTable[string, string]()
   var todo: seq[VaultEntry] = @[]
-  var keptIds = initHashSet[string]()
-  for e in entries:
-    if e.id notin selectedIds:
-      keptIds.incl(e.id)
+  var waiting: seq[string] = @[]
   for e in selected:
-    let plainPath = resolvePath(cfg, e.path)
-    let ph = sha256sum(plainPath)
+    let ph = sha256sum(resolvePath(cfg, e.path))
     plainHashes[e.id] = ph
     if force or e.contentHash.len == 0 or e.contentHash != ph:
       todo.add(e)
       continue
     # Plaintext matches. The blob still has to be present and intact, or a
     # deleted or corrupted blob would survive as a skipped entry.
-    let blob = resolveBlob(repo, cfg, e.id, e.hash)
+    let blob = resolveBlob(repo, cfg, e.id, e.hash, promote = false)
+    let name = if blob.endsWith(".pending"): blob[0 ..< blob.len - ".pending".len]
+               else: blob
     if blob.len == 0 or not fileExists(blob) or
        e.hash.len == 0 or sha256sum(blob) != e.hash:
       todo.add(e)
-    elif keyMoved and (not deks.hasKey(e.id) or not blob.endsWith(cfg.blobExt)):
+    elif moved and (not deks.hasKey(e.id) or not name.endsWith(cfg.blobExt)):
       # The settings moved and this payload depends on them: with no data
       # key the old recipient is inside the blob, and a blob of the other
       # backend is one this backend cannot open.
       todo.add(e)
-    else:
-      keptIds.incl(e.id)
+    elif name != blob:
+      # An earlier command wrote the record that names these bytes and stopped
+      # before it renamed them.
+      waiting.add(e.id)
 
   # Which recipients may open each entry. With no `wrap` rules every entry
   # lands in one group holding the configured recipient, which is byte for
@@ -969,20 +1046,59 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
     groupOf[e.id] = gid
     recipsOf[gid] = recips
 
+  # Drop keys for entries that are gone, so a key file does not accumulate the
+  # means to read blobs nobody kept.
+  var gone: seq[string] = @[]
+  if not selective:
+    var live = initHashSet[string]()
+    for e in entries:
+      live.incl(e.id)
+    for id in deks.keys:
+      if id notin live:
+        gone.add(id)
+    for id in gone:
+      deks.del(id)
+
+  # The manifest is encrypted and signed, so writing it is itself a rewrite: a
+  # seal that changed nothing would still leave one modified file behind and a
+  # fresh signature over identical content. Leave it alone when it already
+  # says exactly this.
+  if todo.len == 0 and stale.len == 0 and waiting.len == 0 and not restub:
+    if selective:
+      discard
+    elif split:
+      if spentKeyFiles(repo, cfg).len > 0:
+        readyToWrite(repo, cfg, vlog)
+        discard retireKeyFiles(repo, cfg)
+    elif gone.len > 0:
+      readyToWrite(repo, cfg, vlog)
+      saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf)
+    for e in entries:
+      if e.hash.len > 0:
+        noteBlob(repo, e.id, e.hash)
+    if selective:
+      nvEcho(&"\nNothing to seal; {selected.len} selected file(s) already current.")
+    else:
+      nvEcho(&"\nNothing to seal; {entries.len} file(s) already current.")
+      noteUnopened(meta.unopened, "nimvault seal")
+    return
+
   # New ciphertext goes to `<id>.gpg.pending`. The live blob stays until the
   # record that names the new bytes and the new data key is durable. A crash
   # or a refused record write must not replace the blob the old record still
   # vouches for. `rename` is not `renameOver`: a failed rename must leave the
   # pending file in place once the record names it.
+  readyToWrite(repo, cfg, vlog)
+  publishAll(repo, cfg, waiting)
   var pendingHash = initTable[string, string]()
   var pendingPaths: seq[string] = @[]
-  var recordsCommitted = false
+  var sealedEntries: seq[VaultEntry] = @[]
   try:
     for e in todo:
       let inPath = resolvePath(cfg, e.path)
       let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
       pendingPaths.add(pend)
-      if selective and not splitSeal:
+      if selective and not split:
         # Combined records do not carry data keys. Keep the existing
         # encryption mode so every committed state can open its payload.
         let key = deks.getOrDefault(e.id)
@@ -998,96 +1114,67 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       syncPath(pend)
       nvEcho(&"  {e.path}")
 
-    # Drop keys for entries that are gone, so the file does not accumulate the
-    # means to read blobs nobody kept.
-    var live = initHashSet[string]()
-    for e in entries:
-      live.incl(e.id)
-    var stale: seq[string] = @[]
-    for id in deks.keys:
-      if not selective and id notin live:
-        stale.add(id)
-    for id in stale:
-      deks.del(id)
-
     # Blob + plaintext content hashes; v4 manifest enables fast status without GPG
-    var hashedEntries: seq[VaultEntry] = @[]
     for e in entries:
-      if e.id in keptIds:
-        hashedEntries.add(e)
-      elif pendingHash.hasKey(e.id):
-        hashedEntries.add((e.id, e.path, pendingHash[e.id], e.kind,
-                           plainHashes.getOrDefault(e.id)))
+      if e.id in pendingHash:
+        sealedEntries.add((e.id, e.path, pendingHash[e.id], e.kind,
+                           plainHashes[e.id]))
       else:
-        let blobPath = resolveBlob(repo, cfg, e.id, e.hash)
-        hashedEntries.add((e.id, e.path, sha256sum(blobPath), e.kind,
-                           plainHashes.getOrDefault(e.id)))
+        sealedEntries.add(e)
 
-    # The manifest is encrypted and signed, so writing it is itself a rewrite:
-    # a seal that changed nothing would still leave one modified file behind and
-    # a fresh signature over identical content. Leave it alone when it already
-    # says exactly this. The blob-index is plaintext and records the hashes
-    # this seal just computed, including a seal that changed no ciphertext.
-    for e in hashedEntries:
-      if e.hash.len > 0:
-        noteBlob(repo, e.id, e.hash)
-
-    if todo.len == 0 and not keyMoved and hashedEntries == entries:
-      if selective:
-        discard
-      elif splitSeal:
-        discard retireKeyFiles(repo, cfg)
-      elif stale.len > 0:
-        saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf)
-      if selective:
-        nvEcho(&"\nNothing to seal; {selected.len} selected file(s) already current.")
-      else:
-        nvEcho(&"\nNothing to seal; {entries.len} file(s) already current.")
-      return
-
-    if selective and splitSeal:
-      saveSplitEntries(repo, cfg, hashedEntries.filterIt(it.id in selectedIds), deks)
+    if selective and split:
+      var ids = initHashSet[string]()
+      for e in selected:
+        ids.incl(e.id)
+      saveSplitEntries(repo, cfg, sealedEntries.filterIt(it.id in ids), deks, stale)
     elif selective:
-      saveManifest(repo, hashedEntries, cfg, meta.sealKey,
+      saveManifest(repo, sealedEntries, cfg, meta.sealKey,
                    envelope = meta.envelope, splitEntries = false)
     else:
-      # `rewrap`: the fields of a kept entry are the same, and its record is
-      # still sealed to the recipients and the signer of the old settings.
-      saveManifest(repo, hashedEntries, cfg, currentKey, envelope = true,
-                   knownDeks = deks, haveDeks = true, rewrap = keyMoved)
-    recordsCommitted = true
-    for e in todo:
-      let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
-      let dest = crypto.blobPath(repo, cfg, e.id)
-      if fileExists(pend):
-        publishPending(pend, dest)
-        syncPath(dest)
-    if todo.len > 0:
-      syncParentDir(crypto.blobPath(repo, cfg, todo[0].id))
-    # The records written above carry every data key. A selected seal
-    # touches nothing beyond its entries, so a key file an older version
-    # left stays as it is until a full seal: the record's key wins over it.
-    # A key file is written only for a vault that still has a combined
-    # manifest and no records.
-    if selective:
-      discard
-    elif hasSplitEntries(repo):
-      discard retireKeyFiles(repo, cfg)
-    else:
-      saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf)
+      saveManifest(repo, sealedEntries, cfg, currentKey, envelope = true,
+                   knownDeks = deks, haveDeks = true, rewrap = stale,
+                   partial = partial)
   except CatchableError:
-    if not recordsCommitted:
-      discardPendingUnlessRecorded(repo, cfg, pendingPaths)
+    discardPendingUnlessRecorded(repo, cfg, pendingPaths)
     raise
+  publishAll(repo, cfg, todo.mapIt(it.id))
+  # The blob-index is plaintext and says what is on disk now.
+  for e in sealedEntries:
+    if e.hash.len > 0:
+      noteBlob(repo, e.id, e.hash)
+  # The records written above carry every data key, so the key files an older
+  # version left can go. A selected seal looks only at those of the groups it
+  # wrote to. One that has to stay gets the new keys: 0.5.1 to 0.5.3 take the
+  # key of a key file over the one in a signed record.
+  if not selective:
+    discard retireKeyFiles(repo, cfg)
+  elif split and todo.len > 0:
+    let groups = todo.mapIt(groupOf[it.id]).deduplicate()
+    discard retireKeyFiles(repo, cfg, groups)
+    let left = groups.filterIt(fileExists(groupKeysPath(repo, cfg, it)))
+    if left.len > 0:
+      saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf, onlyGroups = left)
+
+  let kept = selected.len - todo.len
   if selective:
     nvEcho(&"\nSealed {todo.len} selected file(s); {entries.len - selected.len} not selected.")
-  elif keptIds.len > 0:
-    nvEcho(&"\nSealed {todo.len} file(s), {keptIds.len} unchanged.")
-    if keyMoved:
-      nvEcho(&"Encryption settings changed: {keptIds.len} record(s) wrapped " &
-             "again, their payloads left as they were.")
+  elif kept > 0:
+    nvEcho(&"\nSealed {todo.len} file(s), {kept} unchanged.")
   else:
     nvEcho(&"\nSealed {todo.len} file(s).")
+  let rewrapped = stale.len - todo.countIt(it.id in stale)
+  if rewrapped > 0:
+    nvEcho(&"Encryption settings changed: {rewrapped} record(s) wrapped " &
+           "again, their payloads left as they were.\n" & OldReaderNote)
+  elif keyMoved and todo.len == 0:
+    nvEcho("Encryption settings changed; no record had to be written again.")
+  if selective and not split:
+    nvEcho("This vault keeps all its entries in one manifest, which each " &
+           "change writes whole.\n" &
+           (if deks.len > 0: "`nimvault rotate`" else: "`nimvault seal --force`") &
+           " gives every entry a record of its own.")
+  if not selective:
+    noteUnopened(meta.unopened, "nimvault seal")
 
 proc add*(repo, path: string, cfg: GpgConfig, noGitignore = false) =
   ## Add a file by its target path.
@@ -1120,13 +1207,7 @@ proc add*(repo, path: string, cfg: GpgConfig, noGitignore = false) =
 
   banner(&"Adding {storePath(cfg, absPath, repo)} to vault ...")
   ensureVaultDir(repo)
-  var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  var deks = loadDeks(repo, cfg)
-  addOneFile(repo, absPath, cfg, noGitignore, entries, deks)
-  saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
-                   haveDeks = true)
-  persistDeks(repo, cfg, deks, entries)
-  let last = entries[^1]
+  let last = addFiles(repo, cfg, vlog, @[absPath], noGitignore)[0]
   nvEcho(&"  id:   {last.id}")
   nvEcho(&"  path: {last.path}")
   nvEcho(&"  blob: .vault/{last.id}{cfg.blobExt}")
@@ -1178,15 +1259,7 @@ proc addDir*(repo, dirPath: string, cfg: GpgConfig, noGitignore = false) =
 
   banner(&"Adding directory {dirPath} ({filesToAdd.len} files) to vault ...")
   ensureVaultDir(repo)
-
-  var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  var deks = loadDeks(repo, cfg)
-  for filePath in filesToAdd:
-    addOneFile(repo, filePath, cfg, noGitignore, entries, deks)
-
-  saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
-                   haveDeks = true)
-  persistDeks(repo, cfg, deks, entries)
+  discard addFiles(repo, cfg, vlog, filesToAdd, noGitignore)
   nvEcho(&"\nAdded {filesToAdd.len} file(s) from directory.")
 
 proc remove*(repo, path: string, cfg: GpgConfig) =
@@ -1204,35 +1277,33 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
   else:
     expandHome(path)
 
-  var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  var found = false
-  var newEntries: seq[VaultEntry] = @[]
-  var deks = loadDeks(repo, cfg)
-  var droppedId = ""
+  let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  var doomed, rest: seq[VaultEntry] = @[]
   for e in entries:
-    if resolvePath(cfg, e.path) == absPath:
-      found = true
-      droppedId = e.id
-      let blobPath = findBlob(repo, cfg, e.id)
-      if fileExists(blobPath):
-        removeFile(blobPath)
-        nvEcho(&"  Removed .vault/{e.id}{cfg.blobExt}")
-      let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
-      if fileExists(pend):
-        removeFile(pend)
-      deks.del(e.id)
-      nvEcho(&"  Removed manifest entry: {e.path}")
+    if samePath(resolvePath(cfg, e.path), absPath):
+      doomed.add(e)
     else:
-      newEntries.add(e)
-
-  if not found:
+      rest.add(e)
+  if doomed.len == 0:
     nvRaise(&"Not in vault: {path}")
+  var deks = loadDeks(repo, cfg)
 
-  saveManifestKeep(repo, newEntries, cfg, knownDeks = deks, haveDeks = true)
-  dropEntryRecord(repo, cfg, droppedId)
-  dropAppendRecord(repo, cfg, droppedId)
-  forgetBlob(repo, droppedId)
-  persistDeks(repo, cfg, deks, newEntries)
+  readyToWrite(repo, cfg, vlog)
+  for e in doomed:
+    let blobPath = findBlob(repo, cfg, e.id)
+    let there = fileExists(blobPath)
+    removeNoted(blobPath)
+    if there:
+      nvEcho(&"  Removed .vault/{e.id}{cfg.blobExt}")
+    removeNoted(crypto.blobPath(repo, cfg, e.id) & ".pending")
+    deks.del(e.id)
+    nvEcho(&"  Removed manifest entry: {e.path}")
+  saveManifestKeep(repo, rest, cfg, knownDeks = deks, haveDeks = true)
+  for e in doomed:
+    dropEntryRecord(repo, cfg, e.id)
+    dropAppendRecord(repo, cfg, e.id)
+    forgetBlob(repo, e.id)
+  persistDeks(repo, cfg, deks, rest)
   nvEcho("  (local plaintext file NOT deleted)")
 
 proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
@@ -1253,8 +1324,7 @@ proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
   ## Holds the vault lock: `resolveBlob` may rename a pending blob over the
   ## live one, which a seal in progress may be publishing too.
   let lk {.used.} = acquire(repo)
-  var vlog = readerLog(repo, cfg, allowUnsigned)
-  defer: closeLog(repo, cfg, vlog)
+  guardRead(repo, cfg, allowUnsigned)
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
@@ -1367,33 +1437,44 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
     nvRaise(&"FATAL: refusing destination symlink: {newAbs}")
 
   var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  var found = false
-  for e in entries.mitems:
-    if resolvePath(cfg, e.path) == oldAbs:
-      found = true
-      if fileExists(oldAbs) or symlinkExists(oldAbs):
-        safeMovePath(oldAbs, newAbs)
-        nvEcho(&"  Moved {e.path} -> {newStored}")
-      elif fileExists(newAbs):
-        nvEcho(&"  File already at {newStored}")
-      else:
-        nvRaise(&"FATAL: file not found at {oldAbs} or {newAbs}")
-      e.path = newStored
-      break
-
-  if not found:
+  var source = -1
+  for i, e in entries:
+    let there = resolvePath(cfg, e.path)
+    if source < 0 and samePath(there, oldAbs):
+      source = i
+    elif samePath(there, newAbs):
+      nvRaise(&"Already in vault: {newStored}")
+  if source < 0:
     nvRaise(&"Not in vault: {oldPath}")
-
+  let moving = fileExists(oldAbs) or symlinkExists(oldAbs)
+  if moving and fileExists(newAbs) and not sameFile(oldAbs, newAbs):
+    # `rename` would replace it, and nothing else may hold what it says.
+    nvRaise(&"FATAL: refusing to overwrite {newAbs}")
+  if not moving and not fileExists(newAbs):
+    nvRaise(&"FATAL: file not found at {oldAbs} or {newAbs}")
   let deks = loadDeks(repo, cfg)
-  saveManifestKeep(repo, entries, cfg, knownDeks = deks, haveDeks = true)
+
+  readyToWrite(repo, cfg, vlog)
+  if moving:
+    safeMovePath(oldAbs, newAbs)
+    nvEcho(&"  Moved {entries[source].path} -> {newStored}")
+  else:
+    nvEcho(&"  File already at {newStored}")
+  entries[source].path = newStored
+  # Records, also where the vault still has one manifest and key files: this
+  # machine may not open the key file of the group the entry moves into, and
+  # would write it without the keys of that group.
+  saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
+                   haveDeks = true)
   persistDeks(repo, cfg, deks, entries)
   nvEcho(&"  Updated manifest (blob unchanged)")
 
 proc listReport*(repo: string, cfg: GpgConfig): string =
   ## Library-friendly list (no terminal styling). Used by CLI and C ABI.
-  let lk {.used.} = acquire(repo)
-  var vlog = beginLog(repo, cfg)
-  defer: closeLog(repo, cfg, vlog)
+  ## Only a vault log needs the lock: with a write half done, the files and
+  ## the log do not match.
+  let lk {.used.} = acquireIf(logEnabled(repo), repo)
+  guardRead(repo, cfg)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     return "vault is empty\n"
@@ -1588,11 +1669,14 @@ proc canonicalPath(path: string): string =
 proc loadVaulted(repo: string, cfg: GpgConfig): HashSet[string] =
   ## Absolute paths of vaulted files, as written and resolved. The worktree
   ## walk skips these, so the records are verified: an unsigned record would
-  ## otherwise choose which files go unscanned. The stored path itself is not
-  ## added. Relative to another root it names a different file in this tree.
+  ## otherwise choose which files go unscanned, and so would the record of an
+  ## entry that was removed and put back. The stored path itself is not added.
+  ## Relative to another root it names a different file in this tree.
   result = initHashSet[string]()
   if repo.len == 0:
     return
+  let lk {.used.} = acquireIf(logEnabled(repo), repo)
+  guardRead(repo, cfg)
   for e in loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg):
     let abs = normalizedPath(resolvePath(cfg, e.path))
     result.incl(abs)
@@ -1841,8 +1925,7 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
   ## Library-friendly status (no colors). Fast path uses contentHash when present.
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
-  var vlog = beginLog(repo, cfg)
-  defer: closeLog(repo, cfg, vlog)
+  guardRead(repo, cfg)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     return "vault is empty\n"
@@ -1851,7 +1934,7 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
   var needDecrypt: seq[VaultEntry] = @[]
   for e in entries:
     let localPath = resolvePath(cfg, e.path)
-    let blobPath = resolveBlob(repo, cfg, e.id, e.hash)
+    let blobPath = readBlob(repo, cfg, e.id, e.hash)
 
     if not fileExists(localPath):
       result.add &"  [missing]   {e.path}\n"
@@ -1887,7 +1970,7 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
           let e = needDecrypt[i]
           let localPath = resolvePath(cfg, e.path)
           let localHash = sha256sum(localPath)
-          let blobPath = resolveBlob(repo, cfg, e.id, e.hash)
+          let blobPath = readBlob(repo, cfg, e.id, e.hash)
           let tmpPath = work / e.id
           let p = decryptProcess(cfg, blobPath, tmpPath)
           procs.add((e, localHash, tmpPath, p))
@@ -1916,15 +1999,19 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
   ## These are different operations, and the difference is the reason v6 exists,
   ## so they are separate flags rather than one command that guesses.
   ##
-  ## Default: the data-key file is decrypted and written back to whoever
-  ## `.vault/config` now names. Every payload is untouched, so adding a machine
-  ## costs one small file instead of the whole vault. What that gives is
-  ## rotation of the *wrapping*: a recipient key that should no longer open the
-  ## vault stops being able to.
+  ## Default: every record this machine opens, and the stub, is written back to
+  ## whoever `.vault/config` now names, under the signer it names. Every payload
+  ## is untouched, so adding a machine costs one small file per entry instead
+  ## of the whole vault. What that gives is rotation of the *wrapping*: a
+  ## recipient key that should no longer open the vault opens nothing that is
+  ## sealed from then on. It still opens the payloads whose data keys it has
+  ## seen.
   ##
   ## `adopt`: unsigned `.vault/a/` fragments that do not duplicate a signed id
   ## or path are rewritten as signed `.vault/e/` records. Without this flag a
   ## rewrap leaves those fragments unsigned. `seal` does not adopt them either.
+  ## A record that already names the current recipients and signer stays as it
+  ## is, so a daily adoption of one fragment writes one record.
   ##
   ## `rekey`: every payload is re-encrypted under a fresh data key. Only that
   ## answers a suspected compromise of a data key or of the plaintext, because
@@ -1938,7 +2025,7 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
               "  Run 'nimvault rotate --adopt' first.")
     banner("Rekeying vault ...")
     seal(repo, cfg, force = true)
-    nvEcho("Every payload re-encrypted under a fresh data key.")
+    nvEcho("Every payload this machine opens is encrypted under a fresh data key.")
     return
 
   banner("Rewrapping data keys ...")
@@ -1963,23 +2050,47 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
   if deks.len == 0:
     nvRaise("FATAL: no data keys to rewrap; this vault predates v6.\n" &
             "  Run 'nimvault seal --force' once to move it to v6.")
-  saveSplitEntries(repo, cfg, entries, deks, force = true)
-  persistDeks(repo, cfg, deks, entries)
+  let currentKey = sealKey(cfg)
+  let keyMoved = not meta.stubUnread and meta.sealKey != currentKey
+  var rewrap = initHashSet[string]()
+  if adopt:
+    rewrap = staleWraps(cfg, entries, meta.wraps, keyMoved or meta.partial)
+    for s in meta.adopted:
+      rewrap.incl(s.id)
+    if rewrap.len == 0:
+      nvEcho("no unsigned fragment to adopt")
+      return
+  else:
+    for e in entries:
+      rewrap.incl(e.id)
+  let enveloped = entries.countIt(deks.hasKey(it.id))
+  # With every record under the current recipients and signer, the stub records
+  # the seal key that goes with them. Left at the old key, the next seal would
+  # take the settings for changed. With an entry that has no data key the old
+  # key stays: that payload still names the old recipient, and the next seal
+  # has to see the difference to re-encrypt it.
+  let key = if enveloped == entries.len: currentKey else: meta.sealKey
 
-  var enveloped = 0
-  for e in entries:
-    if deks.hasKey(e.id):
-      enveloped.inc
-  if enveloped == entries.len and meta.unopened == 0:
-    # Every record now names the current recipients and signer, so the stub
-    # records the seal key that goes with them. Left at the old key, the next
-    # seal would wrap every record a second time. With an entry that has no
-    # data key the old key stays: that payload still names the old recipient,
-    # and the next seal has to see the difference to re-encrypt it.
-    saveManifest(repo, entries, cfg, sealKey(cfg), envelope = true,
-                 knownDeks = deks, haveDeks = true)
-  nvEcho(&"\nRewrapped {deks.len} data key(s); {enveloped} of {entries.len} " &
-         "entries are enveloped.")
+  readyToWrite(repo, cfg, vlog)
+  for s in meta.adopted:
+    nvEcho(&"  adopting {s.id}  {shown(s.path)}")
+  # The stub is signed as well. A plain rotate writes it whatever it says, so
+  # that a signer can leave the config afterwards.
+  saveManifest(repo, entries, cfg, key, envelope = true, knownDeks = deks,
+               haveDeks = true, rewrap = rewrap, restub = not adopt,
+               partial = meta.unopened > 0 and
+                         (meta.partial or key != meta.sealKey))
+  persistDeks(repo, cfg, deks, entries)
+  if adopt:
+    nvEcho(&"\nSigned {meta.adopted.len} fragment(s); {rewrap.len} of " &
+           &"{entries.len} record(s) written.")
+  else:
+    nvEcho(&"\nRewrapped {deks.len} data key(s); {enveloped} of {entries.len} " &
+           "entries are enveloped.")
+  if meta.stubUnread and not adopt:
+    stderr.writeLine("  the combined manifest does not open with this " &
+                     "machine's secret keys and keeps its signature")
+  noteUnopened(meta.unopened, "nimvault rotate")
   if enveloped < entries.len:
     nvEcho("Entries without a data key still carry the recipient inside the " &
            "blob;\n  'nimvault seal --force' migrates them.")
@@ -1997,7 +2108,12 @@ proc orphans*(repo: string, cfg: GpgConfig): seq[string] =
   ## One whose record this identity cannot open is left alone: its hash is
   ## unknown here. `<id>.gpg.tmp` and `<id>.gpg.pending.tmp` are payloads a
   ## killed `add` or `seal` was still writing; no record names them.
-  let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  ##
+  ## A machine that cannot open the combined manifest cannot tell whether that
+  ## still lists entries that have no record, so there a payload with no record
+  ## is not taken for an orphan.
+  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  let entries = meta.entries
   var opened = initHashSet[string]()
   var hashes = initHashSet[string]()
   for e in entries:
@@ -2046,8 +2162,13 @@ proc orphans*(repo: string, cfg: GpgConfig): seq[string] =
     if stem == "manifest" or stem == KeysFileStem or
        stem.startsWith(KeysFileStem & "."):
       continue
-    if stem notin live:
-      result.add(path)
+    if stem in live:
+      continue
+    if meta.stubUnread:
+      stderr.writeLine(&"  {shown(name)} has no record here; `nimvault gc` on a " &
+                       "machine that opens the combined manifest can tell")
+      continue
+    result.add(path)
 
 proc isStagedPlaintextName(name: string): bool =
   ## `.nimvault-` + 16 lowercase hex chars + `.tmp`. `mv` writes
@@ -2104,10 +2225,12 @@ proc gc*(repo: string, cfg: GpgConfig, dryRun = false) =
     return
   if found.len > 0:
     banner(&"{found.len} orphan blob(s)")
+    if not dryRun and found.anyIt(it.extractFilename in vlog.state):
+      readyToWrite(repo, cfg, vlog)
     for path in found:
-      nvEcho(&"  {path.extractFilename}")
+      nvEcho(&"  {shown(path.extractFilename)}")
       if not dryRun:
-        removeFile(path)
+        removeNoted(path)
   if staged.len > 0:
     banner(&"{staged.len} staged plaintext file(s) from an interrupted unseal")
     for path in staged:
@@ -2130,7 +2253,9 @@ type CheckResult* = tuple
   digestChanged: seq[string]
   digestMissing: seq[string]
   keyless: bool
-  anchor: string
+  anchor: string      ## what the files were compared with
+  log: bool           ## a vault log was read and compared
+  hints: seq[string]  ## what to run, one line for each kind of problem
 
 const UnreadableRecords = "no records this identity can open; unread wrap groups remain"
 
@@ -2172,56 +2297,79 @@ proc vaultSealedResidue(repo: string, cfg: GpgConfig): bool =
   ## Deleting the blob-index and the records must not look like a fresh init.
   findManifest(repo, cfg).len > 0 or keyFiles(repo, cfg).len > 0
 
-proc noteLogProblems(repo: string, cfg: GpgConfig, log: var VaultLog,
-                     failure: string, r: var CheckResult, keyless: bool) =
-  ## Compare every file under `.vault/` with the signed vault log, when the
-  ## vault has one. `failure` is what loading the log raised: a log that does
-  ## not verify, went back or is gone is a problem to report, not a reason to
-  ## stop the rest of the check.
+proc hint(r: var CheckResult, text: string) =
+  if text notin r.hints:
+    r.hints.add(text)
+
+proc problem(r: var CheckResult, text: string) =
+  r.problems.add(text)
+  r.checked.inc
+
+type CheckedLog = tuple[log: VaultLog, failure: string]
+  ## `failure` is what loading the log raised. A log that does not verify,
+  ## went back or is gone is a problem to report, not a reason to stop the
+  ## rest of the check.
+
+proc logForCheck(repo: string, cfg: GpgConfig): CheckedLog =
+  try:
+    result.log = loadVaultLog(repo, cfg)
+  except CatchableError as e:
+    result.failure = e.msg
+
+proc noteLogProblems(repo: string, got: CheckedLog, r: var CheckResult) =
+  ## Compare every file the vault log speaks for with the log, payloads
+  ## included. A check signs nothing: it says what differs.
   ##
   ## A writer with no secret key leaves unsigned `a/` fragments and their
   ## payloads out of the log. The keyless comparison lets those pass, as the
   ## blob-index did; the keyed check reports them until they are adopted.
   ## Any other file no leaf names is a problem for both.
-  if failure.len > 0:
-    r.problems.add(failure.replace("FATAL: ", "").splitLines()[0])
-    r.checked.inc
+  if got.failure.len > 0:
+    r.problem(got.failure.replace("FATAL: ", "").splitLines().mapIt(
+      it.strip()).join(" "))
     return
-  if not log.enabled:
+  if not got.log.enabled:
     return
-  if logDrift(log, log.before).contradicts == 0:
-    try:
-      # A pending payload this check published is this command's own
-      # change. With a file that already disagreed with the log the check
-      # publishes nothing, and so signs nothing.
-      finishLog(repo, cfg, log)
-    except CatchableError as problem:
-      r.problems.add(problem.msg.replace("FATAL: ", "").splitLines()[0])
-      r.checked.inc
-  let disk = diskState(repo)
-  let d = logDrift(log, disk)
-  if keyless:
-    r.checked.inc(log.state.len)
-  for p in d.changed:
-    r.problems.add(&"vault log: changed {p}")
-  for p in d.missing:
-    r.problems.add(&"vault log: missing {p}")
-  for p in d.revived:
-    r.problems.add(&"vault log: {p} was removed and is back")
-  for p in d.stray:
-    r.problems.add(&"vault log: {p} is not in the log")
-  if not keyless:
+  r.log = true
+  let d = logDrift(got.log, diskState(repo))
+  if r.keyless:
+    r.checked.inc(got.log.state.len)
+  for line in driftLines(d):
+    r.problems.add("vault log: " & line)
+  if d.contradicts > 0:
+    r.hint("`nimvault log` lists what differs from the vault log; " &
+           "`nimvault log accept` signs the files as they are")
+  if got.log.gap > 0:
+    r.problems.add(&"vault log: no entry for write {got.log.gap}; the log of " &
+                   "one writer is missing here")
+  if not r.keyless:
     for p in d.unlogged:
-      r.problems.add(&"vault log: {p} is not in the log")
+      r.problems.add(&"vault log: unsigned, not in the log {shown(p)}")
 
-proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
-  ## Verify payloads against the records this identity can open.
+proc requireSignedLog(repo: string, cfg: GpgConfig, r: var CheckResult) =
+  ## For a job that keeps no state: with nothing remembered, a vault whose log
+  ## was deleted looks like one that never had any, and `signer = none` in the
+  ## config turns every signature into a digest that anybody can write.
+  if not logEnabled(repo):
+    r.problem("this vault has no vault log")
+  elif not recordsNeedSig(cfg):
+    r.problem("the vault log is not signed: signer = none")
+
+proc checkVault*(repo: string, cfg: GpgConfig, digests = "",
+                 requireLog = false): CheckResult =
+  ## Verify payloads against the records this identity can open, and every file
+  ## against the vault log when there is one. Nothing is signed, and in a vault
+  ## with a log nothing is renamed either.
   ##
-  ## With no decrypt key, and only when `--public-only` was set, compare
-  ## payload ids to `.vault/blob-index`. That file is unsigned. A public
-  ## writer rewrites it while appending, so a match detects accidental drift
-  ## (a blob edited or deleted outside nimvault), not a plant. `--digests`
-  ## diffs a snapshot taken outside the change. That is the tamper signal.
+  ## With no decrypt key, and only when `--public-only` was set, a vault with a
+  ## log is compared with that: its signature takes public keys to verify, so
+  ## the comparison detects a plant. Without a log the payload ids are compared
+  ## with `.vault/blob-index`. That file is unsigned. A public writer rewrites
+  ## it while appending, so a match detects accidental drift (a blob edited or
+  ## deleted outside nimvault), not a plant. `--digests` diffs a snapshot taken
+  ## outside the change. That is the tamper signal.
+  ##
+  ## `requireLog` makes a vault with no signed log a problem.
   ##
   ## A missing age identity or gpg secret key is not `--public-only`. On a
   ## signer-configured vault `check` fails instead of reporting success.
@@ -2238,10 +2386,11 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
   ## in `resolveBlob` on the keyed path.
   result.keyless = publicKeyOnly(cfg)
   result.anchor = if result.keyless: "blob-index" else: "manifest"
+  if requireLog:
+    requireSignedLog(repo, cfg, result)
   if result.keyless and not explicitPublicOnly(cfg) and recordsNeedSig(cfg):
     result.anchor = "none"
-    result.checked.inc
-    result.problems.add(
+    result.problem(
       "no decrypt key for a signer-configured vault; pass --public-only to " &
       "compare ciphertext drift, and --digests to check for tampering")
     diffDigests(repo, digests, result)
@@ -2249,23 +2398,16 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
     return
 
   if result.keyless:
-    var keylessLog: VaultLog
-    var keylessFailure = ""
-    block:
-      let lk {.used.} = acquire(repo)
-      try:
-        keylessLog = beginLog(repo, cfg, guard = false)
-      except CatchableError as problem:
-        keylessFailure = problem.msg
-      if keylessLog.enabled or logEnabled(repo):
-        # The log is signed and its signature needs public keys only, so
-        # this comparison detects a plant. The blob-index cannot.
-        result.anchor = "log"
-        noteLogProblems(repo, cfg, keylessLog, keylessFailure, result,
-                        keyless = true)
-        diffDigests(repo, digests, result)
-        finishLists(result)
-        return
+    # Without a log this reads ciphertext and one plaintext list, which takes
+    # no lock and no writable runtime directory.
+    let lk {.used.} = acquireIf(logEnabled(repo), repo)
+    let logged = logForCheck(repo, cfg)
+    noteLogProblems(repo, logged, result)
+    if logEnabled(repo):
+      result.anchor = if recordsNeedSig(cfg): "log" else: "log-unsigned"
+      diffDigests(repo, digests, result)
+      finishLists(result)
+      return
     let blobs = payloadBlobHashes(repo)
     let nRec = splitRecordIds(repo).len + appendRecordIds(repo).len
     let residue = vaultSealedResidue(repo, cfg)
@@ -2274,8 +2416,7 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
         result.anchor = "digests"
       else:
         result.anchor = "none"
-        result.checked.inc
-        result.problems.add(
+        result.problem(
           "blob-index and records are gone; this is not an empty vault. " &
           "Pass --digests to check ciphertext")
     if blobIndexExists(repo):
@@ -2293,56 +2434,56 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
       for id in index.keys:
         if id notin seen:
           result.missing.add(id)
-          result.problems.add(&"missing blob {id}")
-          result.checked.inc
+          result.problem(&"missing blob {id}")
       if index.len == 0 and blobs.len == 0 and nRec == 0 and residue:
         noteGone()
     elif digests.len == 0 and (blobs.len > 0 or nRec > 0):
       result.anchor = "none"
-      result.checked.inc
-      result.problems.add("no blob-index and no digest list; cannot check without a key")
+      result.problem("no blob-index and no digest list; cannot check without a key")
     elif blobs.len == 0 and nRec == 0 and residue:
       noteGone()
     elif digests.len > 0:
       result.anchor = "digests"
-    noteLogProblems(repo, cfg, keylessLog, keylessFailure, result,
-                    keyless = true)
+    if result.changed.len + result.missing.len > 0:
+      result.hint("git has the committed payload; `nimvault seal` on a " &
+                  "machine with the key writes it again")
     diffDigests(repo, digests, result)
     finishLists(result)
     return
 
   let lk {.used.} = acquire(repo)
-  var vlog: VaultLog
-  var vlogFailure = ""
+  let logged = logForCheck(repo, cfg)
+  # A pending payload gets its live name here only in a vault without a log,
+  # and not in one whose log is gone: a record that was put back names an old
+  # payload, and a pending file with those bytes would replace the live one.
+  let promote = not logEnabled(repo) and logged.failure.len == 0
+  var meta: ManifestMeta
   try:
-    vlog = beginLog(repo, cfg, guard = false)
-  except CatchableError as problem:
-    vlogFailure = problem.msg
-  # A pending payload is published only when the log has nothing against
-  # the files: a record that was put back names an old payload, and a
-  # pending file with those bytes would otherwise replace the live one.
-  let logClean = vlogFailure.len == 0 and
-    (not vlog.enabled or logDrift(vlog, vlog.before).contradicts == 0)
-  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+    meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  except NimvaultError as e:
+    # The files the log does not vouch for are the ones to look at first.
+    noteLogProblems(repo, logged, result)
+    if result.problems.len == 0:
+      raise
+    nvRaise(e.msg & "\n  " & result.problems.join("\n  "), e.code)
   let entries = meta.entries
   result.unopened = meta.unopened
   if meta.unparsed > 0:
-    result.problems.add(&"{meta.unparsed} record(s) open but hold no entry " &
-                        "this version can read")
-    result.checked.inc
+    result.problem(&"{meta.unparsed} record(s) open but hold no entry " &
+                   "this version can read")
   elif entries.len == 0 and (splitRecordIds(repo).len > 0 or
                              (appendRecordIds(repo).len > 0 and
                               meta.skippedAppends.len == 0)):
-    result.problems.add(UnreadableRecords)
-    result.checked.inc
+    result.problem(UnreadableRecords)
   for s in meta.skippedAppends:
-    result.problems.add(s.msg)
-    result.checked.inc
+    result.problem(s.msg)
+    result.hint("`nimvault rotate --adopt` signs the fragments of a writer " &
+                "with no secret key; look at their paths first")
   var known = initHashSet[string]()
   for e in entries:
     known.incl(e.id)
     result.checked.inc
-    let blob = resolveBlob(repo, cfg, e.id, e.hash, promote = logClean)
+    let blob = resolveBlob(repo, cfg, e.id, e.hash, promote)
     if blob.len == 0:
       let live = findBlob(repo, cfg, e.id)
       let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
@@ -2376,11 +2517,14 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
     if id notin known and id notin recorded:
       result.added.add(id)
       result.problems.add(&"added blob {id} is not in the manifest")
+      result.hint("`nimvault gc` removes a payload that no entry names")
+  if result.changed.len + result.missing.len > 0:
+    result.hint("`nimvault seal` writes a payload again from its plaintext; " &
+                "git has the committed one")
   if entries.len > 0 and meta.envelope and keyFiles(repo, cfg).len == 0 and
      not hasSplitEntries(repo) and not hasAppendEntries(repo):
-    result.problems.add("no data-key file; this vault cannot be unsealed")
-    result.checked.inc
-  noteLogProblems(repo, cfg, vlog, vlogFailure, result, keyless = false)
+    result.problem("no data-key file; this vault cannot be unsealed")
+  noteLogProblems(repo, logged, result)
   diffDigests(repo, digests, result)
   finishLists(result)
 
@@ -2389,6 +2533,7 @@ proc checkJson*(r: CheckResult): string =
     "ok": r.problems.len == 0,
     "keyless": r.keyless,
     "anchor": r.anchor,
+    "log": r.log,
     "checked": r.checked,
     "problems": r.problems,
     "manifest": {"added": r.added, "changed": r.changed, "missing": r.missing},
@@ -2396,6 +2541,22 @@ proc checkJson*(r: CheckResult): string =
                 "missing": r.digestMissing},
   }
   $(node) & "\n"
+
+proc consistentLine(r: CheckResult): string =
+  ## What a check with no problem has compared.
+  case r.anchor
+  of "log":
+    &"{r.checked} file(s) match the signed vault log."
+  of "log-unsigned":
+    &"{r.checked} file(s) match the vault log, which nobody signed (signer = none)."
+  else:
+    if r.keyless:
+      &"{r.checked} blobs match the blob-index (accidental drift only; " &
+        "--digests is the tamper check)."
+    elif r.log:
+      &"{r.checked} entries consistent with the manifest and the vault log."
+    else:
+      &"{r.checked} entries consistent with the manifest."
 
 proc checkReport*(repo: string, cfg: GpgConfig): string =
   ## Library-friendly check (no colors, no exit).
@@ -2407,23 +2568,20 @@ proc checkReport*(repo: string, cfg: GpgConfig): string =
   if r.unopened > 0:
     result.add &"  could not open {r.unopened} record(s) with this machine's secret keys.\n"
   if r.problems.len == 0:
-    if r.keyless and r.anchor == "log":
-      result.add &"{r.checked} file(s) match the signed vault log.\n"
-    elif r.keyless:
-      result.add &"{r.checked} blobs match the blob-index (accidental drift only; --digests is the tamper check).\n"
-    else:
-      result.add &"{r.checked} entries consistent with the manifest.\n"
+    result.add consistentLine(r) & "\n"
   else:
-    result.add &"{r.problems.len} of {r.checked} entries are inconsistent.\n"
+    result.add &"The vault is inconsistent: {r.problems.len} problem(s).\n"
+    for h in r.hints:
+      result.add &"  {h}\n"
 
 proc check*(repo: string, cfg: GpgConfig, digests = "", writeDigests = "",
-            asJson = false): int {.discardable.} =
+            asJson = false, requireLog = false): int {.discardable.} =
   ## Terminal check. Exit 2 when anything is inconsistent so a hook or a
   ## continuous-integration job fails rather than reporting and passing.
   ## `--write-digests` snapshots ciphertext hashes even when the diff is not
   ## empty: the file is what is on disk. Text mode still raises, which is
   ## what the library callers and the test suite catch.
-  let r = checkVault(repo, cfg, digests)
+  let r = checkVault(repo, cfg, digests, requireLog)
   if writeDigests.len > 0:
     writeDigestFile(writeDigests, vaultCipherDigests(repo))
   if asJson:
@@ -2445,25 +2603,16 @@ proc check*(repo: string, cfg: GpgConfig, digests = "", writeDigests = "",
             "  check reads the blob digests from the encrypted records; import " &
             "the secret key of the recipient or of a wrap group.")
   if r.problems.len > 0:
-    if r.keyless:
-      nvRaise(&"{r.problems.len} of {r.checked} entries are inconsistent " &
-              "(seal, or restore the missing blob)", 2)
-    nvRaise(&"{r.problems.len} of {r.checked} entries are inconsistent " &
-            "(seal, or restore the missing blob)", 2)
-  if r.keyless and r.anchor == "log":
-    nvEcho(&"\n{r.checked} file(s) match the signed vault log.")
-  elif r.keyless:
-    nvEcho(&"\n{r.checked} blobs match the blob-index (accidental drift only; --digests is the tamper check).")
-  else:
-    nvEcho(&"\n{r.checked} entries consistent with the manifest.")
+    nvRaise((@[&"The vault is inconsistent: {r.problems.len} problem(s)."] &
+             r.hints).join("\n  "), 2)
+  nvEcho("\n" & consistentLine(r))
   return 0
 
 proc status*(repo: string, cfg: GpgConfig) =
   ## Terminal status (colors). Delegates logic to statusReport for library reuse.
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
-  var vlog = beginLog(repo, cfg)
-  defer: closeLog(repo, cfg, vlog)
+  guardRead(repo, cfg)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     echo "vault is empty"
@@ -2473,7 +2622,7 @@ proc status*(repo: string, cfg: GpgConfig) =
   var needDecrypt: seq[VaultEntry] = @[]
   for e in entries:
     let localPath = resolvePath(cfg, e.path)
-    let blobPath = resolveBlob(repo, cfg, e.id, e.hash)
+    let blobPath = readBlob(repo, cfg, e.id, e.hash)
 
     if not fileExists(localPath):
       styledEcho fgYellow, &"  [missing]   {e.path}"
@@ -2509,7 +2658,7 @@ proc status*(repo: string, cfg: GpgConfig) =
           let e = needDecrypt[i]
           let localPath = resolvePath(cfg, e.path)
           let localHash = sha256sum(localPath)
-          let blobPath = resolveBlob(repo, cfg, e.id, e.hash)
+          let blobPath = readBlob(repo, cfg, e.id, e.hash)
           let tmpPath = work / e.id
           let p = decryptProcess(cfg, blobPath, tmpPath)
           procs.add((e, localHash, tmpPath, p))
@@ -2560,9 +2709,8 @@ proc whoRows*(repo: string, cfg: GpgConfig,
       let (recips, rule) = wrapMatch(cfg, stored)
       result.add((stored, recips, rule))
     return
-  let lk {.used.} = acquire(repo)
-  var vlog = beginLog(repo, cfg)
-  defer: closeLog(repo, cfg, vlog)
+  let lk {.used.} = acquireIf(logEnabled(repo), repo)
+  guardRead(repo, cfg)
   let entries = loadManifest(repo, cfg = cfg)
   for e in entries:
     let (recips, rule) = wrapMatch(cfg, e.path)
@@ -2617,8 +2765,7 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
   ## recorded hash; for any other entry the record is the sole evidence that
   ## the backup is a copy of a vaulted file.
   let lk {.used.} = acquire(repo)
-  var vlog = readerLog(repo, cfg, allowUnsigned)
-  defer: closeLog(repo, cfg, vlog)
+  guardRead(repo, cfg, allowUnsigned)
   let entries = loadManifest(repo, verifySig = not allowUnsigned, cfg = cfg,
                              checkPresent = true)
   if entries.len == 0:
@@ -2636,7 +2783,7 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
       continue
     if e.contentHash.len == 0 or sha256sum(local) != e.contentHash:
       nvRaise(&"FATAL: {e.path} is modified; seal or restore it before lock")
-    let blob = resolveBlob(repo, cfg, e.id, e.hash)
+    let blob = readBlob(repo, cfg, e.id, e.hash)
     if e.hash.len == 0 or not fileExists(blob) or sha256sum(blob) != e.hash:
       nvRaise(&"FATAL: {e.path} has no intact blob; refusing to delete plaintext")
     doomed.add(local)
@@ -2669,7 +2816,7 @@ proc initVault*(repo, recipient: string) =
     # log checkpoints this checkout remembered for the old vault. With any
     # ciphertext present they stay: files and no log is what a stripped
     # log looks like.
-    forgetPins(repo)
+    forgetLog(repo)
   nvEcho(&"initialised {cfgPath}")
 
 proc redirectedHooksDir*(repo: string): string =
@@ -2737,6 +2884,10 @@ exec nimvault scan --cached
   # A push to a named remote skips commits its tracking refs already reach,
   # so a new branch is not judged on history that is already public. A push
   # to a bare URL has no tracking refs and scans everything the range holds.
+  #
+  # `check` looks at the work tree. With a vault log, a commit that left out a
+  # new record, or a file of the log, stops every other checkout, so there
+  # `.vault` has to be committed whole.
   writeFile(prePush, """#!/bin/sh
 set -eu
 cd "$(git rev-parse --show-toplevel)"
@@ -2759,6 +2910,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       ;;
   esac
 done
+if [ -d .vault/log ] &&
+   [ -n "$(git status --porcelain --untracked-files=all -- .vault
+           git status --porcelain --ignored -- .vault/log)" ]; then
+  echo "nimvault: .vault has changes that are not committed; commit it whole" >&2
+  status=1
+fi
 nimvault check || status=1
 exit "$status"
 """)
@@ -2794,19 +2951,19 @@ proc doctorInfo*(repo: string, cfg: GpgConfig): DoctorInfo =
   if nAppend > 0:
     text.add &"fragments: {nAppend} unsigned\n"
   let enc = findManifest(repo, cfg)
-  if enc.len > 0 or hasSplitEntries(repo) or nAppend > 0:
-    if enc.len > 0:
-      text.add &"manifest:  {enc.extractFilename}\n"
-    else:
-      text.add "manifest:  (none)\n"
+  text.add "manifest:  " & (if enc.len > 0: enc.extractFilename else: "(none)") & "\n"
+  # A vault that lost its records and still has a log, or had one here, is
+  # not an empty vault.
+  if enc.len > 0 or hasSplitEntries(repo) or nAppend > 0 or
+     logEnabled(repo) or logRemembered(repo):
     let chk = checkVault(repo, cfg)
+    text.add "log:       " & (if chk.log: "ok" elif logEnabled(repo): "not verified"
+                              else: "(none)") & "\n"
     if chk.problems.len == 0:
       text.add &"check:     {chk.checked} entries consistent\n"
     else:
       for p in chk.problems:
         problems.add(p)
-  else:
-    text.add "manifest:  (none)\n"
   let inactive = installedHooksInactive(repo)
   if inactive.len > 0:
     problems.add(&"hooks in .git/hooks never run: core.hooksPath is {inactive}")
@@ -2821,8 +2978,7 @@ proc doctorReport*(repo: string, cfg: GpgConfig): string =
       result.add &"  {p}\n"
     nvRaise(result.strip(), 2)
 
-proc doctorJson*(repo: string, cfg: GpgConfig): string =
-  let info = doctorInfo(repo, cfg)
+proc doctorJson(info: DoctorInfo): string =
   let lines = info.text.splitLines()
   var fields = newJObject()
   for line in lines:
@@ -2836,30 +2992,44 @@ proc doctorJson*(repo: string, cfg: GpgConfig): string =
   }
   $(node) & "\n"
 
-proc doctor*(repo: string, cfg: GpgConfig, asJson = false) =
+proc doctorJson*(repo: string, cfg: GpgConfig): string =
+  doctorJson(doctorInfo(repo, cfg))
+
+proc doctor*(repo: string, cfg: GpgConfig, asJson = false): int {.discardable.} =
+  ## Returns the exit code. JSON mode prints its one object, whatever it says,
+  ## and does not raise, or the caller would print a second one.
   if asJson:
     let info = doctorInfo(repo, cfg)
-    stdout.write doctorJson(repo, cfg)
+    stdout.write doctorJson(info)
     if info.problems.len > 0:
-      nvRaise(&"doctor: {info.problems.len} problem(s)", 2)
+      stderr.writeLine(&"doctor: {info.problems.len} problem(s)")
+      return 2
   else:
     stdout.write doctorReport(repo, cfg)
 
 # --- Library / C ABI report wrappers (return text, raise NimvaultError, honor nvQuiet) ---
 
+type LogState = tuple[log: VaultLog, drift: LogDrift, mine: string]
+
+proc logState(repo: string, cfg: GpgConfig): LogState =
+  ## Holds the lock: a write half done does not match its log.
+  let lk {.used.} = acquire(repo)
+  result.log = loadVaultLog(repo, cfg)
+  if result.log.enabled:
+    result.drift = logDrift(result.log, diskState(repo))
+    result.mine = localWriter(repo, create = false)
+
 proc logReport*(repo: string, cfg: GpgConfig): string =
   ## The writers of the vault log, their sizes and roots, and every file
   ## under `.vault/` that the log does not match.
-  let lk {.used.} = acquire(repo)
-  let log = loadVaultLog(repo, cfg)
+  let (log, d, mine) = logState(repo, cfg)
   if not log.enabled:
     return "this vault has no log; `nimvault log init` starts one\n"
-  let mine = localWriter(repo, create = false)
   var leaves = 0
   for w in log.writers:
     leaves += w.leaves.len
-  result.add(&"vault log: {log.writers.len} writer(s), {leaves} leaves, " &
-             &"{log.state.len} file(s)\n")
+  result.add(&"vault log {log.epoch}: {log.writers.len} writer(s), {leaves} " &
+             &"leaves, {log.state.len} file(s)\n")
   for w in log.writers:
     result.add(&"  {w.writer}  {w.leaves.len} leaves  root " &
                toHexLower(w.root)[0 ..< 16])
@@ -2868,22 +3038,42 @@ proc logReport*(repo: string, cfg: GpgConfig): string =
     if w.trailing > 0:
       result.add(&"  ({w.trailing} unsigned at the end)")
     result.add("\n")
-  let d = logDrift(log, diskState(repo))
-  for p in d.changed:
-    result.add(&"  changed {p}\n")
-  for p in d.missing:
-    result.add(&"  missing {p}\n")
-  for p in d.revived:
-    result.add(&"  removed and back {p}\n")
-  for p in d.stray:
-    result.add(&"  not in the log {p}\n")
+  if log.gap > 0:
+    result.add(&"  no entry for write {log.gap}: the log of one writer is " &
+               "missing here\n")
+  for line in driftLines(d):
+    result.add("  " & line & "\n")
   for p in d.unlogged:
-    result.add(&"  unsigned, not in the log {p}\n")
+    result.add(&"  unsigned, not in the log {shown(p)}\n")
   if d.contradicts + d.unlogged.len == 0:
     result.add("every file under .vault matches the log\n")
 
+proc logJson*(repo: string, cfg: GpgConfig): string =
+  ## `logReport` for a script: whole roots, and the differences by kind.
+  let (log, d, mine) = logState(repo, cfg)
+  var writers = newJArray()
+  for w in log.writers:
+    writers.add(%*{"writer": w.writer, "leaves": w.leaves.len,
+                   "root": toHexLower(w.root), "unsigned": w.trailing,
+                   "here": w.writer == mine})
+  $(%*{"ok": log.enabled and log.gap == 0 and d.contradicts == 0,
+       "enabled": log.enabled, "epoch": log.epoch, "writers": writers,
+       "files": log.state.len, "gap": log.gap,
+       "changed": d.changed, "missing": d.missing, "revived": d.revived,
+       "stray": d.stray, "unlogged": d.unlogged}) & "\n"
+
 proc logInit*(repo: string, cfg: GpgConfig, reset = false): int =
   ## Start the vault log from the files on disk. Returns the leaves written.
+  ##
+  ## A repository that ignores `log/`, as many templates do, would leave the
+  ## whole log behind on this machine without a word.
+  const probe = " -- .vault/log/writer/checkpoint"
+  let (_, code) = execCmdEx("git check-ignore -q" & probe, workingDir = repo)
+  if code == 0:
+    let (rule, _) = execCmdEx("git check-ignore -v" & probe, workingDir = repo)
+    nvRaise(&"FATAL: git ignores .vault/log: {shown(rule.strip())}\n" &
+            "  Other checkouts would never see the log. Add `!/.vault/log/` " &
+            "after that rule.")
   let lk {.used.} = acquire(repo)
   initLog(repo, cfg, reset)
 
@@ -2905,19 +3095,18 @@ proc logExport*(repo: string, cfg: GpgConfig, dest: string,
   exportTiles(repo, cfg, dest, writer)
 
 proc logRepin*(repo: string, cfg: GpgConfig) =
-  ## Forget what this checkout remembers of the logs and take what verifies
-  ## as the starting point.
+  ## Take the logs and the config as they are now for the starting point of
+  ## what this checkout compares later loads with.
   let lk {.used.} = acquire(repo)
-  forgetPins(repo)
-  discard loadVaultLog(repo, cfg)
+  repinLog(repo, cfg)
 
 proc logCommand*(repo: string, cfg: GpgConfig, action: string,
                  paths: seq[string] = @[], dest = "", writer = "",
-                 reset = false) =
+                 reset = false, asJson = false) =
   ## `nimvault log` on a terminal.
   case action
   of "", "status":
-    stdout.write logReport(repo, cfg)
+    stdout.write(if asJson: logJson(repo, cfg) else: logReport(repo, cfg))
   of "init":
     let n = logInit(repo, cfg, reset)
     nvEcho(&"Vault log started: {n} file(s) signed.")
@@ -2925,9 +3114,9 @@ proc logCommand*(repo: string, cfg: GpgConfig, action: string,
     let signed = logAcceptChanges(repo, cfg, paths)
     for c in signed:
       if c.hash.len > 0:
-        nvEcho(&"  signed {c.path}")
+        nvEcho(&"  signed {shown(c.path)}")
       else:
-        nvEcho(&"  signed the removal of {c.path}")
+        nvEcho(&"  signed the removal of {shown(c.path)}")
     nvEcho(&"{signed.len} leaf(s) appended to the vault log.")
   of "export":
     if dest.len == 0:
@@ -2936,7 +3125,7 @@ proc logCommand*(repo: string, cfg: GpgConfig, action: string,
       nvEcho(d)
   of "repin":
     logRepin(repo, cfg)
-    nvEcho("This checkout trusts the vault log as it stands.")
+    nvEcho("This checkout trusts the vault log and .vault/config as they stand.")
   else:
     nvRaise(&"FATAL: unknown log action `{action}`; use status, init, " &
             "accept, export or repin")

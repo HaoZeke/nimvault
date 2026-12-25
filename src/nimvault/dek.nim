@@ -8,9 +8,11 @@
 ## second machine read, and a diff nobody can review.
 ##
 ## v6 hoists the key out of the payload. Each blob is encrypted under its own
-## random data key; the data keys live together in one small file encrypted to
-## the recipients. Adding a machine or rotating a recipient key then rewrites
-## that one file and leaves every payload alone.
+## random data key, and the data key travels in the entry's record, which is
+## encrypted to the recipients. Adding a machine or rotating a recipient key
+## then rewrites records of a few hundred bytes and leaves every payload
+## alone. Before there were records, and still in a vault that has none, the
+## data keys live together in one small file per recipient group.
 ##
 ## What that gives, precisely: rotation of the *wrapping*. A data key that has
 ## already leaked stays useful to whoever holds it, because the old ciphertext
@@ -33,7 +35,7 @@
 ## no new dependency and no hand-rolled primitive.
 
 import std/[os, osproc, streams, strutils, strformat, sysrand, tables,
-            algorithm, sets, posix]
+            algorithm, sets, sequtils, posix]
 import ./gpg
 from ./age import ageKeygenBinary, ageRecipientForIdentity, ageBinary
 import ./crypto
@@ -260,25 +262,32 @@ proc loadDeksFromKeys*(repo: string, cfg: GpgConfig): DekTable =
       if parts.len >= 2:
         result[parts[0]] = parts[1]
 
-proc loadRecordDeks*(repo: string, cfg: GpgConfig): DekTable =
-  ## The data keys the per-entry records carry, and nothing from a key file.
+type RecordKey = tuple[hash, dek: string]
+  ## What a record says about its payload: the SHA-256 of it and the data key
+  ## that opens it.
+
+proc loadRecordKeys(repo: string, cfg: GpgConfig): Table[string, RecordKey] =
+  ## What the per-entry records carry, and nothing from a key file.
   ##
   ## Per-entry records under `.vault/e/` are the mergeable source.
   ## `.vault/a/` holds the same line, written by a public-key writer that
-  ## could not sign. `a/` is read first and `e/` overwrites it, so a signed
-  ## record wins when both exist.
+  ## could not sign. In a vault with a signer nothing here reads it: the next
+  ## signed record of an entry would carry a key that anybody may have
+  ## planted. Without a signer `a/` is read first and `e/` overwrites it.
   let dir = repo / ".vault"
   if not dirExists(dir):
     return
-  for sub in ["a", "e"]:
-    # `a/` is unsigned on purpose. `e/` is the signed record. A seal verifies
-    # the manifest, then calls this. A cache miss on `e/` must check the
-    # signature: otherwise a record swapped in between those calls is the
-    # data key the next signed record stores, and the old blob cannot be
-    # opened. A decrypt failure that is not a signature failure is another
+  let signed = cfg.effectiveSigner != "none"
+  for sub in (if signed: @["e"] else: @["a", "e"]):
+    # A seal verifies the manifest, then calls this. A cache miss on `e/` must
+    # check the signature: otherwise a record swapped in between those calls
+    # is the data key the next signed record stores, and the old blob cannot
+    # be opened. A decrypt failure that is not a signature failure is another
     # wrap group and is skipped.
-    let verify = sub == "e" and cfg.effectiveSigner != "none"
+    let verify = signed
     let edir = dir / sub
+    if symlinkExists(edir):
+      nvRaise(&"FATAL: {edir} is a symbolic link; it has to be a directory", 2)
     if not dirExists(edir):
       continue
     var paths: seq[string] = @[]
@@ -319,7 +328,12 @@ proc loadRecordDeks*(repo: string, cfg: GpgConfig): DekTable =
           continue
         let parts = s.split('\t')
         if parts.len >= 6 and parts[5].len > 0:
-          result[parts[0]] = parts[5]
+          result[parts[0]] = (parts[2], parts[5])
+
+proc loadRecordDeks*(repo: string, cfg: GpgConfig): DekTable =
+  ## The data keys the per-entry records carry, and nothing from a key file.
+  for id, key in loadRecordKeys(repo, cfg):
+    result[id] = key.dek
 
 proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
   ## Merge every data-key this machine can actually open.
@@ -338,53 +352,74 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
       # (a v6 vault mid-migration) and a record whose data-key field is empty.
       result[id] = key
 
-proc payloadOnDisk(repo, id: string): bool =
-  ## A live or pending payload for `id`, written by either backend.
-  let dir = repo / ".vault"
-  for ext in [".gpg", ".age"]:
-    if fileExists(dir / (id & ext)) or fileExists(dir / (id & ext & ".pending")):
-      return true
-  false
+proc payloadsOnDisk(repo, id: string): seq[string] =
+  ## The live and the pending payload of `id`, written by either backend.
+  for ext in [".gpg", ".age", ".gpg.pending", ".age.pending"]:
+    let path = repo / ".vault" / (id & ext)
+    if fileExists(path):
+      result.add(path)
 
-proc retireKeyFiles*(repo: string, cfg: GpgConfig): int =
-  ## Remove each data-key file whose keys the records already carry, and
-  ## return how many went.
+proc payloadOnDisk*(repo, id: string): bool =
+  payloadsOnDisk(repo, id).len > 0
+
+proc spentKeyFiles*(repo: string, cfg: GpgConfig,
+                    groups: seq[string] = @[]): seq[string] =
+  ## The data-key files whose keys the records already carry.
   ##
   ## A split record holds its entry's data key under a signature. The grouped
   ## key file repeats those keys with no signature, and it is one ciphertext
   ## over every key of its group, so one changed entry replaces the whole
   ## file. A vault with split records therefore keeps no key file.
   ##
-  ## A file stays while it holds the only copy of a key some payload on disk
-  ## still needs. A file this identity cannot open belongs to another wrap
-  ## group and is left for a machine in that group.
-  let files = keyFiles(repo, cfg)
+  ## A file is not spent while it holds the only copy of a key some payload on
+  ## disk still needs. A file this identity cannot open belongs to another
+  ## wrap group and is left for a machine in that group.
+  ##
+  ## With `groups` only the files of those recipient groups are looked at, and
+  ## one that holds the key of an id with no record is kept whatever is on
+  ## disk: a command that was told to touch some entries prunes nothing else.
+  let files = if groups.len == 0: keyFiles(repo, cfg)
+              else: groups.mapIt(groupKeysPath(repo, cfg, it)).filterIt(fileExists(it))
   if files.len == 0:
     return
-  let recorded = loadRecordDeks(repo, cfg)
+  let recorded = loadRecordKeys(repo, cfg)
+  proc needed(id, key: string): bool =
+    if id notin recorded:
+      return groups.len > 0 or payloadOnDisk(repo, id)
+    if recorded[id].dek == key:
+      return false
+    # A merge can take the record of one side and the payload of the other.
+    # The key of that payload is then here and not in the record.
+    let there = payloadsOnDisk(repo, id)
+    there.len > 0 and not there.anyIt(sha256sum(it) == recorded[id].hash)
   for path in files:
     var plain = ""
     try:
       plain = decryptToString(cfg, path, false)
     except CatchableError:
       continue
-    var needed = false
+    var keep = false
     for line in plain.splitLines:
       let s = line.strip()
       if s.len == 0 or s.startsWith("#"):
         continue
       let parts = s.split('\t')
-      if parts.len < 2:
-        continue
-      if parts[0] notin recorded and payloadOnDisk(repo, parts[0]):
-        needed = true
+      if parts.len >= 2 and needed(parts[0], parts[1]):
+        keep = true
         break
     burnString(plain)
-    if not needed:
-      removeFile(path)
-      result.inc
-  if result > 0:
+    if not keep:
+      result.add(path)
+
+proc retireKeyFiles*(repo: string, cfg: GpgConfig,
+                     groups: seq[string] = @[]): int =
+  ## Remove the `spentKeyFiles` and return how many went.
+  let spent = spentKeyFiles(repo, cfg, groups)
+  for path in spent:
+    removeNoted(path)
+  if spent.len > 0:
     syncParentDir(repo / ".vault" / "x")
+  spent.len
 
 proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
                       groupOf: Table[string, string],
@@ -457,13 +492,13 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
       # group files, so keeping it would leave a second copy of every key
       # readable by the default recipient alone.
       if byGroup.len > 0:
-        removeFile(path)
+        removeNoted(path)
     elif gid notin byGroup:
       # A wrap-subset machine cannot see every group. Leave a file
       # this identity cannot decrypt.
       try:
         discard decryptToString(cfg, path, false)
-        removeFile(path)
+        removeNoted(path)
       except CatchableError:
         discard
 

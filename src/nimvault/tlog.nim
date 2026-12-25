@@ -17,7 +17,7 @@
 ## Nothing here touches a key: signing is the caller's business.
 
 import std/[base64, strutils]
-from std/unicode import Rune, runes, validateUtf8, isWhiteSpace
+from std/unicode import Rune, runes, isWhiteSpace, `$`
 import checksums/sha2
 
 const
@@ -102,6 +102,37 @@ proc unb64*(text: string): tuple[ok: bool, raw: string] =
     return (false, "")
   (true, raw)
 
+proc strictUtf8(s: string): bool =
+  ## Well-formed UTF-8 as the Unicode standard defines it (table 3-7): no
+  ## overlong form, no surrogate and nothing above U+10FFFF. `validateUtf8`
+  ## in the standard library takes some of each.
+  var i = 0
+  while i < s.len:
+    let lead = ord(s[i])
+    var more = 0
+    var low = 0x80
+    var high = 0xbf
+    case lead
+    of 0x00 .. 0x7f: discard
+    of 0xc2 .. 0xdf: more = 1
+    of 0xe0: (more, low) = (2, 0xa0)
+    of 0xed: (more, high) = (2, 0x9f)
+    of 0xe1 .. 0xec, 0xee, 0xef: more = 2
+    of 0xf0: (more, low) = (3, 0x90)
+    of 0xf1 .. 0xf3: more = 3
+    of 0xf4: (more, high) = (3, 0x8f)
+    else: return false
+    if i + more >= s.len:
+      return false
+    for k in 1 .. more:
+      let c = ord(s[i + k])
+      if c < low or c > high:
+        return false
+      low = 0x80
+      high = 0xbf
+    i += more + 1
+  true
+
 proc controlRune(c: int32): bool =
   ## C0 and C1 control characters and DEL. The signed-note text rules name
   ## the ones below U+0020; the rest are refused as well, as the reference
@@ -111,13 +142,27 @@ proc controlRune(c: int32): bool =
 proc validName*(name: string): bool =
   ## A key name or an origin: not empty, valid UTF-8, no plus, no control
   ## character and no space of any script.
-  if name.len == 0 or validateUtf8(name) != -1:
+  if name.len == 0 or not strictUtf8(name):
     return false
   for r in name.runes:
     let c = int32(r)
     if controlRune(c) or c == 0x2b or isWhiteSpace(r):
       return false
   true
+
+proc shown*(name: string): string =
+  ## `name` for a terminal: control characters, and every byte above ASCII
+  ## of a name that is not UTF-8, become `\xNN`. A file name that a commit
+  ## brought can then not move the cursor or wipe a line of a report.
+  proc escaped(bytes: string): string =
+    for c in bytes:
+      result.add("\\x" & toHex(ord(c), 2).toLowerAscii())
+  if strictUtf8(name):
+    for r in name.runes:
+      result.add(if controlRune(int32(r)): escaped($r) else: $r)
+  else:
+    for c in name:
+      result.add(if c < ' ' or c >= '\x7f': escaped($c) else: $c)
 
 proc checkpointText*(c: Checkpoint): string =
   c.origin & "\n" & $c.size & "\n" & b64(c.root) & "\n"
@@ -158,7 +203,7 @@ proc parseNote*(note: string): tuple[ok: bool, text: string, sigs: seq[NoteSig]]
   ## line. Bytes that are not UTF-8, a control character other than newline,
   ## a missing signature, a malformed signature line or more than
   ## `MaxNoteSigs` lines refuse the whole note.
-  if validateUtf8(note) != -1:
+  if not strictUtf8(note):
     return
   for r in note.runes:
     let c = int32(r)
