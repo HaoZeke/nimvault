@@ -13,6 +13,14 @@ proc recordsNeedSig(cfg: GpgConfig): bool =
   ## `signer = none` vaults have no record signature to check.
   cfg.effectiveSigner != "none"
 
+proc readerLog(repo: string, cfg: GpgConfig, allowUnsigned: bool): VaultLog =
+  ## The vault log for a command that reads. `--allow-unsigned` waives
+  ## signatures, and a checkpoint signature is one of them. A `signer = none`
+  ## vault has none to waive: its log still says what every file hashes to
+  ## and what this checkout has seen, so it is checked either way.
+  if allowUnsigned and recordsNeedSig(cfg): VaultLog()
+  else: beginLog(repo, cfg)
+
 proc banner(msg: string) =
   if nvQuiet: return
   let w = terminalWidth()
@@ -651,8 +659,8 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
   ## subset of the vault otherwise has to model that split in whatever tool
   ## sits above this one, which is both duplicated and invisible from here.
   let lk {.used.} = acquire(repo)
-  var vlog = if allowUnsigned: VaultLog() else: beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  var vlog = readerLog(repo, cfg, allowUnsigned)
+  defer: closeLog(repo, cfg, vlog)
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
@@ -855,7 +863,7 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   if publicKeyOnly(cfg):
     # add already sealed the new fragment. Opening the manifest here would
     # need the secret key this writer does not have, and must not treat
@@ -1087,7 +1095,7 @@ proc add*(repo, path: string, cfg: GpgConfig, noGitignore = false) =
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   var absPath = if path.isAbsolute:
     path
   elif path.startsWith("~/"):
@@ -1129,7 +1137,7 @@ proc addDir*(repo, dirPath: string, cfg: GpgConfig, noGitignore = false) =
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let absDirPath = if dirPath.isAbsolute:
     dirPath
   elif dirPath.startsWith("~/"):
@@ -1186,7 +1194,7 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let absPath = if path.isAbsolute:
     path
   elif path.startsWith("~/"):
@@ -1245,8 +1253,8 @@ proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
   ## Holds the vault lock: `resolveBlob` may rename a pending blob over the
   ## live one, which a seal in progress may be publishing too.
   let lk {.used.} = acquire(repo)
-  var vlog = if allowUnsigned: VaultLog() else: beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  var vlog = readerLog(repo, cfg, allowUnsigned)
+  defer: closeLog(repo, cfg, vlog)
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
@@ -1327,7 +1335,7 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let oldAbs = if oldPath.isAbsolute:
     oldPath
   elif oldPath.startsWith("~/"):
@@ -1831,7 +1839,7 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg, guard = false)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     return "vault is empty\n"
@@ -1933,7 +1941,7 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
   banner("Rewrapping data keys ...")
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg,
                               adoptUnsigned = adopt)
   warnSkips(meta.skippedAppends)
@@ -2085,7 +2093,7 @@ proc gc*(repo: string, cfg: GpgConfig, dryRun = false) =
   ## write in progress.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let found = orphans(repo, cfg)
   let staged = stagedPlaintext(repo, cfg)
   if found.len == 0 and staged.len == 0:
@@ -2241,7 +2249,7 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
         keylessLog = beginLog(repo, cfg, guard = false)
       except NimvaultError as problem:
         keylessFailure = problem.msg
-      if keylessLog.enabled:
+      if keylessLog.enabled or logEnabled(repo):
         # The log is signed and its signature needs public keys only, so
         # this comparison detects a plant. The blob-index cannot.
         result.anchor = "log"
@@ -2442,7 +2450,7 @@ proc status*(repo: string, cfg: GpgConfig) =
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg, guard = false)
-  defer: finishLog(repo, cfg, vlog)
+  defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     echo "vault is empty"
@@ -2593,8 +2601,8 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
   ## recorded hash; for any other entry the record is the sole evidence that
   ## the backup is a copy of a vaulted file.
   let lk {.used.} = acquire(repo)
-  var vlog = if allowUnsigned: VaultLog() else: beginLog(repo, cfg)
-  defer: finishLog(repo, cfg, vlog)
+  var vlog = readerLog(repo, cfg, allowUnsigned)
+  defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = not allowUnsigned, cfg = cfg,
                              checkPresent = true)
   if entries.len == 0:

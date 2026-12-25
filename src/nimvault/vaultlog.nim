@@ -43,6 +43,7 @@ const
   OriginPrefix* = "nimvault.invalid/log/"
     ## `.invalid` is reserved (RFC 2606), so no log on a real host shares
     ## this origin. The writer id follows.
+  BlobIndexFile = "blob-index"
   SigGpg = "nimvault/gpg"
   SigSsh = "nimvault/ssh"
   SigNone = "nimvault/none"
@@ -427,14 +428,17 @@ proc loadVaultLog*(repo: string, cfg: GpgConfig): VaultLog =
 
 proc diskState*(repo: string): Table[string, string] =
   ## SHA-256 of every file under `.vault/` the log speaks for: all of them
-  ## but the plaintext `config`, the log itself, and the `.tmp`, `.tmp.sig`
-  ## and `.pending` files a write in progress owns.
+  ## but the plaintext `config` and `blob-index`, the log itself, and the
+  ## `.tmp`, `.tmp.sig` and `.pending` files a write in progress owns. With
+  ## a log nothing reads the blob-index, so one that an older version writes
+  ## back is no part of the vault's state.
   let dir = repo / ".vault"
   if not dirExists(dir):
     return
   for path in walkDirRec(dir, yieldFilter = {pcFile}):
     let rel = relativePath(path, dir)
-    if rel == "config" or rel.startsWith(LogDirName & "/") or
+    if rel == "config" or rel == BlobIndexFile or
+       rel.startsWith(LogDirName & "/") or
        rel.endsWith(".tmp") or rel.endsWith(".tmp.sig") or
        rel.endsWith(".pending"):
       continue
@@ -610,6 +614,19 @@ proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
     list.add((path, hash))
   discard appendLeaves(repo, cfg, log, list)
 
+proc closeLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
+  ## `finishLog` for the end of a command, run from a `defer`. A command that
+  ## is failing still gets its writes logged: left out, a file it rewrote
+  ## would contradict the log and stop every later command. Its own error is
+  ## the one to report, so a failure to sign is then only a warning.
+  if getCurrentException() == nil:
+    finishLog(repo, cfg, log)
+    return
+  try:
+    finishLog(repo, cfg, log)
+  except CatchableError as problem:
+    stderr.writeLine("warning: the vault log was not updated: " & problem.msg)
+
 proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
   ## Start a log that holds every file on disk. `reset` replaces the logs
   ## that are there: the way out when a writer's signing key has left the
@@ -622,12 +639,9 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
             "signs files the log does not match; `nimvault log init --reset` " &
             "starts the log again from what is on disk.")
   ensureVaultDir(repo)
-  # The log says what the blob-index said, signed. The index gets no leaf
-  # and goes once the log stands.
-  const indexName = "blob-index"
   var list: seq[LogChange] = @[]
   for path, hash in diskState(repo):
-    if loggable(path) and path != indexName:
+    if loggable(path):
       list.add((path, hash))
   var log = VaultLog(enabled: true)
   result = appendLeaves(repo, cfg, log, list, evenIfEmpty = true)
@@ -639,7 +653,9 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
     var only = initTable[string, Pin]()
     only[mine] = readPins(repo).getOrDefault(mine)
     writePins(repo, only)
-  let index = repo / ".vault" / indexName
+  # The log says what the blob-index said, signed, so the index goes once
+  # the log stands.
+  let index = repo / ".vault" / BlobIndexFile
   if fileExists(index):
     removeFile(index)
 
