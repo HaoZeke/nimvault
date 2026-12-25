@@ -2531,8 +2531,6 @@ proc logForCheck(repo: string, cfg: GpgConfig): CheckedLog =
 proc ignoredFiles(repo: string): seq[string] =
   ## The files the vault log speaks for, and those of the log, that git
   ## ignores in this checkout. No other checkout gets them.
-  if findExe("git").len == 0:
-    return
   let got = gitCapture(repo, @["ls-files", "-z", "-o", "-i",
                                "--exclude-standard", "--", ".vault"], there = true)
   if got.code != 0:
@@ -3267,11 +3265,14 @@ proc logInit*(repo: string, cfg: GpgConfig, reset = false): int =
   ##
   ## A repository that ignores `log/`, as many templates do, would leave the
   ## whole log behind on this machine without a word.
-  const probe = " -- .vault/log/writer/checkpoint"
-  let (_, code) = execCmdEx("git check-ignore -q" & probe, workingDir = repo)
-  if code == 0:
-    let (rule, _) = execCmdEx("git check-ignore -v" & probe, workingDir = repo)
-    nvRaise(&"FATAL: git ignores .vault/log: {shown(rule.strip())}\n" &
+  proc ask(flag: string): tuple[outp: string, code: int] =
+    gitCapture(repo, @["check-ignore", flag, "--",
+                       ".vault/log/writer/checkpoint"], there = true)
+  # With `-v` a rule that takes the path back counts as a match too.
+  if ask("-q").code == 0:
+    # FILE:LINE:PATTERN, a tab, and the path that was asked about.
+    let rule = ask("-v").outp.split('\t')[0]
+    nvRaise(&"FATAL: git ignores .vault/log: {shown(rule)}\n" &
             "  Other checkouts would never see the log. Add `!/.vault/log/` " &
             "after that rule.")
   let lk {.used.} = acquire(repo)
