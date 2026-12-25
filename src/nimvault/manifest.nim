@@ -912,7 +912,7 @@ proc writeDigestFile*(path: string, rows: seq[(string, string)]) =
   var content = DigestHeader & "\n"
   for (rel, hash) in rows:
     content.add(rel & " " & hash & "\n")
-  writeAtomic(path, content)
+  writeUserFile(path, content)
 
 proc vaultCipherDigests*(repo: string): seq[(string, string)] =
   ## Every file under `.vault/` except plaintext `config` and temp files.

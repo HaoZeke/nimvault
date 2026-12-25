@@ -228,6 +228,23 @@ proc writeAtomic*(path, content: string) =
   renameReplace(tmp, path)
   syncParentDir(path)
 
+proc writeUserFile*(path, data: string) =
+  ## Write a file the user named: through a symbolic link and to a device, as
+  ## any program would, and raise when not all of `data` arrived.
+  let fd = posix.open(path.cstring,
+    posix.O_WRONLY or posix.O_CREAT or posix.O_TRUNC or posix.O_CLOEXEC,
+    0o666.Mode)
+  if fd < 0:
+    nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(osLastError())}")
+  var payload = data
+  var why: cint = 0
+  if payload.len > 0:
+    why = writeAll(fd, addr payload[0], payload.len)
+  if posix.close(fd) != 0 and why == 0:
+    why = posix.errno
+  if why != 0:
+    nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(OSErrorCode(why))}")
+
 proc usesAge*(cfg: GpgConfig): bool =
   cfg.backend == "age"
 

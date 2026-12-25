@@ -1050,17 +1050,12 @@ proc exportTiles*(repo: string, cfg: GpgConfig, dest: string,
     if writer.len > 0 and w.writer != writer:
       continue
     let root = dest / w.writer
-    proc put(path, data: string) =
-      # `writeFile` does not say when the last bytes found no room.
-      writeFile(path, data)
-      if getFileSize(path) != data.len:
-        nvRaise(&"FATAL: cannot write {path}: the file is cut short")
     for (path, data) in tileFiles(w.leaves):
       createDir(parentDir(root / path))
-      put(root / path, data)
+      writeUserFile(root / path, data)
     createDir(root)
-    put(root / CheckpointName,
-        readFile(writerDir(repo, w.writer) / CheckpointName))
+    writeUserFile(root / CheckpointName,
+                  readFile(writerDir(repo, w.writer) / CheckpointName))
     result.add(root)
   if writer.len > 0 and result.len == 0:
     nvRaise(&"FATAL: no vault log is named {shown(writer)}")
