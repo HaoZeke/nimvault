@@ -491,8 +491,10 @@ proc workTreeOf(path: string): string =
       return dir
     dir = dir.parentDir
 
+type Listed = tuple[tree, path: string]
+
 proc gitListed(cfg: GpgConfig, entries: seq[VaultEntry],
-               args: seq[string]): seq[string] =
+               args: seq[string]): seq[Listed] =
   ## The files of `entries` that `git ls-files` names when it is given `args`,
   ## each asked for in the work tree that holds it: the root of a vault can be
   ## another repository than the one the vault is in.
@@ -515,15 +517,26 @@ proc gitListed(cfg: GpgConfig, entries: seq[VaultEntry],
       let listed = toHashSet(splitZ(got.outp))
       for path in batch:
         if path in listed:
-          result.add(tree / path)
+          result.add((tree, path))
   result.sort()
 
-proc refuseTracked(cfg: GpgConfig, entries: seq[VaultEntry]) =
-  ## Stop when git tracks a file the vault keeps. Whoever can push can add one
+proc refuseTracked(repo: string, cfg: GpgConfig, entries: seq[VaultEntry]) =
+  ## Stop when git tracks a file the vault keeps, in the repository of the
+  ## vault or in the one its root is in. Whoever can push there can add a file
   ## at such a path, and a pull puts it over the ignored plaintext without a
-  ## word: `seal` would then sign what they wrote, and what `unseal` puts
-  ## there goes into the next commit.
-  let bad = gitListed(cfg, entries, @[])
+  ## word: `seal` would then sign what they wrote, and what `unseal` puts there
+  ## goes into the next commit. A file in some other repository can be tracked
+  ## on purpose, so that one is only named.
+  var own = @[workTreeOf(canonicalPath(repo / ".vault"))]
+  if cfg.root.len > 0:
+    own.add(workTreeOf(canonicalPath(cfg.root / "x")))
+  var bad: seq[string] = @[]
+  for (tree, path) in gitListed(cfg, entries, @[]):
+    if tree in own:
+      bad.add(tree / path)
+    else:
+      stderr.writeLine(&"WARNING: git tracks {shown(tree / path)}, which " &
+                       "this vault keeps")
   if bad.len > 0:
     nvRaise(&"FATAL: git tracks {bad.len} file(s) this vault keeps:\n  " &
             bad.mapIt(shown(it)).join("\n  ") &
@@ -534,8 +547,8 @@ proc refuseTracked(cfg: GpgConfig, entries: seq[VaultEntry]) =
 proc warnUnignored(cfg: GpgConfig, entries: seq[VaultEntry]) =
   ## Name the plaintext that `git add .` would pick up. `add` writes the
   ## ignore line where it runs, and a merge can lose it.
-  for path in gitListed(cfg, entries, @["-o", "--exclude-standard"]):
-    stderr.writeLine(&"WARNING: {shown(path)} is NOT gitignored")
+  for (tree, path) in gitListed(cfg, entries, @["-o", "--exclude-standard"]):
+    stderr.writeLine(&"WARNING: {shown(tree / path)} is NOT gitignored")
 
 proc selectEntries(cfg: GpgConfig, entries: seq[VaultEntry],
                    only: seq[string]): seq[VaultEntry] =
@@ -974,7 +987,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
     let dest = resolvePath(cfg, e.path)
     assertWritePath(cfg, repo, dest)
     assertBlobMatches(repo, cfg, e, requireSig)
-  refuseTracked(cfg, entries)
+  refuseTracked(repo, cfg, entries)
 
   # Decrypt beside the destination, not under the runtime directory.
   # rename() stays on one filesystem and replaces a symlink at the final
@@ -1173,7 +1186,7 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       stderr.writeLine &"FATAL: plaintext missing: {src}"
       nvRaise("  Run 'nimvault unseal' first, or 'nimvault rm' to remove the entry.")
     assertReadPath(cfg, repo, src)
-  refuseTracked(cfg, selected)
+  refuseTracked(repo, cfg, selected)
 
   # No recorded key means a v4 or older manifest, or a stub that is gone. A
   # machine that only a wrap rule names cannot open the stub. It knows nothing
