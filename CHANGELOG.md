@@ -1,30 +1,22 @@
-=========
-Changelog
-=========
+# Changelog
 
-.. towncrier release notes start
+<!-- towncrier release notes start -->
 
-nimvault 0.5.6 (2026-12-19)
-===========================
+## [0.5.6](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.6) - 2026-12-19
 
-Security
---------
+### Security
 
 - Harden age/GPG command execution, key derivation, file locking, and O_NOFOLLOW vault writes against symlink and argument injection.
 
-nimvault 0.5.5 (2026-11-19)
-===========================
+## [0.5.5](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.5) - 2026-11-19
 
-Fixed
------
+### Fixed
 
 - The Linux release binary no longer loads libpcre. Secret scanning and wrap globs are plain matchers, and the release workflow publishes static musl builds for amd64 and arm64 (`nimvault-linux-amd64`, `nimvault-linux-arm64`) alongside `nimvault-macos-arm64`. (linux-no-pcre)
 
-nimvault 0.5.4 (2026-11-18)
-===========================
+## [0.5.4](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.4) - 2026-11-18
 
-Security
---------
+### Security
 
 - add refuses a symlink and a path containing a tab, newline or NUL, which the record format cannot store. (add-path-checks)
 - `backend = age` with `signer = gpg` is refused when the config loads, and `seal`, `unseal` and `check` refuse it on a config built in code. gpg signs only what it encrypts, so that pair signed and verified nothing: changing one config line let an unsigned record, built from the public recipient alone, through a plain `unseal`. An unknown `backend` or `signer` value is refused too, instead of falling back to gpg or skipping the check under `--allow-unsigned`. (age-gpg-signer)
@@ -80,9 +72,7 @@ Security
 
   GPG signer resolution is exact: email specs match the exact `<addr>`, key IDs/fingerprints match exactly, and signing selects an allowed signer explicitly with `--local-user`. `add`/`seal` now fail with a clear error when no allowed secret key is present. (round3-record-and-path-hardening)
 
-
-Developer
----------
+### Developer
 
 - The test workflow sets a git user name and email before the suite runs. Scratch repositories can commit, so the clone and hook tests see a history. (ci-git-identity)
 - The `drain` comment says a child waiting to write to a full pipe never exits. (drain-comment)
@@ -91,20 +81,16 @@ Developer
 - The test that `rotate` reads records under the vault lock now holds the lock from a separate Python process, runs the CLI `rotate` against it, removes a record while `rotate` waits, and checks both exit statuses and that the record stays removed. The forked child it used inherited the in-process lock gate in its held state, so it timed out after 30 s without running `rotate`, and its exit status was never checked. (rotate-lock-test)
 - The test that `unseal` reports the records it could not open runs the CLI from inside the vault repository. Run from another git checkout, as in CI, the CLI refuses `root = repo` before it reaches the count. (unseal-count-test-cwd)
 
-
-Changed
--------
+### Changed
 
 - The `pre-push` hook passes `--remote` to `scan --rev`, so it scans only commits the remote's tracking refs do not reach. A new branch is no longer refused for a secret that is already in the remote's history. A remote commit this clone lacks gives an error that says to fetch, instead of a bare `git rev-list` failure. Hooks installed earlier keep their old script until reinstalled. (pre-push-new-commits)
 
-
-Fixed
------
+### Fixed
 
 - The README, threat model, headless GPG guide and `checkVault` docstring no longer call `check` keyless: it decrypts the records to read the blob digests. When no record opens, `check` says to import the secret key instead of suggesting a seal or a missing blob. (check-needs-record-key)
 - check reads blob digests from the encrypted records. A public key alone cannot open those records, so it does not compare the blobs. (check-record-digests)
 - A pre-v6 entry no longer vanishes when the vault moves to per-entry records. Its record ends in an empty data-key field, which the parser stripped and then rejected, so after an `add` the older entry left `list`, `unseal` and `check`, and `check` still called the vault consistent. A record that opens but holds no entry line is now counted: `check` reports it and fails, and `unseal` refuses to restore part of the vault. (empty-dek-record)
-- ``nimvault hook`` refuses when ``core.hooksPath`` sends git to another hooks directory, since git would never run hooks written to ``.git/hooks``; ``nimvault doctor`` reports installed hooks that git no longer runs. Before this, a global hooks path left the pre-push ``nimvault check`` inert, and a blob replaced without its record reached the remote unchecked. (hooks-under-hookspath)
+- `nimvault hook` refuses when `core.hooksPath` sends git to another hooks directory, since git would never run hooks written to `.git/hooks`; `nimvault doctor` reports installed hooks that git no longer runs. Before this, a global hooks path left the pre-push `nimvault check` inert, and a blob replaced without its record reached the remote unchecked. (hooks-under-hookspath)
 - With `root = repo`, the CLI compared the vault repository with git's top level as strings. git prints the top level with symlinks resolved, so a vault named through a symlinked path, as anything under the macOS temp dir is, was refused as living in another repository. The two are now compared as directories. (root-repo-resolved-path)
 - Config load now refuses 8-hex short GPG key IDs and asks for a 16-hex key ID or a full fingerprint. (short-gpg-key-id)
 - add and seal leave an unchanged per-entry record on disk. Two machines that each add a different file no longer rewrite a shared stem, so git can merge them. (split-record-stable)
@@ -113,9 +99,7 @@ Fixed
 - A `$HOME` or vault root reached through a symlink no longer refuses every path under it. The path checks resolved the path but compared it with the base as spelled, so `add` refused each file with "outside the vault root", a vault opened through a symlinked `--vault` path with `root = repo` failed the same way, and `unseal` refused entries under a directory symlink that stays inside `$HOME`. The base is now resolved too. (symlinked-base)
 - `unseal` restores a vault larger than the open-file limit. It kept one directory descriptor per entry open for the whole run, so 80 entries failed under `ulimit -n 64`. Each entry is now staged, decrypted, checked and renamed into place before the next is staged, direct gpg blobs eight at a time. In-band gpg signatures are all checked first by a decryption whose output is discarded, so no plaintext is written before every signature has passed. Any failure shreds each staging file not yet placed, through its own descriptor. A direct (v5) entry is staged once instead of twice. (unseal-entry-at-a-time)
 
-
-Miscellaneous
--------------
+### Miscellaneous
 
 - The `check` reference no longer opens with "Verify every blob". It verifies the blob of each record this machine can open, and counts the records it could not. (check-scope-doc)
 - The threat model and the configuration reference now say that `.vault/config` is plaintext, committed and unsigned, and that it names who may sign records and who the next `seal` encrypts to, so a change to it is a change to the trust root and should be reviewed like code. They also spell out that a key named only in a `wrap` rule can sign a record for any path, such as `~/.bashrc`, and every machine that unseals writes it. (config-trust)
@@ -128,12 +112,9 @@ Miscellaneous
 - The unseal reference and threat model describe where `unseal` stages plaintext, why it stages beside the destination, and that `gc` shreds what a killed run leaves. (unseal-staging)
 - The docs now consistently say that `check` verifies blobs for records this identity can open, and reports how many records it could not open. (check-scope-round5)
 
+## [0.5.3](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.3) - 2026-09-13
 
-nimvault 0.5.3 (2026-09-13)
-===========================
-
-Security
---------
+### Security
 
 - Payload encrypt writes a sibling tmp file and renames. unseal holds the
   vault lock and decrypts into the owner-only work dir, not dest.nimvault-tmp.
@@ -149,9 +130,7 @@ Security
 - `add`, `seal`, `rm`, `mv`, `rotate` and `check` verify split-record
   signatures. `check` fails when this identity cannot open any record. (verify-on-mutate)
 
-
-Fixed
------
+### Fixed
 
 - `.gitignore` lines are repo-relative and passed to git after `--`. (gitignore-relative)
 - `rotate` rewraps per-entry records as well as `keys.*`. The seal key
@@ -159,22 +138,16 @@ Fixed
 - Wrap patterns are globs. `?|+()` are literals. A `~/` rule matches a
   `root = repo` stored path. (wrap-glob-literal)
 
+## [0.5.2](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.2) - 2026-09-12
 
-nimvault 0.5.2 (2026-09-12)
-===========================
-
-Security
---------
+### Security
 
 - A per-entry record with a bad or missing signature is refused. A record
   this identity cannot decrypt is still skipped. (split-record-sig)
 
+## [0.5.1](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.1) - 2026-09-12
 
-nimvault 0.5.1 (2026-09-12)
-===========================
-
-Security
---------
+### Security
 
 - `add-dir` refuses file and directory symlinks so a planted link cannot
   pull a file from outside the named tree into the vault. (add-dir-symlinks)
@@ -184,9 +157,7 @@ Security
   owner-only work directory, never as `.vault/.plain` or a predictable name
   under `/tmp`. (work-dir-plaintext)
 
-
-Added
------
+### Added
 
 - `nimvault init` writes `.vault/config`. `nimvault hook` installs a
   pre-push `check` hook and a pre-commit `scan` hook. (init-hook)
@@ -197,16 +168,12 @@ Added
   `manifest.gpg`. (split-trust-root)
 - `nimvault who` prints which wrap-rule recipients can open each entry. (who)
 
-
-Changed
--------
+### Changed
 
 - Docs match the live CLI: version string, age/GPG backends, wrap/signer
   config keys, selective unseal, threat model, and headless GPG. (docs-accuracy)
 
-
-Fixed
------
+### Fixed
 
 - `nimvault check` fails when a v6 vault has matching blobs but no data-key
   file, so CI cannot pass a vault that will not unseal. (check-missing-keys)
@@ -215,12 +182,9 @@ Fixed
 - `add` and `add-dir` write v6 data keys immediately, so a new entry in a
   sealed vault can be rewrapped by `rotate` without a forced reseal. (add-v6-deks)
 
+## [0.5.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.0) - 2026-08-14
 
-nimvault 0.5.0 (2026-08-14)
-===========================
-
-Added
------
+### Added
 
 - `nimvault check` verifies every blob against the hash the manifest records for
   it, without decrypting anything or needing key material, and exits non-zero when
@@ -286,11 +250,7 @@ Added
 - `wrap` rules in `.vault/config` decide which recipients may open which entries,
   so not every machine has to be able to read every secret:
 
-  ```ini
-  recipient = LAPTOPKEY
-  wrap = ~/.ssh/**:LAPTOPKEY
-  wrap = **:LAPTOPKEY,BUILDBOXKEY
-  ```
+  `` `ini recipient = LAPTOPKEY wrap = ~/.ssh/**:LAPTOPKEY wrap = **:LAPTOPKEY,BUILDBOXKEY ``\`
 
   The first matching rule wins, so order is precedence. An entry matching no rule
   uses `recipient`, which is why a config without `wrap` lines behaves exactly as
@@ -343,9 +303,7 @@ Added
   needs, encrypted to a key that needs no passphrase, without widening the
   personal vault. (service-vault-howto)
 
-
-Changed
--------
+### Changed
 
 - `nimvault seal` now re-encrypts only the files whose plaintext changed. GPG and
   age both draw a fresh session key per run, so re-sealing an untouched file still
@@ -377,9 +335,7 @@ Changed
   concurrent reader sees either the old manifest or the new one, never a
   half-written trust root. (seal-noop-and-lock)
 
-
-Fixed
------
+### Fixed
 
 - Emptying a vault now drops its data keys. `seal` returned early when the
   manifest held no entries, before the pruning that removes key files for
@@ -398,94 +354,68 @@ Fixed
   hash, so a crash cannot leave an entry promising bytes that never landed — which
   would have surfaced later as an integrity failure on a file nobody touched. (manifest-durability)
 
+## [0.4.1](https://github.com/HaoZeke/nimvault/releases/tag/v0.4.1) - 2026-06-26
 
-nimvault 0.5.0 (2026-08-14)
-===========================
+### Changed
 
-No significant changes.
+- `status` uses manifest **v4** plaintext `contentHash` when present (no GPG per entry).
+- In-process SHA-256 via `checksums` instead of spawning `sha256sum`.
+- Default GPG batch parallelism raised to 8 (`NIMVAULT_GPG_PARALLEL`).
 
+## [0.4.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.4.0) - 2026-03-12
 
-nimvault 0.4.1 (2026-06-26)
-===========================
+### Added
 
-Changed
--------
+- New `add-dir` command to recursively add directories to the vault. Each file in a directory tree is encrypted individually with its own blob ID, and the directory structure is preserved via relative paths in the manifest. (#12)
+- Manifest v3 format with `EntryKind` field to distinguish files from directories. Backward compatible with v1 and v2 manifests. (#13)
 
-- ``status`` uses manifest **v4** plaintext ``contentHash`` when present (no GPG per entry).
-- In-process SHA-256 via ``checksums`` instead of spawning ``sha256sum``.
-- Default GPG batch parallelism raised to 8 (``NIMVAULT_GPG_PARALLEL``).
+## [0.3.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.3.0) - 2026-03-11
 
+### Added
 
-nimvault 0.4.0 (2026-03-12)
-===========================
+- `pixi run install` task builds in release mode and installs to `~/.local/bin/nimvault`. (pixi-install)
 
-Added
------
+### Fixed
 
-- New ``add-dir`` command to recursively add directories to the vault. Each file in a directory tree is encrypted individually with its own blob ID, and the directory structure is preserved via relative paths in the manifest. (#12)
-- Manifest v3 format with ``EntryKind`` field to distinguish files from directories. Backward compatible with v1 and v2 manifests. (#13)
+- `seal` and `unseal` now process GPG operations in batches of 4 instead of launching all processes simultaneously, preventing "Cannot allocate memory" failures on systems with many vault entries and high memory pressure. (batch-gpg)
 
+## [0.2.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.2.0) - 2026-03-04
 
-nimvault 0.3.0 (2026-03-11)
-===========================
+### Security
 
-Added
------
+- `unseal` now decrypts to temporary files and verifies all signatures before moving any file to its final path. This prevents release of unverified plaintext, where GPG streams decrypted content to disk before the signature check completes. (atomic-unseal)
+- Manifest v2 stores SHA-256 hashes of encrypted blobs. `unseal` verifies each blob hash before decryption, preventing ciphertext forgery and swap attacks. (blob-hashes)
+- All vault blobs and the manifest are now GPG-signed during `seal`. On `unseal`, signature verification detects tampered or forged blobs (warns for unsigned legacy vaults). (blob-signing)
+- All GPG invocations now use direct process execution instead of shell interpolation, eliminating command injection via malicious `.vault/config` recipient values. (cmd-injection)
+- Missing signatures and blob hashes are now fatal by default on `unseal`, preventing downgrade attacks where an attacker replaces v2 manifests with unsigned v1 payloads. Pass `--allow-unsigned` to explicitly accept legacy unsigned vaults. (downgrade-attack)
+- `nimvault add` now refuses files already tracked by git, preventing accidental plaintext commits alongside encrypted vault blobs. (git-tracked)
+- `unseal` now validates that resolved paths stay within expected boundaries (repo root or `$HOME`), preventing directory traversal via crafted manifest entries. (path-traversal)
 
-- ``pixi run install`` task builds in release mode and installs to ``~/.local/bin/nimvault``. (pixi-install)
+### Added
 
+- `nimvault add` now automatically appends the stored path to `.gitignore` when the file is not already ignored, preventing accidental plaintext commits. (auto-gitignore)
+- `--no-gitignore` flag for `nimvault add` to opt out of automatic `.gitignore` updates and get a warning instead. (no-gitignore-flag)
 
-Fixed
------
+## [0.1.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.1.0) - 2026-03-02
 
-- ``seal`` and ``unseal`` now process GPG operations in batches of 4 instead of launching all processes simultaneously, preventing "Cannot allocate memory" failures on systems with many vault entries and high memory pressure. (batch-gpg)
-
-
-nimvault 0.2.0 (2026-03-04)
-===========================
-
-Security
---------
-
-- ``unseal`` now decrypts to temporary files and verifies all signatures before moving any file to its final path. This prevents release of unverified plaintext, where GPG streams decrypted content to disk before the signature check completes. (atomic-unseal)
-- Manifest v2 stores SHA-256 hashes of encrypted blobs. ``unseal`` verifies each blob hash before decryption, preventing ciphertext forgery and swap attacks. (blob-hashes)
-- All vault blobs and the manifest are now GPG-signed during ``seal``. On ``unseal``, signature verification detects tampered or forged blobs (warns for unsigned legacy vaults). (blob-signing)
-- All GPG invocations now use direct process execution instead of shell interpolation, eliminating command injection via malicious ``.vault/config`` recipient values. (cmd-injection)
-- Missing signatures and blob hashes are now fatal by default on ``unseal``, preventing downgrade attacks where an attacker replaces v2 manifests with unsigned v1 payloads. Pass ``--allow-unsigned`` to explicitly accept legacy unsigned vaults. (downgrade-attack)
-- ``nimvault add`` now refuses files already tracked by git, preventing accidental plaintext commits alongside encrypted vault blobs. (git-tracked)
-- ``unseal`` now validates that resolved paths stay within expected boundaries (repo root or ``$HOME``), preventing directory traversal via crafted manifest entries. (path-traversal)
-
-
-Added
------
-
-- ``nimvault add`` now automatically appends the stored path to ``.gitignore`` when the file is not already ignored, preventing accidental plaintext commits. (auto-gitignore)
-- ``--no-gitignore`` flag for ``nimvault add`` to opt out of automatic ``.gitignore`` updates and get a warning instead. (no-gitignore-flag)
-
-
-nimvault 0.1.0 (2026-03-02)
-===========================
-
-Added
------
+### Added
 
 - GPG-encrypted opaque-blob vault with randomized filenames and encrypted manifest.
-- 3-tier recipient resolution: CLI flag, environment variable, ``.vault/config`` file.
-- Parallel GPG encryption and decryption via ``startProcess``.
-- 7 subcommands: ``seal``, ``unseal``, ``add``, ``rm``, ``mv``, ``list``, ``status``.
-- Root-relative path mode (``root = repo`` in config) for repo-scoped vaults.
-- ``resolvePath`` and ``storePath`` for transparent path mode abstraction.
-- Positional argument support via cligen (``nimvault add <path>``).
-- SHA-256 sync status checking (``nimvault status``).
+- 3-tier recipient resolution: CLI flag, environment variable, `.vault/config` file.
+- Parallel GPG encryption and decryption via `startProcess`.
+- 7 subcommands: `seal`, `unseal`, `add`, `rm`, `mv`, `list`, `status`.
+- Root-relative path mode (`root = repo` in config) for repo-scoped vaults.
+- `resolvePath` and `storePath` for transparent path mode abstraction.
+- Positional argument support via cligen (`nimvault add <path>`).
+- SHA-256 sync status checking (`nimvault status`).
 - Sphinx + Shibuya documentation with Graphviz DOT diagrams.
-- Nim API docs via ``nim doc --project``.
+- Nim API docs via `nim doc --project`.
 - GitHub Actions CI: test matrix (Nim 2.0 + 2.2), docs build, linting, tag-triggered releases.
 - Keybase GPG key management howto.
 - chezmoi integration howto with run_before auto-unseal.
 
-Developer
----------
+### Developer
 
-- cligen ``dispatchMulti`` with ``do``-prefixed wrappers to avoid symbol collisions.
+- cligen `dispatchMulti` with `do`-prefixed wrappers to avoid symbol collisions.
 - Test suite: manifest unit tests, GPG encrypt/decrypt cycle, full integration workflow, root-relative mode tests.
 - Throwaway GPG key generation in tests with restricted GNUPGHOME permissions.
