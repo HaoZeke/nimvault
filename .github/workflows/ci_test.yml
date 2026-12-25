@@ -54,9 +54,6 @@ jobs:
           git config --global user.name "CI Test"
           git config --global user.email ci@nimvault.test
 
-      - name: Check release hygiene
-        run: python3 scripts/check_release_hygiene.py
-
       - name: Build
         run: nimble build -y
 

@@ -1,14 +1,19 @@
-name: Release
+name: release
+
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 permissions:
   contents: read
 
 jobs:
+  tag:
+    uses: stackhands/.github/.github/workflows/release-tag.yml@5f32bbaf32c05f02b53ee0672ddd13ac9c021e3d # main
+
   build:
+    needs: tag
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -31,13 +36,6 @@ jobs:
           version: ${{ matrix.nim }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Check tag matches package version
-        run: |
-          TAG=$(git describe --tags --exact-match)
-          VER=$(awk '/^version/{gsub(/"/, "", $3); print $3; exit}' nimvault.nimble)
-          test "$TAG" = "v$VER"
-          grep -q "const Version\\* = \"$VER\"" src/nimvault/version.nim
 
       - name: Install dependencies
         run: nimble install cligen -y
@@ -80,16 +78,12 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - uses: stackhands/.github/.github/actions/release@5f32bbaf32c05f02b53ee0672ddd13ac9c021e3d # main
         with:
-          files: |
-            nimvault-linux-amd64/*
-            nimvault-linux-arm64/*
-            nimvault-macos-arm64/*
-          generate_release_notes: true
+          artifacts: nimvault-*
