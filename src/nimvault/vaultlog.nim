@@ -657,6 +657,9 @@ proc acceptLog*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
        p notin d.unlogged:
       nvRaise(&"FATAL: {p} does not differ from the vault log.\n  Name " &
               "files relative to .vault/, as `nimvault log` lists them.")
+    if p in disk and not loggable(p):
+      nvRaise(&"FATAL: {p} cannot be logged: a leaf is one line, and this " &
+              "name holds a control character or is over 4096 bytes.")
   var list: seq[LogChange] = @[]
   for p in d.changed & d.revived & d.unlogged:
     if (only.len == 0 or p in only) and loggable(p):
