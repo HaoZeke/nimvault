@@ -840,7 +840,11 @@ proc snapshotBlob(repo: string, cfg: GpgConfig, e: VaultEntry,
     nvRaise("  The vault blob may have been tampered with.")
   result.work = privateWorkDir()
   result.path = result.work / (e.id & cfg.blobExt)
-  writePrivateFile(result.path, cipher)
+  try:
+    writePrivateFile(result.path, cipher)
+  except CatchableError:
+    discardSnapshot(result)
+    raise
 
 proc deksForEntries(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
                     verified: DekTable): DekTable =
@@ -896,10 +900,9 @@ proc restoreProblems(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
         snaps.add(snapshotBlob(repo, cfg, e, requireSig))
         if not deks.hasKey(e.id):
           return Drain(p: decryptStream(cfg, snaps[^1].path), outFd: -1, keep: true)
-        var work = ""
-        let p = decryptWithDekStream(cfg, deks[e.id], snaps[^1].path, work)
-        works.add(work)
-        Drain(p: p, outFd: -1, keep: true))
+        works.add("")
+        Drain(p: decryptWithDekStream(cfg, deks[e.id], snaps[^1].path, works[^1]),
+              outFd: -1, keep: true))
       drain(jobs)
       for k, e in batch:
         var problem = decryptFailure(e, jobs[k])
