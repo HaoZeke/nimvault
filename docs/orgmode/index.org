@@ -92,7 +92,8 @@ digraph G {
   writing any plaintext (atomic, fail-closed).
 - Signed log (optional) :: ~nimvault log init~ starts an append-only log of
   every ciphertext file, signed by the vault's signer. A checkout then refuses
-  an older copy of an entry, a dropped entry and a rolled-back vault.
+  an older copy of an entry, a dropped entry, a removed entry that is back
+  and a rolled-back vault.
 - Parallel GPG :: Encryption and decryption spawn GPG processes in parallel via
   ~startProcess~ for fast batch operations.
 - Portable paths :: Paths under ~$HOME~ are stored with =~/= prefix so the

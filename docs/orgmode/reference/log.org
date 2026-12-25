@@ -86,13 +86,17 @@ file.
 Every file under ~.vault/~ except:
 
 - ~config~, which is plaintext and edited by hand
+- ~blob-index~, which a vault with a log does not use
 - everything under ~log/~
 - names ending in ~.tmp~, ~.tmp.sig~ or ~.pending~, which belong to a write in
   progress
 
 That covers payloads, ~e/~ records and their ~.sig~ files, ~a/~ fragments, the
-manifest stub and any ~keys.<group>~ file. A file whose name cannot be a leaf
-path is not logged.
+manifest stub and any ~keys.<group>~ file.
+
+A covered file whose name cannot be a leaf path, because it holds a control
+character or is over 4096 bytes, gets no leaf from any command. It stays
+listed as not in the log.
 
 ** Order
 
@@ -288,7 +292,7 @@ which starts one.
 | Command | Reads the log | Stops on a file that contradicts the log |
 |---------+---------------+------------------------------------------|
 | ~seal~, ~add~, ~add-dir~, ~rm~, ~mv~, ~rotate~, ~gc~ | yes | yes |
-| ~unseal~, ~get~, ~lock~ | yes, unless ~--allow-unsigned~ | yes |
+| ~unseal~, ~get~, ~lock~ | yes, unless ~--allow-unsigned~ with ~signer = gpg~ or ~ssh~ | yes |
 | ~status~ | yes | no |
 | ~check~, ~doctor~ | yes | no, they report it |
 | ~log~, ~log accept~, ~log export~, ~log repin~ | yes | no |
@@ -296,10 +300,16 @@ which starts one.
 | ~list~, ~who~, ~scan~, ~init~, ~hook~ | no | no |
 
 ~check~ and ~doctor~ turn a log that does not verify into a reported problem
-and run the rest of their checks. They exit 2 like any other inconsistency.
+and exit 2 like any other inconsistency. With a secret key the rest of the
+check still runs. ~check --public-only~ takes the log as its anchor whenever
+~.vault/log/~ exists, so a log that does not load is then the one problem it
+reports, and it does not fall back to the blob-index.
 
-With ~signer = none~, ~unseal~, ~get~ and ~lock~ need ~--allow-unsigned~, and
-that flag skips the log.
+~--allow-unsigned~ waives signatures, and the signature on a checkpoint is
+one of them. With ~signer = gpg~ or ~ssh~ the flag therefore makes ~unseal~,
+~get~ and ~lock~ skip the log. With ~signer = none~ there is no signature to
+waive: the checkpoint carries a digest, and those commands check the log with
+the flag as they do without it.
 
 * Appending
 
@@ -313,8 +323,16 @@ it appends:
 
 So a command signs only what it changed itself. A file that already differed
 from the log, and that the command did not touch, is never signed by it. A
-command that fails part way appends what it changed up to that point. A
 command that changed nothing writes no leaf and no checkpoint.
+
+A command that fails still logs the files it wrote itself, so a file it
+rewrote does not contradict the log afterwards. The command's own error is
+the one it reports. If the checkpoint cannot be signed at that point, the
+log stays as it was and the command adds a warning on stderr:
+
+#+begin_src text
+warning: the vault log was not updated: <reason>
+#+end_src
 
 ~rotate --adopt~ signs one more thing: the payload of each unsigned ~a/~
 fragment it replaces with a signed ~e/~ record. The payload did not change;
@@ -332,8 +350,9 @@ counts them, each file through a temporary file and a rename.
 ~nimvault log accept~ appends without a change of its own. It writes a ~put~
 with the hash on disk for each file that is changed, removed and back, or
 not in the log, and a ~del~ for each missing file. With paths it takes those
-files alone. A path that does not differ from the log is an error, and
-nothing is appended.
+files alone. A path that does not differ from the log is an error, and so is
+a file whose name cannot be a leaf path; nothing is appended. With no path,
+such a file is left out.
 
 ** Starting a log
 
@@ -342,8 +361,10 @@ nothing is appended.
 removes anything under ~.vault/~, so a signer that fails leaves no
 ~.vault/log/~ and leaves ~.vault/blob-index~ in place.
 
-The plaintext ~.vault/blob-index~ gets no leaf. ~log init~ removes it once
-the log is on disk, and in a vault with a log no command writes it.
+The plaintext ~.vault/blob-index~ is outside the log. ~log init~ removes it
+once the log is on disk, and in a vault with a log no command writes it or
+reads it. One that a version without log support writes back gets no leaf,
+is not a difference from the log, and is not signed by ~log accept~.
 
 ~log init --reset~ keeps that order in a vault that has logs. It writes this
 checkout's log anew from the files on disk, and only then removes the
@@ -387,7 +408,7 @@ removed.
 | Code | Meaning |
 |------+---------|
 | 0 | Success. ~nimvault log~ exits 0 when it lists files that differ. |
-| 1 | Operational error: ~log init~ on a vault that has a log, ~log accept~ or ~log export~ on a vault that has none, ~log accept~ with a path that does not differ from the log, ~log export~ without ~--dir~ or with an unknown writer, no signing key |
+| 1 | Operational error: ~log init~ on a vault that has a log, ~log accept~ or ~log export~ on a vault that has none, ~log accept~ with a path that does not differ from the log or cannot be a leaf path, ~log export~ without ~--dir~ or with an unknown writer, no signing key |
 | 2 | A log does not verify, got shorter, changed a pinned leaf or is gone; a file contradicts the log, being changed, missing, or removed and back; ~check~ found a file that differs from the log |
 
 See the [[file:cli.org][CLI reference]] for the codes of the other commands.

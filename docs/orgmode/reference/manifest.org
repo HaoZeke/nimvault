@@ -229,8 +229,9 @@ unsigned ~.vault/a/~ fragment is not that anchor.
 Only ~.vault/~ is committed to git. The plaintext files live at their target
 paths outside the repository.
 
-~blob-index~ and ~log/~ do not occur together: a vault with a
-[[file:log.org][vault log]] has no blob-index. ~keys.<group>.gpg~ is present
+~blob-index~ and ~log/~ are not used together: a vault with a
+[[file:log.org][vault log]] does not use the blob-index, and
+~nimvault log init~ removes it. ~keys.<group>.gpg~ is present
 only in a vault without per-entry records, or until the records hold its
 keys.
 
@@ -279,10 +280,12 @@ not drop them. The file is unsigned. Keyless ~check --public-only~ diffs
 top-level 16-hex payloads against it (added, changed, missing) and that
 detects accidental drift only. ~--digests~ is the tamper signal.
 
-A vault with a [[file:log.org][vault log]] has no blob-index.
+A vault with a [[file:log.org][vault log]] does not use the blob-index.
 ~nimvault log init~ removes the file, and while ~.vault/log/~ exists no
-command writes it. ~check --public-only~ compares the files with the log.
-The log records the same hashes, signed, one appended line per change.
+command writes it or reads it. The log does not cover it either, so one that
+a version without log support writes back changes nothing.
+~check --public-only~ compares the files with the log. The log records the
+same hashes, signed, one appended line per change.
 
 * Digest list
 

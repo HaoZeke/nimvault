@@ -19,8 +19,8 @@ alone:
   encrypted to the wrap-rule recipients, not signed
 - one line in ~.vault/blob-index~ -- the id and the ciphertext sha256, no path
 
-In a vault with a [[file:vault-log.org][vault log]] there is no blob-index
-and no line is written. The payload and the fragment stay out of the log,
+In a vault with a [[file:vault-log.org][vault log]] the blob-index is not
+used and no line is written. The payload and the fragment stay out of the log,
 because signing a checkpoint needs a secret key, until a machine that holds
 one runs ~rotate --adopt~.
 
@@ -192,4 +192,6 @@ drift from that snapshot, not from a list rewritten in the same change.
 In a vault with a vault log, ~check --public-only~ compares every file under
 ~.vault/~ with the signed log and not with the blob-index. The log's
 signature verifies with public keys, so that comparison detects tampering
-with no digest list. See [[file:vault-log.org][the vault log how-to]].
+with no digest list. A log that does not load is then the one problem
+reported, and the blob-index problems above do not appear. See
+[[file:vault-log.org][the vault log how-to]].

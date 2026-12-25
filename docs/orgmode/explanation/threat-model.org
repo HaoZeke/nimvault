@@ -140,11 +140,13 @@ on keeping every old ciphertext object in git history.
   do not stop a command; ~check~ reports them. An unsigned ~.vault/a/~
   fragment and its payload pass ~check --public-only~ as well.
 - ~signer = none~. The checkpoint then carries a SHA-256 of its text. That
-  catches accidental damage and authenticates nothing. ~unseal~, ~get~ and
-  ~lock~ need ~--allow-unsigned~ with that signer, and the flag skips the
-  log.
-- ~--allow-unsigned~ on ~unseal~, ~get~ and ~lock~ skips the log with any
-  signer. ~list~, ~who~ and ~scan~ do not read it.
+  catches accidental damage and authenticates nothing. Every command that
+  reads the log still checks it: ~unseal~, ~get~ and ~lock~ need
+  ~--allow-unsigned~ with that signer, and the flag does not skip a log that
+  has no signature to waive.
+- ~--allow-unsigned~ on ~unseal~, ~get~ and ~lock~ skips the log with
+  ~signer = gpg~ or ~ssh~. It waives signatures, the one on a checkpoint
+  included. ~list~, ~who~ and ~scan~ do not read the log.
 - The remembered checkpoints are a plain file in the user's state directory.
   Someone who can write there can remove them.
 - ~log accept~, ~log repin~ and ~log init --reset~ take the present state as

@@ -162,8 +162,11 @@ vault repository and holds the recipient's public key can add an unsigned
 record, and with the flag ~unseal~ writes it. Use it only to migrate a vault
 created before v0.2.0, then run ~nimvault seal~ to sign every record.
 
-With the flag, ~unseal~, ~get~ and ~lock~ do not read the
-[[file:log.org][vault log]] either.
+With the flag and ~signer = gpg~ or ~ssh~, ~unseal~, ~get~ and ~lock~ do not
+read the [[file:log.org][vault log]] either: the signature on a checkpoint is
+one of those the flag waives. With ~signer = none~ a checkpoint carries a
+digest and no signature, and those commands check the log with the flag as
+they do without it.
 
 ** add-dir
 
@@ -286,12 +289,15 @@ no index and no digest list, and ciphertext exists, that itself is a problem.
 An implicit missing key does not select this anchor.
 
 In a vault with a [[file:log.org][vault log]] the anchor of ~--public-only~
-is the log. ~check~ verifies each log with public keys and compares every
-file under ~.vault/~ with it. A changed file, a missing file, a file that
-was removed and is back, and a file that is not in the log are problems.
-That detects tampering: nobody without a signing key can add a leaf. An
-unsigned ~.vault/a/~ fragment and its payload are let through, since a
-public-key writer cannot log them.
+is the log, whenever ~.vault/log/~ exists, and the blob-index is not read.
+~check~ verifies each log with public keys and compares every file under
+~.vault/~ with it. A changed file, a missing file, a file that was removed
+and is back, and a file that is not in the log are problems. That detects
+tampering: nobody without a signing key can add a leaf. An unsigned
+~.vault/a/~ fragment and its payload are let through, since a public-key
+writer cannot log them. A log that does not load is the one problem reported
+in place of the comparison. ~check~ does not fall back to the blob-index
+then, and adds no problem about a missing one.
 
 With a secret key and a vault log, ~check~ makes the same comparison after
 the one against the records, and reports unlogged fragments too. A log that
@@ -516,8 +522,9 @@ fails on them.
 Sign every file under ~.vault/~ as it is, in a log for this checkout under
 ~.vault/log/~. The checkpoint is signed before anything under ~.vault/~ is
 written or removed, so a signer that fails leaves no ~.vault/log/~ and
-leaves ~.vault/blob-index~ in place. The blob-index gets no leaf and is
-removed once the log is on disk. Refuses when the vault already has a log.
+leaves ~.vault/blob-index~ in place. The blob-index is outside the log and
+is removed once the log is on disk. Refuses when the vault already has a
+log.
 
 With ~--reset~, write this checkout's log anew from the files on disk, and
 then remove the logs of the other writers and what this checkout remembers
@@ -531,10 +538,11 @@ are signed again first; the
 Sign files as they are: a file that is changed, removed and back, or not in
 the log with the hash it has, a missing file as removed. With no path, every
 file that differs from the log. Paths are relative to ~.vault/~, as ~status~
-prints them. A path that does not differ from the log is an error, and
-nothing is signed. Use it after a merge resolved by hand, after a command
-that was killed part way, and after a write by a version without log
-support.
+prints them. A path that does not differ from the log is an error, and so is
+a file whose name cannot be a leaf, with a control character or over 4096
+bytes; nothing is signed. Use it after a merge resolved by hand, after a
+command that was killed part way, and after a write by a version without
+log support.
 
 *** ~log export~
 
