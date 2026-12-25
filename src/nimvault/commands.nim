@@ -2191,6 +2191,8 @@ proc noteLogProblems(repo: string, cfg: GpgConfig, log: var VaultLog,
     r.problems.add(&"vault log: changed {p}")
   for p in d.missing:
     r.problems.add(&"vault log: missing {p}")
+  for p in d.revived:
+    r.problems.add(&"vault log: {p} was removed and is back")
   for p in d.unlogged:
     if keyless and (p.startsWith("a/") or ("a/" & p) in disk):
       continue
@@ -2638,6 +2640,12 @@ proc initVault*(repo, recipient: string) =
     nvRaise("FATAL: recipient must be a single line")
   writeFile(cfgPath, &"recipient = {rec}\n")
   setFilePermissions(cfgPath, {fpUserRead, fpUserWrite})
+  if not logEnabled(repo) and diskState(repo).len == 0:
+    # An empty vault at a path that held another one does not inherit the
+    # log checkpoints this checkout remembered for the old vault. With any
+    # ciphertext present they stay: files and no log is what a stripped
+    # log looks like.
+    forgetPins(repo)
   nvEcho(&"initialised {cfgPath}")
 
 proc redirectedHooksDir*(repo: string): string =
@@ -2841,9 +2849,11 @@ proc logReport*(repo: string, cfg: GpgConfig): string =
     result.add(&"  changed {p}\n")
   for p in d.missing:
     result.add(&"  missing {p}\n")
+  for p in d.revived:
+    result.add(&"  removed and back {p}\n")
   for p in d.unlogged:
     result.add(&"  not in the log {p}\n")
-  if d.changed.len + d.missing.len + d.unlogged.len == 0:
+  if d.contradicts + d.unlogged.len == 0:
     result.add("every file under .vault matches the log\n")
 
 proc logInit*(repo: string, cfg: GpgConfig, reset = false): int =

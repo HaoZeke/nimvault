@@ -30,7 +30,7 @@
 ## signed-note type byte 0xff that the specification keeps for types it does
 ## not assign.
 
-import std/[os, strutils, strformat, tables, algorithm, sysrand, times]
+import std/[os, strutils, strformat, tables, sets, algorithm, sysrand, times]
 import ./gpg, ./crypto, ./lock, ./tlog
 from ./age import sshSign, sshVerify
 
@@ -62,12 +62,16 @@ type
     root*: string
   LogChange* = tuple[path, hash: string]
     ## An empty hash removes the path.
-  LogDrift* = tuple[changed, missing, unlogged: seq[string]]
+  LogDrift* = tuple[changed, missing, revived, unlogged: seq[string]]
+    ## `changed`: the file differs from its latest `put`. `missing`: the log
+    ## has a `put` and the file is gone. `revived`: the latest leaf is a
+    ## `del` and the file is there. `unlogged`: no leaf names the file.
   Pin = tuple[size: int, root: string]
   VaultLog* = object
     enabled*: bool
     writers*: seq[WriterLog]
     state*: Table[string, string]   ## path -> hash of its latest `put`
+    removed*: HashSet[string]       ## paths whose latest leaf is a `del`
     before*: Table[string, string]  ## what was on disk when the command began
     clock*: int                     ## the highest clock in any log
 
@@ -416,38 +420,48 @@ proc loadVaultLog*(repo: string, cfg: GpgConfig): VaultLog =
   for path, l in latest:
     if l.put:
       result.state[path] = l.hash
+    else:
+      result.removed.incl(path)
   if repin:
     writePins(repo, pins)
 
 proc diskState*(repo: string): Table[string, string] =
   ## SHA-256 of every file under `.vault/` the log speaks for: all of them
-  ## but the plaintext `config`, the log itself, and the `.tmp` and
-  ## `.pending` files a write in progress owns.
+  ## but the plaintext `config`, the log itself, and the `.tmp`, `.tmp.sig`
+  ## and `.pending` files a write in progress owns.
   let dir = repo / ".vault"
   if not dirExists(dir):
     return
   for path in walkDirRec(dir, yieldFilter = {pcFile}):
     let rel = relativePath(path, dir)
     if rel == "config" or rel.startsWith(LogDirName & "/") or
-       rel.endsWith(".tmp") or rel.endsWith(".pending"):
+       rel.endsWith(".tmp") or rel.endsWith(".tmp.sig") or
+       rel.endsWith(".pending"):
       continue
     result[rel] = sha256sum(path)
 
 proc logDrift*(log: VaultLog, disk: Table[string, string]): LogDrift =
-  ## Where the files and the log disagree. `changed` and `missing` are files
-  ## the log vouches for; `unlogged` are files it has never seen or has
-  ## recorded as removed.
+  ## Where the files and the log disagree. `changed`, `missing` and
+  ## `revived` contradict a signed leaf: an old version put back, a file
+  ## dropped, a removed entry restored. `unlogged` are files no leaf names.
   for path, hash in log.state:
     if path notin disk:
       result.missing.add(path)
     elif disk[path] != hash:
       result.changed.add(path)
   for path in disk.keys:
-    if path notin log.state:
+    if path in log.removed:
+      result.revived.add(path)
+    elif path notin log.state:
       result.unlogged.add(path)
   result.changed.sort()
   result.missing.sort()
+  result.revived.sort()
   result.unlogged.sort()
+
+proc contradicts*(d: LogDrift): int =
+  ## How many files contradict a signed leaf.
+  d.changed.len + d.missing.len + d.revived.len
 
 # --- writing ---
 
@@ -517,34 +531,38 @@ proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
   for c in sorted:
     if c.hash.len > 0:
       log.state[c.path] = c.hash
+      log.removed.excl(c.path)
     else:
       log.state.del(c.path)
+      log.removed.incl(c.path)
   var pins = readPins(repo)
   pins[writer] = (mine.len, root)
   writePins(repo, pins)
   sorted.len
 
 proc driftMessage(d: LogDrift): string =
-  result = &"FATAL: {d.changed.len + d.missing.len} file(s) under .vault do " &
+  result = &"FATAL: {d.contradicts} file(s) under .vault do " &
            "not match the signed vault log:\n"
   for p in d.changed:
     result.add(&"  changed {p}\n")
   for p in d.missing:
     result.add(&"  missing {p}\n")
+  for p in d.revived:
+    result.add(&"  removed and back {p}\n")
   result.add("  `nimvault check` reports this too. After a merge you resolved " &
              "by hand, `nimvault log accept` signs the files as they are.")
 
 proc beginLog*(repo: string, cfg: GpgConfig, guard = true): VaultLog =
   ## Verify the log and note what is on disk before a command changes it.
-  ## With `guard`, a file the log vouches for that changed or went missing
-  ## stops the command: it is about to trust that file.
+  ## With `guard`, a file that contradicts a signed leaf stops the command:
+  ## it is about to trust that file.
   result = loadVaultLog(repo, cfg)
   if not result.enabled:
     return
   result.before = diskState(repo)
   if guard:
     let d = logDrift(result, result.before)
-    if d.changed.len + d.missing.len > 0:
+    if d.contradicts > 0:
       nvRaise(driftMessage(d), 2)
 
 proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
@@ -593,31 +611,37 @@ proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
   discard appendLeaves(repo, cfg, log, list)
 
 proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
-  ## Start a log that holds every file on disk now. `reset` first removes
-  ## the logs that are there: the way out when a writer's signing key has
-  ## left the config and its log can no longer verify. Returns the leaves
-  ## written.
+  ## Start a log that holds every file on disk. `reset` replaces the logs
+  ## that are there: the way out when a writer's signing key has left the
+  ## config and its log can no longer verify. Returns the leaves written.
+  ##
+  ## The checkpoint is signed before anything is written or removed, so a
+  ## signer that fails leaves the vault as it was.
   if logEnabled(repo) and not reset:
     nvRaise("FATAL: this vault already has a log.\n  `nimvault log accept` " &
             "signs files the log does not match; `nimvault log init --reset` " &
             "starts the log again from what is on disk.")
-  if reset:
-    if dirExists(logDir(repo)):
-      removeDir(logDir(repo))
-    forgetPins(repo)
-  # The log says what the blob-index said, signed. A stale copy would only
-  # be one more file to explain.
-  let index = repo / ".vault" / "blob-index"
-  if fileExists(index):
-    removeFile(index)
   ensureVaultDir(repo)
-  createDir(logDir(repo))
-  var log = VaultLog(enabled: true)
+  # The log says what the blob-index said, signed. The index gets no leaf
+  # and goes once the log stands.
+  const indexName = "blob-index"
   var list: seq[LogChange] = @[]
   for path, hash in diskState(repo):
-    if loggable(path):
+    if loggable(path) and path != indexName:
       list.add((path, hash))
-  appendLeaves(repo, cfg, log, list, evenIfEmpty = true)
+  var log = VaultLog(enabled: true)
+  result = appendLeaves(repo, cfg, log, list, evenIfEmpty = true)
+  if reset:
+    let mine = localWriter(repo)
+    for w in writerIds(repo):
+      if w != mine:
+        removeDir(writerDir(repo, w))
+    var only = initTable[string, Pin]()
+    only[mine] = readPins(repo).getOrDefault(mine)
+    writePins(repo, only)
+  let index = repo / ".vault" / indexName
+  if fileExists(index):
+    removeFile(index)
 
 proc acceptLog*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
   ## Sign the files as they are: every path where disk and log disagree, or
@@ -628,8 +652,13 @@ proc acceptLog*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
     nvRaise("FATAL: this vault has no log; `nimvault log init` starts one")
   let disk = diskState(repo)
   let d = logDrift(log, disk)
+  for p in only:
+    if p notin d.changed and p notin d.missing and p notin d.revived and
+       p notin d.unlogged:
+      nvRaise(&"FATAL: {p} does not differ from the vault log.\n  Name " &
+              "files relative to .vault/, as `nimvault log` lists them.")
   var list: seq[LogChange] = @[]
-  for p in d.changed & d.unlogged:
+  for p in d.changed & d.revived & d.unlogged:
     if (only.len == 0 or p in only) and loggable(p):
       list.add((p, disk[p]))
   for p in d.missing:
