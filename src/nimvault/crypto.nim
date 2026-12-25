@@ -182,10 +182,13 @@ proc findBlob*(repo: string, cfg: GpgConfig, id: string): string =
     return other
   return mine   ## report the expected path in the caller's "missing" error
 
-proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string): string =
+proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string,
+                  promote = true): string =
   ## The live blob when it matches `expectedHash`. A `.pending` sibling is
   ## the ciphertext a seal wrote before it could rename it into place; if
-  ## that sibling is the one the record names, promote it.
+  ## that sibling is the one the record names, promote it. With `promote`
+  ## off nothing on disk changes: a blob that only its pending sibling
+  ## matches is then reported as not matching.
   if expectedHash.len == 0:
     return findBlob(repo, cfg, id)
   let live = findBlob(repo, cfg, id)
@@ -193,10 +196,10 @@ proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string): strin
     fileExists(path) and sha256sum(path) == expectedHash
   let pend = blobPath(repo, cfg, id) & ".pending"
   if matches(live):
-    if fileExists(pend):
+    if promote and fileExists(pend):
       try: removeFile(pend) except CatchableError: discard
     return live
-  if matches(pend):
+  if promote and matches(pend):
     let dest = blobPath(repo, cfg, id)
     if renameAt(pend.cstring, dest.cstring) != 0:
       if matches(dest): return dest

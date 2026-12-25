@@ -17,6 +17,7 @@
 ## Nothing here touches a key: signing is the caller's business.
 
 import std/[base64, strutils]
+from std/unicode import Rune, runes, validateUtf8, isWhiteSpace
 import checksums/sha2
 
 const
@@ -27,6 +28,9 @@ const
     ## The longest leaf a bundle can length-prefix.
   NoteDash* = "\xE2\x80\x94 "
     ## U+2014 and a space, which open every signature line of a note.
+  MaxNoteSigs* = 64
+    ## The most signature lines a note may carry. A reader that took any
+    ## number would do unbounded work for one file.
 
 type
   Checkpoint* = object
@@ -98,12 +102,20 @@ proc unb64*(text: string): tuple[ok: bool, raw: string] =
     return (false, "")
   (true, raw)
 
+proc controlRune(c: int32): bool =
+  ## C0 and C1 control characters and DEL. The signed-note text rules name
+  ## the ones below U+0020; the rest are refused as well, as the reference
+  ## reader does.
+  c < 0x20 or (c >= 0x7f and c <= 0x9f)
+
 proc validName*(name: string): bool =
-  ## A key name or an origin: not empty, no space, no plus, no control byte.
-  if name.len == 0:
+  ## A key name or an origin: not empty, valid UTF-8, no plus, no control
+  ## character and no space of any script.
+  if name.len == 0 or validateUtf8(name) != -1:
     return false
-  for c in name:
-    if c in {'\0'..' ', '+', '\x7f'}:
+  for r in name.runes:
+    let c = int32(r)
+    if controlRune(c) or c == 0x2b or isWhiteSpace(r):
       return false
   true
 
@@ -143,10 +155,14 @@ proc noteText*(text: string, sigs: openArray[NoteSig]): string =
 
 proc parseNote*(note: string): tuple[ok: bool, text: string, sigs: seq[NoteSig]] =
   ## The text and signature lines of a note. The text runs to the last blank
-  ## line. A control byte other than newline, a missing signature or a
-  ## malformed signature line refuses the whole note.
-  for c in note:
-    if (c < ' ' and c != '\n') or c == '\x7f':
+  ## line. Bytes that are not UTF-8, a control character other than newline,
+  ## a missing signature, a malformed signature line or more than
+  ## `MaxNoteSigs` lines refuse the whole note.
+  if validateUtf8(note) != -1:
+    return
+  for r in note.runes:
+    let c = int32(r)
+    if c != 0x0a and controlRune(c):
       return
   let split = note.rfind("\n\n")
   if split < 1:
@@ -163,7 +179,7 @@ proc parseNote*(note: string): tuple[ok: bool, text: string, sigs: seq[NoteSig]]
     if fields.len != 2 or not validName(fields[0]):
       return
     let payload = unb64(fields[1])
-    if not payload.ok or payload.raw.len <= 4:
+    if not payload.ok or payload.raw.len <= 4 or sigs.len >= MaxNoteSigs:
       return
     sigs.add(NoteSig(name: fields[0], keyId: payload.raw[0 ..< 4],
                      sig: payload.raw[4 .. ^1]))

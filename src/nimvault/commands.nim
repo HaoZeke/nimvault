@@ -1391,6 +1391,9 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
 
 proc listReport*(repo: string, cfg: GpgConfig): string =
   ## Library-friendly list (no terminal styling). Used by CLI and C ABI.
+  let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     return "vault is empty\n"
@@ -1838,7 +1841,7 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
   ## Library-friendly status (no colors). Fast path uses contentHash when present.
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
-  var vlog = beginLog(repo, cfg, guard = false)
+  var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
@@ -2179,18 +2182,22 @@ proc noteLogProblems(repo: string, cfg: GpgConfig, log: var VaultLog,
   ## A writer with no secret key leaves unsigned `a/` fragments and their
   ## payloads out of the log. The keyless comparison lets those pass, as the
   ## blob-index did; the keyed check reports them until they are adopted.
+  ## Any other file no leaf names is a problem for both.
   if failure.len > 0:
     r.problems.add(failure.replace("FATAL: ", "").splitLines()[0])
     r.checked.inc
     return
   if not log.enabled:
     return
-  try:
-    # A pending payload this check published is this command's own change.
-    finishLog(repo, cfg, log)
-  except NimvaultError as problem:
-    r.problems.add(problem.msg.replace("FATAL: ", "").splitLines()[0])
-    r.checked.inc
+  if logDrift(log, log.before).contradicts == 0:
+    try:
+      # A pending payload this check published is this command's own
+      # change. With a file that already disagreed with the log the check
+      # publishes nothing, and so signs nothing.
+      finishLog(repo, cfg, log)
+    except CatchableError as problem:
+      r.problems.add(problem.msg.replace("FATAL: ", "").splitLines()[0])
+      r.checked.inc
   let disk = diskState(repo)
   let d = logDrift(log, disk)
   if keyless:
@@ -2201,10 +2208,11 @@ proc noteLogProblems(repo: string, cfg: GpgConfig, log: var VaultLog,
     r.problems.add(&"vault log: missing {p}")
   for p in d.revived:
     r.problems.add(&"vault log: {p} was removed and is back")
-  for p in d.unlogged:
-    if keyless and (p.startsWith("a/") or ("a/" & p) in disk):
-      continue
+  for p in d.stray:
     r.problems.add(&"vault log: {p} is not in the log")
+  if not keyless:
+    for p in d.unlogged:
+      r.problems.add(&"vault log: {p} is not in the log")
 
 proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
   ## Verify payloads against the records this identity can open.
@@ -2247,7 +2255,7 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
       let lk {.used.} = acquire(repo)
       try:
         keylessLog = beginLog(repo, cfg, guard = false)
-      except NimvaultError as problem:
+      except CatchableError as problem:
         keylessFailure = problem.msg
       if keylessLog.enabled or logEnabled(repo):
         # The log is signed and its signature needs public keys only, so
@@ -2308,8 +2316,13 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
   var vlogFailure = ""
   try:
     vlog = beginLog(repo, cfg, guard = false)
-  except NimvaultError as problem:
+  except CatchableError as problem:
     vlogFailure = problem.msg
+  # A pending payload is published only when the log has nothing against
+  # the files: a record that was put back names an old payload, and a
+  # pending file with those bytes would otherwise replace the live one.
+  let logClean = vlogFailure.len == 0 and
+    (not vlog.enabled or logDrift(vlog, vlog.before).contradicts == 0)
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   let entries = meta.entries
   result.unopened = meta.unopened
@@ -2329,7 +2342,7 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
   for e in entries:
     known.incl(e.id)
     result.checked.inc
-    let blob = resolveBlob(repo, cfg, e.id, e.hash)
+    let blob = resolveBlob(repo, cfg, e.id, e.hash, promote = logClean)
     if blob.len == 0:
       let live = findBlob(repo, cfg, e.id)
       let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
@@ -2449,7 +2462,7 @@ proc status*(repo: string, cfg: GpgConfig) =
   ## Terminal status (colors). Delegates logic to statusReport for library reuse.
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
-  var vlog = beginLog(repo, cfg, guard = false)
+  var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
@@ -2547,6 +2560,9 @@ proc whoRows*(repo: string, cfg: GpgConfig,
       let (recips, rule) = wrapMatch(cfg, stored)
       result.add((stored, recips, rule))
     return
+  let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: closeLog(repo, cfg, vlog)
   let entries = loadManifest(repo, cfg = cfg)
   for e in entries:
     let (recips, rule) = wrapMatch(cfg, e.path)
@@ -2859,8 +2875,10 @@ proc logReport*(repo: string, cfg: GpgConfig): string =
     result.add(&"  missing {p}\n")
   for p in d.revived:
     result.add(&"  removed and back {p}\n")
-  for p in d.unlogged:
+  for p in d.stray:
     result.add(&"  not in the log {p}\n")
+  for p in d.unlogged:
+    result.add(&"  unsigned, not in the log {p}\n")
   if d.contradicts + d.unlogged.len == 0:
     result.add("every file under .vault matches the log\n")
 
@@ -2869,11 +2887,16 @@ proc logInit*(repo: string, cfg: GpgConfig, reset = false): int =
   let lk {.used.} = acquire(repo)
   initLog(repo, cfg, reset)
 
-proc logAccept*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
+proc logAcceptChanges*(repo: string, cfg: GpgConfig,
+                       only: seq[string] = @[]): seq[LogChange] =
   ## Sign the files as they are, all that differ from the log or the ones
-  ## named. Returns the leaves written.
+  ## named. Returns what was signed; an empty hash is a removal.
   let lk {.used.} = acquire(repo)
-  acceptLog(repo, cfg, only)
+  acceptChanges(repo, cfg, only)
+
+proc logAccept*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
+  ## `logAcceptChanges`, for a caller that wants the number of leaves.
+  logAcceptChanges(repo, cfg, only).len
 
 proc logExport*(repo: string, cfg: GpgConfig, dest: string,
                 writer = ""): seq[string] =
@@ -2899,8 +2922,13 @@ proc logCommand*(repo: string, cfg: GpgConfig, action: string,
     let n = logInit(repo, cfg, reset)
     nvEcho(&"Vault log started: {n} file(s) signed.")
   of "accept":
-    let n = logAccept(repo, cfg, paths)
-    nvEcho(&"{n} leaf(s) appended to the vault log.")
+    let signed = logAcceptChanges(repo, cfg, paths)
+    for c in signed:
+      if c.hash.len > 0:
+        nvEcho(&"  signed {c.path}")
+      else:
+        nvEcho(&"  signed the removal of {c.path}")
+    nvEcho(&"{signed.len} leaf(s) appended to the vault log.")
   of "export":
     if dest.len == 0:
       nvRaise("usage: nimvault log export --dir DIR [--writer ID]")

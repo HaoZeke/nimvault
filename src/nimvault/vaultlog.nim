@@ -9,14 +9,19 @@
 ## SHA-256 of the file or `del`, and signs a checkpoint over the RFC 9162
 ## root of all leaves (see `tlog`). The latest leaf of a path is what the file
 ## must hash to, and a machine remembers the last checkpoint it verified, so a
-## log that got shorter or changed an old leaf is refused.
+## log that got shorter or changed an old leaf is refused. A file no leaf
+## names is refused as well, unless it is what a writer with no secret key
+## leaves: an unsigned `a/` fragment and its payload. A second copy of an old
+## record under a new name therefore does not load.
 ##
 ## There is one log per writer, under `.vault/log/<writer>/`, and a writer
 ## appends only to its own. Two machines that both write therefore never
 ## touch the same file, and each log only ever grows. A Lamport clock in
 ## every leaf orders the leaves of different writers (Lamport, CACM 1978,
 ## doi:10.1145/359545.359563): a write stamps its leaves one above the
-## highest clock in any log it can see.
+## highest clock in any log it can see. A checkout is one writer whatever
+## branch it is on, so two branches that both write from one checkout give
+## that writer two histories, and what it remembers holds for one of them.
 ##
 ## On disk a log is `seg/000000`, `seg/000001`, ... with 256 leaves each,
 ## `tail` with the rest, and `checkpoint`. A full segment is never written
@@ -35,6 +40,15 @@ import ./gpg, ./crypto, ./lock, ./tlog
 from ./age import sshSign, sshVerify
 
 const
+  MaxClock* = 9_007_199_254_740_992
+    ## 2^53. A leaf with a higher clock says nothing, so no leaf can push
+    ## the clock to where the next write would overflow.
+  MaxOwnSigs = 4
+    ## The most signature lines of a checkpoint that may come from keys of
+    ## this vault. A writer signs once.
+  LinkMark* = "link"
+    ## What `diskState` holds for a symbolic link. It is no SHA-256, so a
+    ## link never matches a leaf.
   LogDirName* = "log"
   SegDirName = "seg"
   TailName = "tail"
@@ -63,10 +77,13 @@ type
     root*: string
   LogChange* = tuple[path, hash: string]
     ## An empty hash removes the path.
-  LogDrift* = tuple[changed, missing, revived, unlogged: seq[string]]
+  LogDrift* = tuple[changed, missing, revived, stray, unlogged: seq[string]]
     ## `changed`: the file differs from its latest `put`. `missing`: the log
     ## has a `put` and the file is gone. `revived`: the latest leaf is a
-    ## `del` and the file is there. `unlogged`: no leaf names the file.
+    ## `del` and the file is there. `stray`: no leaf names the file, and it
+    ## is not what a writer with no secret key leaves. `unlogged`: no leaf
+    ## names the file, and it is an unsigned `a/` fragment or the payload of
+    ## one.
   Pin = tuple[size: int, root: string]
   VaultLog* = object
     enabled*: bool
@@ -75,6 +92,7 @@ type
     removed*: HashSet[string]       ## paths whose latest leaf is a `del`
     before*: Table[string, string]  ## what was on disk when the command began
     clock*: int                     ## the highest clock in any log
+    outer: ref Exception            ## what was being handled when it began
 
 proc logDir*(repo: string): string =
   repo / ".vault" / LogDirName
@@ -126,7 +144,7 @@ proc parseLeaf*(line: string): tuple[ok: bool, leaf: LogLeaf] =
     leaf.time = parseBiggestInt(f[2])
   except ValueError:
     return
-  if leaf.clock < 1 or not loggable(leaf.path):
+  if leaf.clock < 1 or leaf.clock > MaxClock or not loggable(leaf.path):
     return
   if f[3] == "put" and isHexOf(f[4], 64):
     leaf.put = true
@@ -157,11 +175,25 @@ proc ensureStateDir(repo: string): string =
   ensureOwnerDir(result)
 
 proc writeAtomic(path, content: string) =
+  ## Write a new regular file and rename it over `path`. A symbolic link
+  ## that a checkout planted at either name is replaced and never written
+  ## through: `prepareOwnedFile` removes one at the temporary name, and
+  ## `rename` replaces one at the destination.
   let tmp = path & ".tmp"
+  prepareOwnedFile(tmp)
   writeFile(tmp, content)
   syncPath(tmp)
-  moveFile(tmp, path)
+  renameReplace(tmp, path)
   syncParentDir(path)
+
+proc writeState(repo, name, content: string): bool =
+  ## Keep `content` under `name` in this checkout's state directory. False
+  ## when the directory cannot be written, as with a read-only home.
+  try:
+    writeAtomic(ensureStateDir(repo) / name, content)
+    true
+  except CatchableError:
+    false
 
 proc localWriter*(repo: string, create = true): string =
   ## This checkout's writer id. It is local and random, so two checkouts of
@@ -178,7 +210,8 @@ proc localWriter*(repo: string, create = true): string =
     nvRaise("FATAL: cannot read random bytes for a log writer id")
   for b in buf:
     result.add(toHex(int(b), 2).toLowerAscii())
-  writeAtomic(ensureStateDir(repo) / "writer", result & "\n")
+  if not writeState(repo, "writer", result & "\n"):
+    nvRaise(&"FATAL: cannot keep a vault log writer id under {stateDir(repo)}")
 
 proc pinsPath(repo: string): string =
   stateDir(repo) / "pins"
@@ -208,7 +241,28 @@ proc writePins(repo: string, pins: Table[string, Pin]) =
   var content = ""
   for id in ids:
     content.add(id & " " & $pins[id].size & " " & b64(pins[id].root) & "\n")
-  writeAtomic(ensureStateDir(repo) / "pins", content)
+  if not writeState(repo, "pins", content):
+    # A check on a machine with a read-only home still verifies every
+    # signature. What it cannot do is compare with an earlier run.
+    stderr.writeLine(&"warning: cannot write {stateDir(repo)}; this " &
+                     "checkout will not notice a vault log that goes back")
+
+proc readClock(repo: string): int =
+  ## The highest clock this checkout has seen in a log that verified. It
+  ## outlives the pins: a log that is started again continues from it.
+  let path = stateDir(repo) / "clock"
+  if not fileExists(path):
+    return 0
+  try:
+    result = parseInt(readFile(path).strip())
+  except CatchableError:
+    result = 0
+  if result < 0 or result > MaxClock:
+    result = 0
+
+proc noteClock(repo: string, clock: int) =
+  if clock > readClock(repo):
+    discard writeState(repo, "clock", $clock & "\n")
 
 proc forgetPins*(repo: string) =
   ## Drop what this machine remembers of the logs. The next load trusts
@@ -251,25 +305,42 @@ proc signCheckpoint(cfg: GpgConfig, text, origin: string): NoteSig =
   finally:
     discardPrivate(work)
 
+proc knownKeyIds(cfg: GpgConfig, origin: string): seq[string] =
+  ## The key id of every key the config lets sign a checkpoint of `origin`.
+  case cfg.effectiveSigner
+  of "none":
+    result.add(keyIdFor(origin, SigNone, ""))
+  of "ssh":
+    result.add(keyIdFor(origin, SigSsh, cfg.signerIdentity))
+  else:
+    for fpr in vaultSigners(cfg):
+      result.add(keyIdFor(origin, SigGpg, fpr))
+
 proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
                          origin, what: string) =
   ## The config decides how a checkpoint must be signed; the note does not.
-  ## A line that fails is skipped, as the signed-note rules ask for a line
-  ## from an unknown key, and the note stands if one line of this name
-  ## verifies.
+  ## A known key is a name and a key id together. A line under another name
+  ## or id is skipped, as the signed-note rules ask for an unknown key. Every
+  ## line from a known key must verify, and there must be one.
   let signer = cfg.effectiveSigner
   if signer notin ["gpg", "ssh", "none"]:
     nvRaise(&"FATAL: unknown signer: {cfg.signer}")
   if signer == "gpg" and cfg.usesAge:
     nvRaise("FATAL: " & AgeGpgSigner)
-  var last = &"no signature line is named {origin}"
+  let failed = &"FATAL: signature verification failed for {what}:\n  "
+  let known = knownKeyIds(cfg, origin)
+  var mine: seq[NoteSig] = @[]
   for s in sigs:
-    if s.name != origin:
-      continue
+    if s.name == origin and s.keyId in known:
+      mine.add(s)
+  if mine.len == 0:
+    nvRaise(failed & "no signature line is from a signer in .vault/config", 2)
+  if mine.len > MaxOwnSigs:
+    nvRaise(failed & &"{mine.len} signature lines carry a key of this vault", 2)
+  for s in mine:
     if signer == "none":
-      if s.sig == sha256Raw(text):
-        return
-      last = "the digest line does not match the text"
+      if s.sig != sha256Raw(text):
+        nvRaise(failed & "the digest line does not match the text", 2)
       continue
     let work = privateWorkDir()
     try:
@@ -280,20 +351,25 @@ proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
         sshVerify(cfg, path, text)
       else:
         gpgVerifyDetached(cfg, path & ".sig", path, what)
-      return
     except NimvaultError as problem:
-      last = problem.msg
+      nvRaise(failed & problem.msg, 2)
     finally:
       discardPrivate(work)
-  nvRaise(&"FATAL: signature verification failed for {what}:\n  {last}", 2)
 
 # --- reading ---
 
 proc segName(n: int): string =
   intToStr(n, 6)
 
+proc readLogFile(path, what: string): string =
+  ## A log file is a regular file. Through a symbolic link a reader would
+  ## take some other file for the log.
+  if symlinkExists(path):
+    nvRaise(&"FATAL: {what}: {path.extractFilename} is a symbolic link", 2)
+  readFile(path)
+
 proc readLeafFile(path, what: string): seq[string] =
-  let data = readFile(path)
+  let data = readLogFile(path, what)
   if data.len == 0:
     return
   if not data.endsWith("\n"):
@@ -338,7 +414,7 @@ proc loadWriter(repo: string, cfg: GpgConfig, writer: string, pin: Pin,
   let cpPath = dir / CheckpointName
   if not fileExists(cpPath):
     nvRaise(&"FATAL: {what} has no checkpoint", 2)
-  let note = parseNote(readFile(cpPath))
+  let note = parseNote(readLogFile(cpPath, what))
   if not note.ok:
     nvRaise(&"FATAL: {what}: the checkpoint is not a signed note", 2)
   let parsed = parseCheckpoint(note.text)
@@ -389,6 +465,8 @@ proc loadVaultLog*(repo: string, cfg: GpgConfig): VaultLog =
               "none now.\n  If it was removed on purpose, `nimvault log " &
               "repin` accepts that.", 2)
     return
+  if symlinkExists(logDir(repo)):
+    nvRaise("FATAL: .vault/log is a symbolic link", 2)
   result.enabled = true
   let ids = writerIds(repo)
   for w in pins.keys:
@@ -425,47 +503,73 @@ proc loadVaultLog*(repo: string, cfg: GpgConfig): VaultLog =
       result.removed.incl(path)
   if repin:
     writePins(repo, pins)
+  noteClock(repo, result.clock)
 
 proc diskState*(repo: string): Table[string, string] =
   ## SHA-256 of every file under `.vault/` the log speaks for: all of them
   ## but the plaintext `config` and `blob-index`, the log itself, and the
   ## `.tmp`, `.tmp.sig` and `.pending` files a write in progress owns. With
   ## a log nothing reads the blob-index, so one that an older version writes
-  ## back is no part of the vault's state.
+  ## back is no part of the vault's state. A symbolic link is listed with
+  ## `LinkMark` in place of a hash: the commands that read a payload follow
+  ## one, so it must not pass as absent.
   let dir = repo / ".vault"
   if not dirExists(dir):
     return
-  for path in walkDirRec(dir, yieldFilter = {pcFile}):
+  for path in walkDirRec(dir, yieldFilter = {pcFile, pcLinkToFile}):
     let rel = relativePath(path, dir)
     if rel == "config" or rel == BlobIndexFile or
        rel.startsWith(LogDirName & "/") or
        rel.endsWith(".tmp") or rel.endsWith(".tmp.sig") or
        rel.endsWith(".pending"):
       continue
-    result[rel] = sha256sum(path)
+    result[rel] = if symlinkExists(path): LinkMark else: sha256sum(path)
+
+proc fragmentFile(rel: string): bool =
+  ## `a/<name>`: an unsigned fragment of a writer with no secret key.
+  rel.len > 2 and rel.startsWith("a/") and '/' notin rel[2 .. ^1]
+
+proc fragmentPayload(rel: string, disk: Table[string, string]): bool =
+  ## A payload at the top of `.vault/` whose entry is still such a fragment.
+  if '/' in rel:
+    return false
+  let (_, id, ext) = splitFile(rel)
+  ext in [".gpg", ".age"] and
+    (("a/" & id & ".gpg") in disk or ("a/" & id & ".age") in disk)
 
 proc logDrift*(log: VaultLog, disk: Table[string, string]): LogDrift =
   ## Where the files and the log disagree. `changed`, `missing` and
   ## `revived` contradict a signed leaf: an old version put back, a file
-  ## dropped, a removed entry restored. `unlogged` are files no leaf names.
+  ## dropped, a removed entry restored. `stray` and `unlogged` are files no
+  ## leaf names. A signed writer logs every file it writes, so such a file
+  ## is one nobody vouched for: a record under `e/` loads whatever its name
+  ## is, and an old record under a new name would bring its entry back. Only
+  ## the files of a writer that cannot sign are let through as `unlogged`,
+  ## and a keyed load does not trust those without being told to adopt them.
   for path, hash in log.state:
     if path notin disk:
       result.missing.add(path)
     elif disk[path] != hash:
       result.changed.add(path)
-  for path in disk.keys:
+  for path, hash in disk:
     if path in log.removed:
       result.revived.add(path)
     elif path notin log.state:
-      result.unlogged.add(path)
+      if hash != LinkMark and
+         (fragmentFile(path) or fragmentPayload(path, disk)):
+        result.unlogged.add(path)
+      else:
+        result.stray.add(path)
   result.changed.sort()
   result.missing.sort()
   result.revived.sort()
+  result.stray.sort()
   result.unlogged.sort()
 
 proc contradicts*(d: LogDrift): int =
-  ## How many files contradict a signed leaf.
-  d.changed.len + d.missing.len + d.revived.len
+  ## How many files stop a command: the ones that contradict a signed leaf,
+  ## and the ones nobody vouched for.
+  d.changed.len + d.missing.len + d.revived.len + d.stray.len
 
 # --- writing ---
 
@@ -476,6 +580,12 @@ proc writeWriter(repo: string, cfg: GpgConfig, writer: string,
   ## go down before the checkpoint that counts them, so a crash in between
   ## leaves a log with unsigned leaves at its end, which a reader skips and
   ## the next append replaces. Returns the root.
+  let dir = writerDir(repo, writer)
+  let segDir = dir / SegDirName
+  for d in [logDir(repo), dir, segDir]:
+    if symlinkExists(d):
+      nvRaise(&"FATAL: {d} is a symbolic link; a vault log is written to " &
+              "real directories only")
   var hashes: seq[string] = @[]
   for leaf in leaves:
     if leaf.len > MaxEntryLen:
@@ -485,20 +595,29 @@ proc writeWriter(repo: string, cfg: GpgConfig, writer: string,
                       root: treeRoot(hashes))
   let text = checkpointText(cp)
   let note = noteText(text, [signCheckpoint(cfg, text, cp.origin)])
-  let dir = writerDir(repo, writer)
   createDir(dir)
   let full = leaves.len div TileWidth
   if full > 0:
-    createDir(dir / SegDirName)
+    createDir(segDir)
+  var kept = initHashSet[string]()
   for i in 0 ..< full:
-    let path = dir / SegDirName / segName(i)
+    let path = segDir / segName(i)
+    kept.incl(segName(i))
     let content = leaves[i * TileWidth ..< (i + 1) * TileWidth].join("\n") & "\n"
-    if not fileExists(path) or readFile(path) != content:
+    if symlinkExists(path) or not fileExists(path) or readFile(path) != content:
       writeAtomic(path, content)
-  var stale = full
-  while fileExists(dir / SegDirName / segName(stale)):
-    removeFile(dir / SegDirName / segName(stale))
-    inc stale
+  if dirExists(segDir):
+    # Every other segment goes, whatever its number: a log that got shorter
+    # leaves the higher ones behind, and one left past a gap would stop
+    # every later load.
+    var stale: seq[string] = @[]
+    for kind, path in walkDir(segDir):
+      let name = path.extractFilename
+      if kind in {pcFile, pcLinkToFile} and name notin kept and
+         not name.endsWith(".tmp"):
+        stale.add(path)
+    for path in stale:
+      removeFile(path)
   let tail = leaves[full * TileWidth .. ^1]
   writeAtomic(dir / TailName, if tail.len > 0: tail.join("\n") & "\n" else: "")
   writeAtomic(dir / CheckpointName, note)
@@ -516,6 +635,8 @@ proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
     if w.writer == writer:
       mine = w.leaves
       slot = i
+  if log.clock >= MaxClock:
+    nvRaise("FATAL: the vault log clock is at its limit")
   let clock = log.clock + 1
   let stamp = getTime().toUnix()
   var sorted = changes
@@ -542,6 +663,7 @@ proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
   var pins = readPins(repo)
   pins[writer] = (mine.len, root)
   writePins(repo, pins)
+  noteClock(repo, log.clock)
   sorted.len
 
 proc driftMessage(d: LogDrift): string =
@@ -553,14 +675,29 @@ proc driftMessage(d: LogDrift): string =
     result.add(&"  missing {p}\n")
   for p in d.revived:
     result.add(&"  removed and back {p}\n")
-  result.add("  `nimvault check` reports this too. After a merge you resolved " &
-             "by hand, `nimvault log accept` signs the files as they are.")
+  for p in d.stray:
+    result.add(&"  not in the log {p}\n")
+  result.add("  `nimvault check` reports this too. `nimvault log accept` " &
+             "signs the files as they are:\n  after a merge you resolved by " &
+             "hand, or after a command that was stopped before it\n  could " &
+             "log what it wrote.")
 
 proc beginLog*(repo: string, cfg: GpgConfig, guard = true): VaultLog =
   ## Verify the log and note what is on disk before a command changes it.
-  ## With `guard`, a file that contradicts a signed leaf stops the command:
-  ## it is about to trust that file.
+  ## With `guard`, a file that contradicts a signed leaf, or that no leaf
+  ## names, stops the command: it is about to trust that file.
+  let outer = getCurrentException()
+  if guard and logEnabled(repo) and publicKeyOnly(cfg):
+    # A writer with no secret key reads nothing the log vouches for: it
+    # encrypts new files to public keys and leaves the rest alone. What it
+    # would need to verify a checkpoint may not be on the machine either.
+    # `finishLog` still tells it that its files are not in the log.
+    result.enabled = true
+    result.outer = outer
+    result.before = diskState(repo)
+    return
   result = loadVaultLog(repo, cfg)
+  result.outer = outer
   if not result.enabled:
     return
   result.before = diskState(repo)
@@ -570,10 +707,12 @@ proc beginLog*(repo: string, cfg: GpgConfig, guard = true): VaultLog =
       nvRaise(driftMessage(d), 2)
 
 proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
-  ## Append what the command changed: every file that differs from what was
-  ## on disk when it began. A file that was already different from the log
-  ## and that the command did not touch is left for `check` to report, so a
-  ## write cannot sign a change it did not make.
+  ## Append what changed while the command ran: every file that differs
+  ## from what was on disk when it began. A file that was already different
+  ## from the log and that did not change since is left for `check` to
+  ## report. The vault lock keeps other nimvault commands out for that time
+  ## and nothing else: a file that another program replaced meanwhile is
+  ## signed with the rest.
   ##
   ## One more case is signed: the payload of an unsigned `a/` fragment that
   ## this command replaced with a signed `e/` record. `rotate --adopt` is the
@@ -583,7 +722,7 @@ proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
   let disk = diskState(repo)
   var changes = initTable[string, string]()
   for path, hash in disk:
-    if not loggable(path):
+    if hash == LinkMark or not loggable(path):
       continue
     if log.before.getOrDefault(path) != hash and
        log.state.getOrDefault(path) != hash:
@@ -597,7 +736,8 @@ proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
     let name = path[2 .. ^1]
     if ("e/" & name) notin disk:
       continue
-    if name in disk and log.state.getOrDefault(name) != disk[name]:
+    if name in disk and disk[name] != LinkMark and loggable(name) and
+       log.state.getOrDefault(name) != disk[name]:
       changes[name] = disk[name]
   if changes.len == 0:
     return
@@ -618,8 +758,10 @@ proc closeLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
   ## `finishLog` for the end of a command, run from a `defer`. A command that
   ## is failing still gets its writes logged: left out, a file it rewrote
   ## would contradict the log and stop every later command. Its own error is
-  ## the one to report, so a failure to sign is then only a warning.
-  if getCurrentException() == nil:
+  ## the one to report, so a failure to sign is then only a warning. An
+  ## exception that was already being handled when the command began is not
+  ## the command failing.
+  if getCurrentException() == log.outer:
     finishLog(repo, cfg, log)
     return
   try:
@@ -639,11 +781,22 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
             "signs files the log does not match; `nimvault log init --reset` " &
             "starts the log again from what is on disk.")
   ensureVaultDir(repo)
+  # The new log continues the clock of the ones it replaces. Started at 1,
+  # its leaves would lose to any older log that is put back beside it.
+  var floor = readClock(repo)
+  if reset and logEnabled(repo):
+    try:
+      floor = max(floor, loadVaultLog(repo, cfg).clock)
+    except CatchableError:
+      discard
   var list: seq[LogChange] = @[]
   for path, hash in diskState(repo):
+    if hash == LinkMark:
+      nvRaise(&"FATAL: .vault/{path} is a symbolic link. The log signs " &
+              "regular files only: remove it or put the file back.")
     if loggable(path):
       list.add((path, hash))
-  var log = VaultLog(enabled: true)
+  var log = VaultLog(enabled: true, clock: floor)
   result = appendLeaves(repo, cfg, log, list, evenIfEmpty = true)
   if reset:
     let mine = localWriter(repo)
@@ -659,31 +812,40 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
   if fileExists(index):
     removeFile(index)
 
-proc acceptLog*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
+proc acceptChanges*(repo: string, cfg: GpgConfig,
+                    only: seq[string] = @[]): seq[LogChange] =
   ## Sign the files as they are: every path where disk and log disagree, or
-  ## the ones named in `only` (relative to `.vault/`). Returns the leaves
-  ## written.
+  ## the ones named in `only` (relative to `.vault/`). Returns what was
+  ## signed, by path.
   var log = loadVaultLog(repo, cfg)
   if not log.enabled:
     nvRaise("FATAL: this vault has no log; `nimvault log init` starts one")
   let disk = diskState(repo)
   let d = logDrift(log, disk)
+  let present = d.changed & d.revived & d.stray & d.unlogged
   for p in only:
-    if p notin d.changed and p notin d.missing and p notin d.revived and
-       p notin d.unlogged:
+    if p notin present and p notin d.missing:
       nvRaise(&"FATAL: {p} does not differ from the vault log.\n  Name " &
               "files relative to .vault/, as `nimvault log` lists them.")
     if p in disk and not loggable(p):
       nvRaise(&"FATAL: {p} cannot be logged: a leaf is one line, and this " &
               "name holds a control character or is over 4096 bytes.")
-  var list: seq[LogChange] = @[]
-  for p in d.changed & d.revived & d.unlogged:
+  for p in present:
+    if (only.len == 0 or p in only) and disk[p] == LinkMark:
+      nvRaise(&"FATAL: .vault/{p} is a symbolic link. The log signs " &
+              "regular files only: remove it or put the file back.")
+  for p in present:
     if (only.len == 0 or p in only) and loggable(p):
-      list.add((p, disk[p]))
+      result.add((p, disk[p]))
   for p in d.missing:
     if only.len == 0 or p in only:
-      list.add((p, ""))
-  appendLeaves(repo, cfg, log, list)
+      result.add((p, ""))
+  result.sort(proc (a, b: LogChange): int = cmp(a.path, b.path))
+  discard appendLeaves(repo, cfg, log, result)
+
+proc acceptLog*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
+  ## `acceptChanges`, for a caller that wants the number of leaves written.
+  acceptChanges(repo, cfg, only).len
 
 proc exportTiles*(repo: string, cfg: GpgConfig, dest: string,
                   writer = ""): seq[string] =
