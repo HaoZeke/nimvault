@@ -1,0 +1,9 @@
+[antics]
+site_token = "e50159f805825cb290dd8307e518b42a"
+share_token = "2ab8d18e-4630-44e5-a179-d396ca3c07a2"
+
+[version]
+files = [
+  "nimvault.nimble",
+  "src/nimvault/version.nim",
+]
