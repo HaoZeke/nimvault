@@ -1031,7 +1031,7 @@ block emptyVaultDropsItsDataKeys:
   removeDir(r)
   echo "PASS: emptying the vault drops its data keys"
 
-# --- nimvault-sz5s / nimvault-k2la / nimvault-1i3n / nimvault-uw5m ---
+# --- fresh data keys, private directories and symlinks at `add` ---
 
 block addDoesNotForceFullReseal:
   ## Incremental seal is the reason a one-file edit is a one-file diff.
@@ -1061,7 +1061,7 @@ block addDoesNotForceFullReseal:
 
   for (id, path, blob) in before:
     doAssert readFile(vaultDir(r) / &"{id}.gpg") == blob,
-      &"untouched {path} was re-encrypted after add (nimvault-sz5s)"
+      &"untouched {path} was re-encrypted after add"
   let meta = loadManifestMeta(r, cfg = c)
   doAssert meta.sealKey == sealKey(c),
     "add must preserve the recorded seal key"
@@ -1093,7 +1093,7 @@ block addWritesV6DataKeyWithoutASecondSeal:
       extraId = e.id
   doAssert extraId.len > 0
   doAssert deks.hasKey(extraId),
-    "add must write a v6 data key before the next seal (nimvault-k2la)"
+    "add must write a v6 data key before the next seal"
   doAssert deks.len == 2
   removeDir(r)
   echo "PASS: add writes a v6 data key"
@@ -1181,7 +1181,7 @@ block addDirRefusesSymlinkEscape:
     addDir(r, tree, c)
   except CatchableError:
     raised = true
-  doAssert raised, "addDir must refuse a symlink escape (nimvault-uw5m)"
+  doAssert raised, "addDir must refuse a symlink escape"
   doAssert loadManifest(r).len == 0, "a refused addDir must write no entries"
   removeDir(tree)
   removeDir(outside)
@@ -1193,7 +1193,7 @@ block privateWorkDirIsOwnerOnly:
   let perms = getFilePermissions(dir)
   doAssert fpUserRead in perms and fpUserWrite in perms and fpUserExec in perms
   doAssert fpGroupRead notin perms and fpOthersRead notin perms,
-    "privateWorkDir must be 0700 (nimvault-1i3n)"
+    "privateWorkDir must be 0700"
   removeDir(dir)
   echo "PASS: privateWorkDir is owner-only"
 
