@@ -444,19 +444,72 @@ block sealKeyTracksEncryptionTarget:
   doAssert meta.sealKey == sealKey(incCfg), "manifest should record the seal key"
   echo "PASS: seal key tracks the encryption target"
 
-block sealKeyChangeForcesFullReseal:
+block sealKeyChangeRewrapsRecordsAndKeepsKeyedPayloads:
   ## The whole point of recording the key: a rotation must not be skipped.
+  ## A payload under its own data key names no recipient and no signer, so
+  ## what a changed seal key owes is a new record, not a new payload.
   seal(incRepo, incCfg)
   let before = incBlobs()
+  var recordsBefore: seq[(string, string)] = @[]
+  for (id, _, _) in before:
+    recordsBefore.add((id, readFile(findEntryFile(incRepo, incCfg, id))))
+  let deksBefore = loadDeks(incRepo, incCfg)
 
   var rotated = incCfg
   rotated.signer = "none"
   doAssert sealKey(rotated) != sealKey(incCfg)
   seal(incRepo, rotated)
   for (id, _, blob) in before:
-    doAssert readFile(vaultDir(incRepo) / &"{id}.gpg") != blob,
-      &"a changed seal key must re-encrypt {id}"
-  echo "PASS: a seal-key change re-encrypts everything"
+    doAssert readFile(vaultDir(incRepo) / &"{id}.gpg") == blob,
+      &"a changed seal key must not re-encrypt data-keyed payload {id}"
+  for (id, rec) in recordsBefore:
+    doAssert readFile(findEntryFile(incRepo, rotated, id)) != rec,
+      &"a changed seal key must write record {id} again"
+  doAssert loadDeks(incRepo, rotated) == deksBefore,
+    "wrapping the records again must keep every data key"
+  doAssert loadManifestMeta(incRepo, cfg = rotated).sealKey == sealKey(rotated),
+    "the stub must record the new seal key"
+  doAssert checkVault(incRepo, rotated).problems.len == 0
+
+  # The new key is recorded, so the next seal has nothing left to do.
+  var recordsAfter: seq[(string, string)] = @[]
+  for (id, _, _) in before:
+    recordsAfter.add((id, readFile(findEntryFile(incRepo, rotated, id))))
+  seal(incRepo, rotated)
+  for (id, rec) in recordsAfter:
+    doAssert readFile(findEntryFile(incRepo, rotated, id)) == rec,
+      &"a second seal under the same key must leave record {id} alone"
+  echo "PASS: a seal-key change rewraps records and keeps keyed payloads"
+
+block sealKeyChangeReencryptsPayloadWithoutDataKey:
+  ## A payload encrypted straight to the recipient has that recipient inside
+  ## it. A changed seal key still owes such a payload a new blob.
+  let r = setupTestRepo()
+  let c = GpgConfig(recipient: keyId)
+  let d = r / "secrets"
+  createDir(d)
+  let legacy = d / "legacy.txt"
+  writeFile(legacy, "sealed-straight-to-the-recipient")
+  ensureVaultDir(r)
+  let id = genId()
+  let blob = crypto.blobPath(r, c, id)
+  encryptFile(c, legacy, blob)
+  let entry: VaultEntry = (id, storePath(c, legacy, r), sha256sum(blob), ekFile,
+                           sha256sum(legacy))
+  saveManifest(r, @[entry], c, sealKey(c))
+  doAssert loadDeks(r, c).len == 0, "the fixture entry must have no data key"
+  let blobBefore = readFile(blob)
+
+  var moved = c
+  moved.signer = "none"
+  seal(r, moved)
+  doAssert readFile(blob) != blobBefore,
+    "a payload with no data key must be re-encrypted when the seal key moves"
+  doAssert loadDeks(r, moved).hasKey(id), "the re-encrypted payload gets a data key"
+  doAssert get(r, legacy, moved, allowUnsigned = true) ==
+    "sealed-straight-to-the-recipient"
+  removeDir(r)
+  echo "PASS: a seal-key change re-encrypts a payload that has no data key"
 
 
 block sealLeavesManifestAloneWhenNothingChanged:
@@ -570,11 +623,11 @@ block checkCatchesBlobManifestDesync:
 # --- v6 envelope keys ---
 block v6SealWrapsPayloadsUnderDataKeys:
   ## The recipient used to be baked into every blob, so adding a machine meant
-  ## re-encrypting the whole vault. v6 puts a per-file data key in one small
-  ## file encrypted to the recipients instead.
+  ## re-encrypting the whole vault. v6 gives each payload a data key, and the
+  ## entry's record carries it, encrypted to the recipients.
   seal(incRepo, incCfg)
-  let keys = keyFiles(incRepo, incCfg)
-  doAssert keys.len > 0, "seal should write a data-key file"
+  doAssert keyFiles(incRepo, incCfg).len == 0,
+    "split records carry the data keys; seal must not write a key file"
 
   let deks = loadDeks(incRepo, incCfg)
   let entries = loadManifest(incRepo)
@@ -622,7 +675,9 @@ block rotateRewrapsKeysAndLeavesPayloadsAlone:
   var before: seq[(string, string)] = @[]
   for e in entries:
     before.add((e.id, readFile(vaultDir(incRepo) / &"{e.id}.gpg")))
-  let keysBefore = readFile(keyFiles(incRepo, incCfg)[0])
+  var recordsBefore: seq[(string, string)] = @[]
+  for e in entries:
+    recordsBefore.add((e.id, readFile(findEntryFile(incRepo, incCfg, e.id))))
   let deksBefore = loadDeks(incRepo, incCfg)
 
   rotate(incRepo, incCfg)
@@ -630,8 +685,11 @@ block rotateRewrapsKeysAndLeavesPayloadsAlone:
   for (id, blob) in before:
     doAssert readFile(vaultDir(incRepo) / &"{id}.gpg") == blob,
       &"rewrapping must not touch payload {id}"
-  doAssert readFile(keyFiles(incRepo, incCfg)[0]) != keysBefore,
-    "the key file itself should have been rewritten"
+  for (id, rec) in recordsBefore:
+    doAssert readFile(findEntryFile(incRepo, incCfg, id)) != rec,
+      &"the record of {id} carries the data key and should have been rewritten"
+  doAssert keyFiles(incRepo, incCfg).len == 0,
+    "rewrapping must not bring a key file back"
   let deksAfter = loadDeks(incRepo, incCfg)
   for id, k in deksBefore:
     doAssert deksAfter[id] == k, "rewrapping must preserve the data keys"
@@ -784,12 +842,13 @@ block groupsSplitKeyFilesAndGateReadability:
   gCfg.wraps = @[&"**/mine.txt:{keyId}", &"**:{keyId},{otherKey}"]
   seal(gRepo, gCfg)
 
-  # Two groups, so two key files.
-  var keyFiles = 0
-  for kind, path in walkDir(gRepo / ".vault"):
-    if kind == pcFile and path.extractFilename.startsWith("keys."):
-      keyFiles.inc
-  doAssert keyFiles == 2, &"expected one key file per group, got {keyFiles}"
+  # Two groups. Each record is sealed to its own group, and no key file
+  # stands beside them holding the keys of a whole group in one ciphertext.
+  doAssert keyFiles(gRepo, gCfg).len == 0,
+    "a vault with split records must not keep key files"
+  doAssert groupId(recipientsFor(gCfg, storePath(gCfg, mine, gRepo))) !=
+           groupId(recipientsFor(gCfg, storePath(gCfg, shared, gRepo))),
+    "the two entries must fall into different recipient groups"
 
   # This machine holds keyId, so it reads both.
   doAssert loadDeks(gRepo, gCfg).len == 2
@@ -825,7 +884,7 @@ block groupsSplitKeyFilesAndGateReadability:
 
   removeDir(gRepo)
   removeDir(otherHome)
-  echo "PASS: groups split key files and gate what each machine can open"
+  echo "PASS: groups gate what each machine can open"
 
 
 block gcRemovesOrphanBlobsOnly:
@@ -958,7 +1017,12 @@ block emptyVaultDropsItsDataKeys:
   writeFile(only, "the only secret")
   add(r, only, c)
   seal(r, c)
-  doAssert keyFiles(r, c).len > 0, "sealing should have written a key file"
+  # A key file as a version before the records carried the keys left it.
+  let onlyId = loadManifest(r, cfg = c)[0].id
+  let gid = groupId(recipientsFor(c, storePath(c, only, r)))
+  saveDeksGrouped(r, c, loadDeks(r, c), {onlyId: gid}.toTable,
+                  {gid: recipientsFor(c, storePath(c, only, r))}.toTable)
+  doAssert keyFiles(r, c).len > 0, "the fixture should hold a key file"
 
   remove(r, only, c)
   seal(r, c)

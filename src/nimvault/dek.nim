@@ -260,15 +260,13 @@ proc loadDeksFromKeys*(repo: string, cfg: GpgConfig): DekTable =
       if parts.len >= 2:
         result[parts[0]] = parts[1]
 
-proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
-  ## Merge every data-key this machine can actually open.
+proc loadRecordDeks*(repo: string, cfg: GpgConfig): DekTable =
+  ## The data keys the per-entry records carry, and nothing from a key file.
   ##
   ## Per-entry records under `.vault/e/` are the mergeable source.
   ## `.vault/a/` holds the same line, written by a public-key writer that
   ## could not sign. `a/` is read first and `e/` overwrites it, so a signed
-  ## record wins when both exist. Grouped `keys.*` files still fill ids whose
-  ## record carries no data key, or that have no record yet. A file that will
-  ## not decrypt is not an error: it belongs to a group this machine is not in.
+  ## record wins when both exist.
   let dir = repo / ".vault"
   if not dirExists(dir):
     return
@@ -322,12 +320,71 @@ proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
         let parts = s.split('\t')
         if parts.len >= 6 and parts[5].len > 0:
           result[parts[0]] = parts[5]
+
+proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
+  ## Merge every data-key this machine can actually open.
+  ##
+  ## The records come first ([loadRecordDeks]). Grouped `keys.*` files still
+  ## fill ids whose record carries no data key, or that have no record yet. A
+  ## file that will not decrypt is not an error: it belongs to a group this
+  ## machine is not in.
+  result = loadRecordDeks(repo, cfg)
+  if not dirExists(repo / ".vault"):
+    return
   for id, key in loadDeksFromKeys(repo, cfg):
     if id notin result:
       # A key file is not signed, so a data key in a record wins. The key
       # file fills any id the records left without one: an id with no record
       # (a v6 vault mid-migration) and a record whose data-key field is empty.
       result[id] = key
+
+proc payloadOnDisk(repo, id: string): bool =
+  ## A live or pending payload for `id`, written by either backend.
+  let dir = repo / ".vault"
+  for ext in [".gpg", ".age"]:
+    if fileExists(dir / (id & ext)) or fileExists(dir / (id & ext & ".pending")):
+      return true
+  false
+
+proc retireKeyFiles*(repo: string, cfg: GpgConfig): int =
+  ## Remove each data-key file whose keys the records already carry, and
+  ## return how many went.
+  ##
+  ## A split record holds its entry's data key under a signature. The grouped
+  ## key file repeats those keys with no signature, and it is one ciphertext
+  ## over every key of its group, so one changed entry replaces the whole
+  ## file. A vault with split records therefore keeps no key file.
+  ##
+  ## A file stays while it holds the only copy of a key some payload on disk
+  ## still needs. A file this identity cannot open belongs to another wrap
+  ## group and is left for a machine in that group.
+  let files = keyFiles(repo, cfg)
+  if files.len == 0:
+    return
+  let recorded = loadRecordDeks(repo, cfg)
+  for path in files:
+    var plain = ""
+    try:
+      plain = decryptToString(cfg, path, false)
+    except CatchableError:
+      continue
+    var needed = false
+    for line in plain.splitLines:
+      let s = line.strip()
+      if s.len == 0 or s.startsWith("#"):
+        continue
+      let parts = s.split('\t')
+      if parts.len < 2:
+        continue
+      if parts[0] notin recorded and payloadOnDisk(repo, parts[0]):
+        needed = true
+        break
+    burnString(plain)
+    if not needed:
+      removeFile(path)
+      result.inc
+  if result > 0:
+    syncParentDir(repo / ".vault" / "x")
 
 proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
                       groupOf: Table[string, string],

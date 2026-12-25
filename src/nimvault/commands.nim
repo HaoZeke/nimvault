@@ -444,9 +444,19 @@ proc selectSealEntries(cfg: GpgConfig, entries: seq[VaultEntry],
 
 proc persistDeks(repo: string, cfg: GpgConfig, deks: DekTable,
                  entries: seq[VaultEntry]) =
-  ## Write the live data keys, grouped the way the current wrap rules say.
-  ## Callers pass the entry list they are about to persist so a removed id
-  ## is not written back into the default group.
+  ## Settle where the data keys live once the records are written.
+  ##
+  ## A vault with split records keeps each key in its entry's record, so the
+  ## grouped key files are retired here and none is written: one such file is
+  ## a single ciphertext over every key of its group, and rewriting it for
+  ## one changed entry stored the whole group again. A vault that still has a
+  ## combined manifest has nowhere else to keep them, and gets the key files,
+  ## grouped the way the current wrap rules say. Callers pass the entry list
+  ## they persisted so a removed id is not written back into the default
+  ## group.
+  if hasSplitEntries(repo):
+    discard retireKeyFiles(repo, cfg)
+    return
   var live: DekTable
   var groupOf = initTable[string, string]()
   var recipsOf = initTable[string, seq[string]]()
@@ -829,7 +839,15 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   ## the repo on every run, and a one-file change arrived as a diff touching
   ## the whole vault. Files are skipped when the plaintext hash, the blob and
   ## the blob's own hash all still agree with the manifest. `force` re-encrypts
-  ## regardless, as does any change to the seal key.
+  ## regardless.
+  ##
+  ## A change to the seal key (the recipient, a wrap rule, the signer) does
+  ## not re-encrypt a payload that sits under its own data key: such a payload
+  ## names no recipient and carries no signature, so only its record is
+  ## written again, to the recipients and under the signer the configuration
+  ## now names. A payload with no data key has the old recipient inside it,
+  ## and a payload the other backend wrote cannot be opened by this one; those
+  ## are re-encrypted.
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
@@ -884,12 +902,21 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
     assertReadPath(cfg, repo, src)
 
   let currentKey = sealKey(cfg)
-  if selective and (meta.sealKey.len == 0 or meta.sealKey != currentKey):
+  # No recorded key means a v4 or older manifest, or a stub that is gone.
+  let keyMoved = meta.sealKey.len == 0 or meta.sealKey != currentKey
+  if selective and keyMoved:
     nvRaise("FATAL: selected seal requires unchanged recorded encryption settings.\n" &
             "  A vault-wide migration or key rotation requires an explicit full seal.")
-  # No recorded key means a v4 or older manifest: seal everything once to
-  # establish one, rather than trusting hashes written under unknown settings.
-  let resealAll = force or meta.sealKey.len == 0 or meta.sealKey != currentKey
+
+  # Format v6: each payload is encrypted under its own data key, and the data
+  # key travels in the entry's record, encrypted to the recipients. Adding a
+  # machine or rotating a recipient key then rewrites records and leaves every
+  # payload alone, instead of re-encrypting the whole vault.
+  #
+  # A fresh key per re-encryption rather than a reused one: a key that never
+  # outlives the bytes it protects is the cheaper thing to reason about.
+  var deks = loadDeks(repo, cfg)
+  let splitSeal = hasSplitEntries(repo)
 
   var plainHashes = initTable[string, string]()
   var todo: seq[VaultEntry] = @[]
@@ -901,7 +928,7 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
     let plainPath = resolvePath(cfg, e.path)
     let ph = sha256sum(plainPath)
     plainHashes[e.id] = ph
-    if resealAll or e.contentHash.len == 0 or e.contentHash != ph:
+    if force or e.contentHash.len == 0 or e.contentHash != ph:
       todo.add(e)
       continue
     # Plaintext matches. The blob still has to be present and intact, or a
@@ -910,19 +937,14 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
     if blob.len == 0 or not fileExists(blob) or
        e.hash.len == 0 or sha256sum(blob) != e.hash:
       todo.add(e)
+    elif keyMoved and (not deks.hasKey(e.id) or not blob.endsWith(cfg.blobExt)):
+      # The settings moved and this payload depends on them: with no data
+      # key the old recipient is inside the blob, and a blob of the other
+      # backend is one this backend cannot open.
+      todo.add(e)
     else:
       keptIds.incl(e.id)
 
-  # Format v6: each payload is encrypted under its own data key, and the data
-  # keys live in one small file encrypted to the recipients. Adding a machine
-  # or rotating a recipient key then rewrites that file and leaves every
-  # payload alone, instead of re-encrypting the whole vault.
-  #
-  # A fresh key per re-encryption rather than a reused one: the key file is
-  # small, and a key that never outlives the bytes it protects is the cheaper
-  # thing to reason about.
-  var deks = loadDeks(repo, cfg)
-  let splitSeal = hasSplitEntries(repo)
   # Which recipients may open each entry. With no `wrap` rules every entry
   # lands in one group holding the configured recipient, which is byte for
   # byte the behaviour before groups existed.
@@ -997,8 +1019,12 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       if e.hash.len > 0:
         noteBlob(repo, e.id, e.hash)
 
-    if todo.len == 0 and meta.sealKey == currentKey and hashedEntries == entries:
-      if stale.len > 0:
+    if todo.len == 0 and not keyMoved and hashedEntries == entries:
+      if selective:
+        discard
+      elif splitSeal:
+        discard retireKeyFiles(repo, cfg)
+      elif stale.len > 0:
         saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf)
       if selective:
         nvEcho(&"\nNothing to seal; {selected.len} selected file(s) already current.")
@@ -1012,8 +1038,10 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       saveManifest(repo, hashedEntries, cfg, meta.sealKey,
                    envelope = meta.envelope, splitEntries = false)
     else:
+      # `rewrap`: the fields of a kept entry are the same, and its record is
+      # still sealed to the recipients and the signer of the old settings.
       saveManifest(repo, hashedEntries, cfg, currentKey, envelope = true,
-                   knownDeks = deks, haveDeks = true)
+                   knownDeks = deks, haveDeks = true, rewrap = keyMoved)
     recordsCommitted = true
     for e in todo:
       let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
@@ -1023,14 +1051,16 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
         syncPath(dest)
     if todo.len > 0:
       syncParentDir(crypto.blobPath(repo, cfg, todo[0].id))
-    if selective and splitSeal:
-      var changedGroups: seq[string] = @[]
-      for e in todo:
-        let gid = groupOf[e.id]
-        if gid notin changedGroups:
-          changedGroups.add(gid)
-      saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf, onlyGroups = changedGroups)
-    elif not selective:
+    # The records written above carry every data key. A selected seal
+    # touches nothing beyond its entries, so a key file an older version
+    # left stays as it is until a full seal: the record's key wins over it.
+    # A key file is written only for a vault that still has a combined
+    # manifest and no records.
+    if selective:
+      discard
+    elif hasSplitEntries(repo):
+      discard retireKeyFiles(repo, cfg)
+    else:
       saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf)
   except CatchableError:
     if not recordsCommitted:
@@ -1040,6 +1070,9 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
     nvEcho(&"\nSealed {todo.len} selected file(s); {entries.len - selected.len} not selected.")
   elif keptIds.len > 0:
     nvEcho(&"\nSealed {todo.len} file(s), {keptIds.len} unchanged.")
+    if keyMoved:
+      nvEcho(&"Encryption settings changed: {keptIds.len} record(s) wrapped " &
+             "again, their payloads left as they were.")
   else:
     nvEcho(&"\nSealed {todo.len} file(s).")
 
@@ -1075,8 +1108,9 @@ proc add*(repo, path: string, cfg: GpgConfig, noGitignore = false) =
   var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   var deks = loadDeks(repo, cfg)
   addOneFile(repo, absPath, cfg, noGitignore, entries, deks)
+  saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
+                   haveDeks = true)
   persistDeks(repo, cfg, deks, entries)
-  saveManifestKeep(repo, entries, cfg, envelope = true)
   let last = entries[^1]
   nvEcho(&"  id:   {last.id}")
   nvEcho(&"  path: {last.path}")
@@ -1133,8 +1167,9 @@ proc addDir*(repo, dirPath: string, cfg: GpgConfig, noGitignore = false) =
   for filePath in filesToAdd:
     addOneFile(repo, filePath, cfg, noGitignore, entries, deks)
 
+  saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
+                   haveDeks = true)
   persistDeks(repo, cfg, deks, entries)
-  saveManifestKeep(repo, entries, cfg, envelope = true)
   nvEcho(&"\nAdded {filesToAdd.len} file(s) from directory.")
 
 proc remove*(repo, path: string, cfg: GpgConfig) =
@@ -1174,11 +1209,11 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
   if not found:
     nvRaise(&"Not in vault: {path}")
 
-  persistDeks(repo, cfg, deks, newEntries)
-  saveManifestKeep(repo, newEntries, cfg)
+  saveManifestKeep(repo, newEntries, cfg, knownDeks = deks, haveDeks = true)
   dropEntryRecord(repo, cfg, droppedId)
   dropAppendRecord(repo, cfg, droppedId)
   forgetBlob(repo, droppedId)
+  persistDeks(repo, cfg, deks, newEntries)
   nvEcho("  (local plaintext file NOT deleted)")
 
 proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
@@ -1326,8 +1361,9 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   if not found:
     nvRaise(&"Not in vault: {oldPath}")
 
-  persistDeks(repo, cfg, loadDeks(repo, cfg), entries)
-  saveManifestKeep(repo, entries, cfg)
+  let deks = loadDeks(repo, cfg)
+  saveManifestKeep(repo, entries, cfg, knownDeks = deks, haveDeks = true)
+  persistDeks(repo, cfg, deks, entries)
   nvEcho(&"  Updated manifest (blob unchanged)")
 
 proc listReport*(repo: string, cfg: GpgConfig): string =
@@ -1897,13 +1933,21 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
   if deks.len == 0:
     nvRaise("FATAL: no data keys to rewrap; this vault predates v6.\n" &
             "  Run 'nimvault seal --force' once to move it to v6.")
-  persistDeks(repo, cfg, deks, entries)
   saveSplitEntries(repo, cfg, entries, deks, force = true)
+  persistDeks(repo, cfg, deks, entries)
 
   var enveloped = 0
   for e in entries:
     if deks.hasKey(e.id):
       enveloped.inc
+  if enveloped == entries.len and meta.unopened == 0:
+    # Every record now names the current recipients and signer, so the stub
+    # records the seal key that goes with them. Left at the old key, the next
+    # seal would wrap every record a second time. With an entry that has no
+    # data key the old key stays: that payload still names the old recipient,
+    # and the next seal has to see the difference to re-encrypt it.
+    saveManifest(repo, entries, cfg, sealKey(cfg), envelope = true,
+                 knownDeks = deks, haveDeks = true)
   nvEcho(&"\nRewrapped {deks.len} data key(s); {enveloped} of {entries.len} " &
          "entries are enveloped.")
   if enveloped < entries.len:

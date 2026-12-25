@@ -591,11 +591,16 @@ proc loadManifest*(repo: string, verifySig = false,
 proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
                    sealKey = "", envelope = false,
                    knownDeks: DekTable = initTable[string, string](),
-                   haveDeks = false, splitEntries = true) =
+                   haveDeks = false, splitEntries = true, rewrap = false) =
   ## Serialize entries (v4: blob hash, kind, plaintext content hash) and encrypt.
   ## A non-empty `sealKey` records what the blobs are encrypted to (v5), which
   ## is what lets a later `seal` skip unchanged files without going stale
   ## across a recipient change.
+  ##
+  ## `rewrap` writes every split record again although its fields match. A
+  ## record names its recipients and its signer in the ciphertext, not in the
+  ## fields, so a change of either leaves the fields equal and still owes a
+  ## new record.
   ensureVaultDir(repo)
   let work = privateWorkDir()
   let plainPath = work / "manifest.plain"
@@ -612,7 +617,7 @@ proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
     # when it is missing or the seal key changed.
     let existing = loadManifestMeta(repo, cfg = cfg)
     let deks = if haveDeks: knownDeks else: loadDeks(repo, cfg)
-    saveSplitEntries(repo, cfg, entries, deks)
+    saveSplitEntries(repo, cfg, entries, deks, force = rewrap)
     if existing.sealKey == sealKey and findManifest(repo, cfg).len > 0 and
        existing.envelope:
       discardPrivate(work)
@@ -642,12 +647,20 @@ proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
   publishSigned(cfg, tmpEnc, encPath)
 
 proc saveManifestKeep*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
-                       envelope = false) =
+                       envelope = false,
+                       knownDeks: DekTable = initTable[string, string](),
+                       haveDeks = false) =
   ## Rewrite the entry list without dropping the seal key or the envelope
   ## mark. add/rm/mv/addDir used to call `saveManifest` with the defaults
   ## and so forced the next seal to re-encrypt every blob.
+  ##
+  ## `knownDeks` with `haveDeks` hands over the data keys the caller holds,
+  ## the key of a payload it has just written among them. Without it the keys
+  ## are read back from the vault, which finds a new one only if something
+  ## else stored it first.
   let meta = loadManifestMeta(repo, cfg = cfg)
-  saveManifest(repo, entries, cfg, meta.sealKey, meta.envelope or envelope)
+  saveManifest(repo, entries, cfg, meta.sealKey, meta.envelope or envelope,
+               knownDeks = knownDeks, haveDeks = haveDeks)
 
 proc blobIndexPath(repo: string): string =
   vaultDir(repo) / BlobIndexName
