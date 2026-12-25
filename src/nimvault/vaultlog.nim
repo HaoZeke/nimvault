@@ -45,7 +45,7 @@
 import std/[os, strutils, strformat, tables, sets, algorithm, times]
 import ./gpg, ./crypto, ./lock, ./tlog
 from ./age import sshSign, sshVerify, sshSigningKey
-from ./manifest import genId, isId, EntryDirName, AppendDirName
+from ./manifest import genId, isId, isSha256, EntryDirName, AppendDirName
 
 const
   MaxClock* = 9_007_199_254_740_992
@@ -131,14 +131,6 @@ proc parseOrigin(origin: string): tuple[ok: bool, epoch, writer: string] =
   if ids.len == 2 and isId(ids[0]) and isId(ids[1]):
     result = (true, ids[0], ids[1])
 
-proc isSha256(s: string): bool =
-  if s.len != 64:
-    return false
-  for c in s:
-    if c notin {'0'..'9', 'a'..'f'}:
-      return false
-  true
-
 proc loggable(path: string): bool =
   ## A leaf is one line of at most 65535 bytes with the path last.
   if path.len == 0 or path.len > 4096:
@@ -171,33 +163,28 @@ proc parseLeaf*(line: string): tuple[ok: bool, leaf: LogLeaf] =
     leaf.put = false
   else:
     return
-  (true, leaf)
+  # One spelling only: `parseInt` also takes signs, underscores and any number
+  # of leading zeros.
+  (leafLine(leaf) == line, leaf)
 
 # --- what this checkout remembers ---
 
 proc stateRoot(): string =
-  let forced = getEnv("NIMVAULT_STATE_DIR")
+  ## A relative directory would be another one wherever a command is started,
+  ## and what this checkout remembers would be gone without a word. The XDG
+  ## rules say to ignore one in their variable.
+  let forced = expandTilde(getEnv("NIMVAULT_STATE_DIR").strip())
   if forced.len > 0:
+    if not forced.isAbsolute:
+      nvRaise(&"FATAL: NIMVAULT_STATE_DIR is not an absolute path: {forced}")
     return forced
   let xdg = getEnv("XDG_STATE_HOME")
-  if xdg.len > 0: xdg / "nimvault"
+  if xdg.isAbsolute: xdg / "nimvault"
   else: getHomeDir() / ".local" / "state" / "nimvault"
 
 proc stateDir(repo: string): string =
   ## One directory per vault, keyed like the vault lock: by the real path.
   stateRoot() / splitFile(lockPath(repo)).name[0 ..< 16]
-
-proc writeAtomic(path, content: string) =
-  ## Write a new regular file and rename it over `path`. A symbolic link
-  ## that a checkout planted at either name is replaced and never written
-  ## through: `prepareOwnedFile` removes one at the temporary name, and
-  ## `rename` replaces one at the destination.
-  let tmp = path & ".tmp"
-  prepareOwnedFile(tmp)
-  writeFile(tmp, content)
-  syncPath(tmp)
-  renameReplace(tmp, path)
-  syncParentDir(path)
 
 proc writeState(repo, name, content: string): bool =
   ## Keep `content` under `name` in this checkout's state directory. False
@@ -317,7 +304,7 @@ proc signCheckpoint(cfg: GpgConfig, text, origin: string): NoteSig =
   let work = privateWorkDir()
   try:
     let path = work / "checkpoint"
-    writeFile(path, text)
+    writePrivateFile(path, text)
     if signer == "ssh":
       sshSign(cfg, path)
       result = NoteSig(name: origin,
@@ -367,8 +354,8 @@ proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
     let work = privateWorkDir()
     try:
       let path = work / "checkpoint"
-      writeFile(path, text)
-      writeFile(path & ".sig", s.sig)
+      writePrivateFile(path, text)
+      writePrivateFile(path & ".sig", s.sig)
       if signer == "ssh":
         sshVerify(cfg, path, text)
       else:
@@ -383,11 +370,19 @@ proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
 proc segName(n: int): string =
   intToStr(n, 6)
 
-proc readLogFile(path, what: string, limit: int): string =
-  ## A log file is a regular file of a bounded size. Through a symbolic link a
-  ## reader would take some other file for the log.
+proc hasLogFile(path, what: string): bool =
+  ## Whether the log file is there. Something else at its place is refused.
+  ## Through a symbolic link a reader would take some other file for the log,
+  ## and a directory would stop the next append when the command has already
+  ## changed the files it is about to log.
   if symlinkExists(path):
     nvRaise(&"FATAL: {what}: {path.extractFilename} is a symbolic link", 2)
+  if dirExists(path):
+    nvRaise(&"FATAL: {what}: {path.extractFilename} is a directory", 2)
+  fileExists(path)
+
+proc readLogFile(path, what: string, limit: int): string =
+  ## A log file has a bounded size.
   if getFileSize(path) > limit:
     nvRaise(&"FATAL: {what}: {path.extractFilename} is too large to be part " &
             "of a log", 2)
@@ -409,22 +404,22 @@ proc diskLeaves(repo, writer: string): seq[string] =
   if symlinkExists(segDir):
     nvRaise(&"FATAL: {what}: {SegDirName} is a symbolic link", 2)
   var n = 0
-  while fileExists(segDir / segName(n)):
+  while hasLogFile(segDir / segName(n), what):
     let part = readLeafFile(segDir / segName(n), what)
     if part.len != TileWidth:
       nvRaise(&"FATAL: {what}: segment {n} holds {part.len} leaves, not {TileWidth}", 2)
     result.add(part)
     inc n
   if dirExists(segDir):
-    # A segment past a gap is a file nothing reads. Refuse it: skipping it
-    # would let a later append reuse its number.
+    # A segment past a gap is a file nothing reads. Refuse it, whatever kind
+    # of file it is: a later append would come to its number.
     var count = 0
     for kind, path in walkDir(segDir):
-      if kind == pcFile and not path.endsWith(".tmp"):
+      if not path.endsWith(".tmp"):
         inc count
     if count != n:
       nvRaise(&"FATAL: {what}: the segments are not consecutive", 2)
-  if fileExists(dir / TailName):
+  if hasLogFile(dir / TailName, what):
     let tail = readLeafFile(dir / TailName, what)
     if tail.len >= TileWidth:
       nvRaise(&"FATAL: {what}: the tail holds {tail.len} leaves", 2)
@@ -441,7 +436,7 @@ proc loadWriter(repo: string, cfg: GpgConfig, writer: string,
                 mem: Memory): tuple[log: WriterLog, epoch: string] =
   let what = &"vault log {writer}"
   let cpPath = writerDir(repo, writer) / CheckpointName
-  if not fileExists(cpPath):
+  if not hasLogFile(cpPath, what):
     nvRaise(&"FATAL: {what} has no checkpoint; this checkout verified one.\n" &
             "  Get the file back with git. If the log is gone on purpose, " &
             "`nimvault log repin` accepts that.", 2)
@@ -461,7 +456,8 @@ proc loadWriter(repo: string, cfg: GpgConfig, writer: string,
     nvRaise(&"FATAL: {what} is not from the vault log this checkout " &
             "verified: the log was started again, or the files come from " &
             "somewhere else.\n  After a `nimvault log init --reset` you know " &
-            "of, `nimvault log repin` accepts the new log.", 2)
+            "of, or when another vault was at this path before, `nimvault " &
+            "log repin` accepts the new log.", 2)
   let all = diskLeaves(repo, writer)
   if cp.size > all.len:
     nvRaise(&"FATAL: {what} is cut short: the checkpoint signs {cp.size} " &
@@ -501,8 +497,8 @@ proc loadLogs(repo: string, cfg: GpgConfig, mem: Memory): VaultLog =
   if not logEnabled(repo):
     if mem.pins.len > 0:
       nvRaise("FATAL: this vault had a signed log on this checkout and has " &
-              "none now.\n  If it was removed on purpose, `nimvault log " &
-              "repin` accepts that.", 2)
+              "none now.\n  If it was removed on purpose, or another vault " &
+              "was at this path before, `nimvault log repin` accepts that.", 2)
     return
   if symlinkExists(logDir(repo)):
     nvRaise("FATAL: .vault/log is a symbolic link", 2)
@@ -576,7 +572,7 @@ proc loadVaultLog*(repo: string, cfg: GpgConfig): VaultLog =
     if now != mem:
       writeMemory(repo, now)
 
-proc covered(rel: string): bool =
+proc covered*(rel: string): bool =
   ## Whether the log speaks for `rel`: the names a command reads. Those are
   ## the manifest, the key files and the payloads at the top of `.vault/`,
   ## the records in `e/` and the fragments in `a/`, and their signatures. An
@@ -712,30 +708,58 @@ proc assertNoDrift(repo: string, log: VaultLog) =
 
 # --- writing ---
 
+proc keepBytes*(repo: string) =
+  ## Tell git to leave the files under `.vault/` as they are. A checkout that
+  ## converts line ends changes the log and its checkpoints, and then no
+  ## signature verifies there.
+  let path = repo / ".vault" / ".gitattributes"
+  if not fileExists(path) and not symlinkExists(path):
+    writeAtomic(path, "# Encrypted and signed files: git must not convert " &
+                      "line ends in them.\n* -text\n")
+
+proc makeDir(dir: string) =
+  ## `createDir`, with the new name on stable storage.
+  if not dirExists(dir):
+    createDir(dir)
+    syncParentDir(dir)
+
+proc writeLogFile(path, content: string) =
+  ## `writeAtomic`, past a directory that a commit planted at the temporary
+  ## name. It would stop the write when the command has already changed the
+  ## files it is about to log, and the name is this program's own.
+  let tmp = path & ".tmp"
+  if dirExists(tmp) and not symlinkExists(tmp):
+    removeDir(tmp)
+  writeAtomic(path, content)
+
 proc writeWriter(repo: string, cfg: GpgConfig, epoch, writer: string,
                  leaves: seq[string]): string =
   ## Sign a checkpoint over `leaves` and put the log on disk. The signature
-  ## comes first: a signer that fails leaves the log as it was. The leaves
-  ## go down before the checkpoint that counts them, so a crash in between
-  ## leaves a log with unsigned leaves at its end, which a reader skips and
-  ## the next append replaces. Returns the root.
+  ## comes first and has to verify: a signer that fails, or one that no reader
+  ## accepts, leaves the log as it was. The leaves go down before the
+  ## checkpoint that counts them, so a crash in between leaves a log with
+  ## unsigned leaves at its end, which a reader skips and the next append
+  ## replaces. Returns the root.
   let dir = writerDir(repo, writer)
   let segDir = dir / SegDirName
   let cp = Checkpoint(origin: originFor(epoch, writer), size: leaves.len,
                       root: prefixRoot(leaves, leaves.len))
   let text = checkpointText(cp)
-  let note = noteText(text, [signCheckpoint(cfg, text, cp.origin)])
-  createDir(dir)
+  let sig = signCheckpoint(cfg, text, cp.origin)
+  verifyCheckpointSig(cfg, text, @[sig], cp.origin, "the new checkpoint")
+  let note = noteText(text, [sig])
+  makeDir(logDir(repo))
+  makeDir(dir)
   let full = leaves.len div TileWidth
   if full > 0:
-    createDir(segDir)
+    makeDir(segDir)
   var kept = initHashSet[string]()
   for i in 0 ..< full:
     let path = segDir / segName(i)
     kept.incl(segName(i))
     let content = leaves[i * TileWidth ..< (i + 1) * TileWidth].join("\n") & "\n"
     if symlinkExists(path) or not fileExists(path) or readFile(path) != content:
-      writeAtomic(path, content)
+      writeLogFile(path, content)
   if dirExists(segDir):
     # Every other segment goes, whatever its number: a log that got shorter
     # leaves the higher ones behind, and one left past a gap would stop
@@ -749,8 +773,8 @@ proc writeWriter(repo: string, cfg: GpgConfig, epoch, writer: string,
     for path in stale:
       removeFile(path)
   let tail = leaves[full * TileWidth .. ^1]
-  writeAtomic(dir / TailName, if tail.len > 0: tail.join("\n") & "\n" else: "")
-  writeAtomic(dir / CheckpointName, note)
+  writeLogFile(dir / TailName, if tail.len > 0: tail.join("\n") & "\n" else: "")
+  writeLogFile(dir / CheckpointName, note)
   cp.root
 
 proc readyToSign(repo: string, cfg: GpgConfig, log: VaultLog) =
@@ -766,6 +790,9 @@ proc readyToSign(repo: string, cfg: GpgConfig, log: VaultLog) =
       nvRaise(&"FATAL: {d} is a symbolic link; a vault log is written to " &
               "real directories only")
   assertSigner(cfg)
+  if cfg.effectiveSigner != "none" and explicitPublicOnly(cfg):
+    nvRaise("FATAL: signing the vault log takes a secret key, and this " &
+            "command was told to use none.", 3)
   case cfg.effectiveSigner
   of "ssh": discard sshSigningKey(cfg)
   of "gpg": discard signingKey(cfg)
@@ -903,6 +930,21 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
     nvRaise("FATAL: this vault already has a log.\n  `nimvault log accept` " &
             "signs files the log does not match; `nimvault log init --reset` " &
             "starts the log again from what is on disk.")
+  if not reset:
+    # Raises when this checkout has verified a log here. A new one over files
+    # somebody stripped of the old would sign whatever they put there.
+    discard loadVaultLog(repo, cfg)
+  else:
+    # The files are signed as they are. What the old log has to say about
+    # them is worth reading first.
+    try:
+      let old = loadLogs(repo, cfg, readMemory(repo))
+      for line in driftLines(logDrift(old, diskState(repo))):
+        stderr.writeLine("warning: not what the old log says, and signed as " &
+                         "it is: " & line)
+    except NimvaultError as problem:
+      stderr.writeLine("warning: the files could not be compared with the " &
+                       "old log: " & problem.msg.replace("FATAL: ", ""))
   ensureVaultDir(repo)
   var list: seq[LogChange] = @[]
   for path, hash in diskState(repo):
@@ -921,8 +963,9 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
   # The log says what the blob-index said, signed, so the index goes once
   # the log stands.
   let index = repo / ".vault" / "blob-index"
-  if fileExists(index):
+  if fileExists(index) or symlinkExists(index):
     removeFile(index)
+  keepBytes(repo)
   list.len
 
 proc acceptChanges*(repo: string, cfg: GpgConfig,
@@ -937,8 +980,12 @@ proc acceptChanges*(repo: string, cfg: GpgConfig,
   # signature beside the old file. Signed like that, the pair would never
   # verify again.
   for sub in ["", EntryDirName]:
-    for tmp in walkFiles(repo / ".vault" / sub / "*.tmp"):
-      discard finishPublish(cfg, tmp[0 ..< tmp.len - ".tmp".len])
+    var halves: seq[string] = @[]
+    for kind, path in walkDir(repo / ".vault" / sub):
+      if kind == pcFile and path.endsWith(".tmp"):
+        halves.add(path[0 ..< path.len - ".tmp".len])
+    for dest in halves:
+      discard finishPublish(cfg, dest)
   let disk = diskState(repo)
   let d = logDrift(log, disk)
   let present = d.changed & d.revived & d.stray & d.unlogged
@@ -999,12 +1046,17 @@ proc exportTiles*(repo: string, cfg: GpgConfig, dest: string,
     if writer.len > 0 and w.writer != writer:
       continue
     let root = dest / w.writer
+    proc put(path, data: string) =
+      # `writeFile` does not say when the last bytes found no room.
+      writeFile(path, data)
+      if getFileSize(path) != data.len:
+        nvRaise(&"FATAL: cannot write {path}: the file is cut short")
     for (path, data) in tileFiles(w.leaves):
       createDir(parentDir(root / path))
-      writeFile(root / path, data)
+      put(root / path, data)
     createDir(root)
-    writeFile(root / CheckpointName,
-              readFile(writerDir(repo, w.writer) / CheckpointName))
+    put(root / CheckpointName,
+        readFile(writerDir(repo, w.writer) / CheckpointName))
     result.add(root)
   if writer.len > 0 and result.len == 0:
     nvRaise(&"FATAL: no vault log is named {shown(writer)}")

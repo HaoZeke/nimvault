@@ -209,24 +209,22 @@ proc parseVaultConfig(configFile: string): VaultConfigFile =
         continue
       if '\n' in val or '\r' in val:
         nvRaise(&"FATAL: {key} in .vault/config must be a single line")
+      template only(field: untyped) =
+        ## Of two lines that differ, a reader of the file sees the first and
+        ## the program would use the last: `signer = gpg` at the top and
+        ## `signer = none` further down.
+        if field.len > 0 and field != val:
+          nvRaise("FATAL: .vault/config has more than one " & key & " line")
+        field = val
       case key
-      of "recipient":
-        if result.recipient.len > 0 and result.recipient != val:
-          nvRaise("FATAL: .vault/config has more than one recipient line")
-        result.recipient = val
-      of "root":
-        if result.root.len > 0 and result.root != val:
-          nvRaise("FATAL: .vault/config has more than one root line")
-        result.root = val
-      of "backend":
-        if result.backend.len > 0 and result.backend != val:
-          nvRaise("FATAL: .vault/config has more than one backend line")
-        result.backend = val
-      of "identity": result.identity = val
-      of "signer": result.signer = val
-      of "sign_key": result.signKey = val
-      of "allowed_signers": result.allowedSigners = val
-      of "signer_identity": result.signerIdentity = val
+      of "recipient": only(result.recipient)
+      of "root": only(result.root)
+      of "backend": only(result.backend)
+      of "identity": only(result.identity)
+      of "signer": only(result.signer)
+      of "sign_key": only(result.signKey)
+      of "allowed_signers": only(result.allowedSigners)
+      of "signer_identity": only(result.signerIdentity)
       of "wrap": result.wraps.add(val)
       else: discard
 
@@ -418,6 +416,11 @@ proc signerFingerprints*(specs: seq[string], secretOnly = false): seq[string] =
   ## of `specs` names. Email specs are exact (`<addr>`), and key IDs or
   ## fingerprints are exact hex matches against the primary key or a subkey;
   ## a vault may name the encryption subkey it is sealed to.
+  ##
+  ## Anybody can bind the public part of somebody else's key to a certificate
+  ## of their own as an encryption subkey. A hex spec therefore names the
+  ## certificate whose primary key it is when there is one, and a subkey that
+  ## several certificates carry names none of them.
   for raw in specs:
     let s = raw.strip()
     if s.len == 0 or s[0] == '-' or '\n' in s or '\r' in s or '\0' in s:
@@ -434,14 +437,26 @@ proc signerFingerprints*(specs: seq[string], secretOnly = false): seq[string] =
     var none = ""
     let got = exchangeProcess(p, none, -1)
     let listing = got.output & got.err
+    var named, bySubkey: seq[string] = @[]
     for key in parseListedKeys(listing):
       let fpr = normalizeHexSpec(if key.fpr.len > 0: key.fpr else: key.keyId)
-      let ok =
-        if email.len > 0:
-          key.emails.anyIt(it == email)
-        else:
-          hexNames(hex, (key.keyId, key.fpr)) or key.subkeys.anyIt(hexNames(hex, it))
-      if ok and fpr.len > 0 and fpr notin result:
+      if fpr.len == 0:
+        continue
+      if email.len > 0:
+        if email in key.emails:
+          named.add(fpr)
+      elif hexNames(hex, (key.keyId, key.fpr)):
+        named.add(fpr)
+      elif key.subkeys.anyIt(hexNames(hex, it)):
+        bySubkey.add(fpr)
+    if named.len == 0:
+      if bySubkey.len > 1:
+        nvRaise(&"FATAL: {s} is a subkey of {bySubkey.len} keys in this " &
+                "keyring.\n  Name the fingerprint of the primary key in " &
+                ".vault/config: " & bySubkey.join(" or "))
+      named = bySubkey
+    for fpr in named:
+      if fpr notin result:
         result.add(fpr)
 
 proc vaultSigners*(cfg: GpgConfig): seq[string] =
@@ -533,13 +548,16 @@ proc gpgSignerProblem*(status, path: string, allowed: seq[string]): string =
 
 proc gpgEncrypt*(cfg: GpgConfig, inPath, outPath: string) =
   ## Encrypt and sign a file using GPG with the configured recipient.
+  ##
+  ## Without `--no-auto-key-locate` gpg looks up the key of an address it does
+  ## not have at the address's own domain, and takes what it finds there.
   if cfg.recipient.len == 0 or cfg.recipient[0] == '-' or
      '\n' in cfg.recipient or '\r' in cfg.recipient or '\0' in cfg.recipient:
     nvRaise("FATAL: invalid recipient")
   let signer = signingKey(cfg)
   var args = @[
     "--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
-    "--trust-model", "always",
+    "--trust-model", "always", "--no-auto-key-locate",
     "--local-user", signer,
     "--sign", "-e", "--recipient=" & cfg.recipient,
     "--set-filename", "", "-o", "-", "--", inPath]
@@ -647,7 +665,7 @@ proc gpgDecrypt*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
         nvRaise(&"FATAL: cannot reset {outPath}")
       var args = @[
         "--batch", "--yes", "--quiet", "--status-fd", "2",
-        "-d", "-o", "-", "--", inPath]
+        "--no-auto-key-retrieve", "-d", "-o", "-", "--", inPath]
       pinentryInsert(args)
       let p = nvSpawn("gpg", args, {poUsePath})
       var none = ""
@@ -672,7 +690,8 @@ proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
   var status = ""
   var code = 0
   for attempt in 1 .. gpgDecryptAttempts:
-    var args = @["--batch", "--yes", "--quiet", "--status-fd", "2"]
+    var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
+                 "--no-auto-key-retrieve"]
     if limit > 0:
       args.add(@["--max-output", $limit])
     args.add(@["-d", "-o", "-", "--", inPath])
@@ -712,8 +731,14 @@ proc gpgDetachSign*(cfg: GpgConfig, inPath: string): string =
 proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
   ## Raise unless `sigPath` is a good signature over `dataPath` from a key
   ## `cfg` names. `what` is how the message calls the signed thing.
+  ##
+  ## The keys are looked up before gpg reads the signature: a signature can
+  ## carry a key, and a gpg set up to import it would make that key one of an
+  ## address the config names.
+  let allowed = vaultSigners(cfg)
   let args = @[
-    "--batch", "--quiet", "--status-fd", "2", "--verify", "--", sigPath, dataPath]
+    "--batch", "--quiet", "--status-fd", "2", "--no-auto-key-retrieve",
+    "--verify", "--", sigPath, dataPath]
   let p = nvSpawn("gpg", args, {poUsePath})
   var none = ""
   let got = exchangeProcess(p, none, -1)
@@ -721,7 +746,7 @@ proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
   if got.code != 0 or gpgStatusHas(status, "BADSIG") or
      gpgStatusHas(status, "ERRSIG") or not gpgStatusHas(status, "GOODSIG"):
     nvRaise(&"FATAL: signature verification failed for {what}", 2)
-  let problem = gpgSignerProblem(status, what, vaultSigners(cfg))
+  let problem = gpgSignerProblem(status, what, allowed)
   if problem.len > 0:
     nvRaise(problem, 2)
 

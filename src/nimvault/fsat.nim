@@ -86,10 +86,12 @@ proc overwriteFd*(fd: cint) =
   discard fsync(fd)
 
 type Drain* = object
-  ## One child whose stdout goes into `outFd` (-1 discards it) and whose
-  ## stderr is kept in `err`.
+  ## One child whose stdout goes into `outFd` (-1 for none), and into `output`
+  ## with `keep`, and whose stderr is kept in `err`.
   p*: Process
   outFd*: cint
+  keep*: bool
+  output*: string
   err*: string
   head*: string    ## first bytes of stdout, at most two
   writeErr*: cint  ## errno of a write to `outFd` that failed, else 0
@@ -142,6 +144,10 @@ proc drain*(jobs: var openArray[Drain]) =
         while jobs[i].head.len < 2 and j < n:
           jobs[i].head.add(buf[j])
           inc j
+        if jobs[i].keep:
+          let at = jobs[i].output.len
+          jobs[i].output.setLen(at + n)
+          copyMem(addr jobs[i].output[at], addr buf[0], n)
         if jobs[i].outFd >= 0 and jobs[i].writeErr == 0:
           jobs[i].writeErr = writeAll(jobs[i].outFd, addr buf[0], n)
   for i in 0 .. jobs.high:

@@ -4,7 +4,7 @@
 ## Parallel GPG via startProcess with direct invocation (no shell).
 
 import std/[os, osproc, strutils, strformat, streams, terminal, sets, sequtils,
-            tables, posix, json, algorithm]
+            tables, posix, json, algorithm, options, strtabs]
 import ./gpg, ./manifest, ./crypto, ./lock, ./dek, ./fsat, ./vaultlog
 from ./tlog import toHexLower, shown
 # NimvaultError, nvRaise, nvQuiet from gpg
@@ -404,12 +404,138 @@ proc gitignorePattern(rel: string): string =
     result = result[0 ..< ^1] & "\\ "
 
 proc toAbs(cfg: GpgConfig, path: string): string =
-  ## Resolve a user-supplied path the way `add`, `rm` and `get` already do, so
-  ## every command accepts the same spellings of the same file.
-  if path.isAbsolute: path
-  elif path.startsWith("~/"): expandHome(path)
-  elif cfg.root.len > 0: cfg.root / path
-  else: expandHome(path)
+  ## The absolute path a user-supplied one names. Every command takes it from
+  ## here, so all of them accept the same spellings of the same file.
+  absolutePath(
+    if path.isAbsolute: path
+    elif path.startsWith("~/"): expandHome(path)
+    elif cfg.root.len > 0: cfg.root / path
+    else: path)
+
+proc spelled(cfg: GpgConfig, path: string): string =
+  ## The one spelling of the file a manifest path names.
+  normalizedPath(absolutePath(resolvePath(cfg, path)))
+
+type Twins = tuple[path, first, second: string]
+
+proc findTwins(cfg: GpgConfig, entries: seq[VaultEntry]): seq[Twins] =
+  ## Entries that name one file. Two machines that both add it write two
+  ## records, and a merge keeps both.
+  var seen = initTable[string, string]()
+  for e in entries:
+    let path = spelled(cfg, e.path)
+    if path in seen:
+      result.add((e.path, seen[path], e.id))
+    else:
+      seen[path] = e.id
+
+proc refuseTwins(cfg: GpgConfig, entries: seq[VaultEntry]) =
+  ## Which of two entries is the file only somebody who looks can tell.
+  for t in findTwins(cfg, entries):
+    nvRaise(&"FATAL: ambiguous vault path: {t.path}\n" &
+            &"  The entries {t.first} and {t.second} both name it; it was " &
+            "added twice.\n  With the right file on disk, `nimvault rm` takes " &
+            "both out and `nimvault add` puts it back.")
+
+proc gitCapture(repo: string, args: seq[string],
+                there = false): tuple[outp: string, code: int] =
+  ## With `there` git looks for the repository from `repo` on. A hook runs with
+  ## variables that name the repository and the index of its own command, which
+  ## a scan of that index wants and a question about another tree does not.
+  let env = childEnv()
+  if there:
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                 "GIT_PREFIX"]:
+      env.del(name)
+  let p = startProcess("git", args = @["-C", repo, "--no-pager"] & args,
+                       env = env, options = {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  (got.output, got.code)
+
+proc gitMust(repo: string, args: seq[string]): string =
+  let got = gitCapture(repo, args)
+  if got.code != 0:
+    nvRaise("FATAL: git " & args.join(" ") & " failed")
+  got.outp
+
+proc splitZ(s: string): seq[string] =
+  for part in s.split('\0'):
+    if part.len > 0:
+      result.add(part)
+
+proc canonicalPath(path: string): string =
+  ## `path` with the symlinks in its directories resolved, so a vaulted file
+  ## and the same file named through another spelling of a directory match.
+  let abs = normalizedPath(absolutePath(path))
+  try:
+    resolvedParentForWrite(abs) / abs.extractFilename
+  except CatchableError:
+    abs
+
+proc pathInRepo(repo, path: string): string =
+  ## `path` relative to the vault's repository, or "" when it lies elsewhere.
+  ## Links in its directories are resolved: git knows the file by its real
+  ## place.
+  let base = resolvedBase(repo)
+  let real = canonicalPath(path)
+  if real != base and insideBase(base, real): relativePath(real, base)
+  else: ""
+
+proc workTreeOf(path: string): string =
+  ## The git work tree that holds `path`, or "": the nearest directory above it
+  ## that has a `.git`.
+  var dir = path.parentDir
+  while dir.len > 0:
+    if dirExists(dir / ".git") or fileExists(dir / ".git"):
+      return dir
+    dir = dir.parentDir
+
+proc gitListed(cfg: GpgConfig, entries: seq[VaultEntry],
+               args: seq[string]): seq[string] =
+  ## The files of `entries` that `git ls-files` names when it is given `args`,
+  ## each asked for in the work tree that holds it: the root of a vault can be
+  ## another repository than the one the vault is in.
+  if findExe("git").len == 0:
+    return
+  var inTree = initTable[string, seq[string]]()
+  for e in entries:
+    let real = canonicalPath(resolvePath(cfg, e.path))
+    let tree = workTreeOf(real)
+    if tree.len > 0:
+      inTree.mgetOrPut(tree, @[]).add(relativePath(real, tree))
+  for tree, paths in inTree:
+    for first in countup(0, paths.high, 256):
+      let batch = paths[first .. min(first + 255, paths.high)]
+      let got = gitCapture(tree, @["--literal-pathspecs", "ls-files", "-z"] &
+                                 args & @["--"] & batch, there = true)
+      if got.code != 0:
+        # No repository after all, or one git does not read for this user.
+        break
+      let listed = toHashSet(splitZ(got.outp))
+      for path in batch:
+        if path in listed:
+          result.add(tree / path)
+  result.sort()
+
+proc refuseTracked(cfg: GpgConfig, entries: seq[VaultEntry]) =
+  ## Stop when git tracks a file the vault keeps. Whoever can push can add one
+  ## at such a path, and a pull puts it over the ignored plaintext without a
+  ## word: `seal` would then sign what they wrote, and what `unseal` puts
+  ## there goes into the next commit.
+  let bad = gitListed(cfg, entries, @[])
+  if bad.len > 0:
+    nvRaise(&"FATAL: git tracks {bad.len} file(s) this vault keeps:\n  " &
+            bad.mapIt(shown(it)).join("\n  ") &
+            "\n  A pull may have put them there, and the next commit would " &
+            "publish the plaintext.\n  Look at what they hold, then run " &
+            "`git rm --cached -- PATH`.")
+
+proc warnUnignored(cfg: GpgConfig, entries: seq[VaultEntry]) =
+  ## Name the plaintext that `git add .` would pick up. `add` writes the
+  ## ignore line where it runs, and a merge can lose it.
+  for path in gitListed(cfg, entries, @["-o", "--exclude-standard"]):
+    stderr.writeLine(&"WARNING: {shown(path)} is NOT gitignored")
 
 proc selectEntries(cfg: GpgConfig, entries: seq[VaultEntry],
                    only: seq[string]): seq[VaultEntry] =
@@ -420,11 +546,11 @@ proc selectEntries(cfg: GpgConfig, entries: seq[VaultEntry],
   ## caller asked for something specific; unsealing zero files and reporting
   ## success would look identical to having done the work.
   for sel in only:
-    let abs = toAbs(cfg, sel)
+    let abs = normalizedPath(toAbs(cfg, sel))
     let prefix = abs & "/"
     var matched = 0
     for e in entries:
-      let resolved = resolvePath(cfg, e.path)
+      let resolved = spelled(cfg, e.path)
       if resolved == abs or resolved.startsWith(prefix):
         if not result.anyIt(it.id == e.id):
           result.add(e)
@@ -436,24 +562,14 @@ proc selectSealEntries(cfg: GpgConfig, entries: seq[VaultEntry],
                        only: seq[string]): seq[VaultEntry] =
   ## Seal selectors name exact tracked files, never directory subtrees.
   ## Resolve all selectors before reading plaintext or replacing any blob.
-  var trackedPaths = initHashSet[string]()
-  for entry in entries:
-    let path = normalizedPath(absolutePath(resolvePath(cfg, entry.path)))
-    if path in trackedPaths:
-      nvRaise(&"FATAL: ambiguous vault path: {path}")
-    trackedPaths.incl(path)
+  refuseTwins(cfg, entries)
   for sel in only:
     if sel.len == 0:
       nvRaise("FATAL: seal requires a non-empty file path")
-    let abs = normalizedPath(absolutePath(toAbs(cfg, sel)))
-    var matches: seq[VaultEntry] = @[]
-    for e in entries:
-      if normalizedPath(absolutePath(resolvePath(cfg, e.path))) == abs:
-        matches.add(e)
+    let abs = normalizedPath(toAbs(cfg, sel))
+    let matches = entries.filterIt(spelled(cfg, it.path) == abs)
     if matches.len == 0:
       nvRaise(&"Not in vault: {sel} (seal accepts exact file paths)")
-    if matches.len != 1:
-      nvRaise(&"FATAL: ambiguous vault path: {sel}")
     let entry = matches[0]
     if not isPathSafe(cfg, entry.path):
       nvRaise(&"FATAL: unsafe path in manifest: {entry.path}")
@@ -550,22 +666,23 @@ proc discardPendingUnlessRecorded(repo: string, cfg: GpgConfig,
                                   paths: seq[string]) =
   ## Drop pending ciphertext the record does not name. A record that already
   ## names it is the durable copy; the next write renames the file into place.
-  ## When the records cannot be read, leave every pending file for that write.
-  var named = initHashSet[string]()
-  var known = true
+  ## When the records cannot be read, leave every pending file for that write,
+  ## and also one whose own record does not open here: a command may seal an
+  ## entry to a group this machine is not in.
+  var named, opened, recorded = initHashSet[string]()
   try:
+    recorded = splitRecordIds(repo)
     for ent in loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg):
+      opened.incl(ent.id)
       if ent.hash.len > 0:
         named.incl(ent.id & "\t" & ent.hash)
   except CatchableError:
-    known = false
-  if not known:
     return
   for pend in paths:
-    if not fileExists(pend):
+    let id = pendingId(pend)
+    if not fileExists(pend) or (id in recorded and id notin opened):
       continue
-    let key = pendingId(pend) & "\t" & sha256sum(pend)
-    if key notin named:
+    if id & "\t" & sha256sum(pend) notin named:
       try: removeFile(pend) except CatchableError: discard
 
 proc publishAll(repo: string, cfg: GpgConfig, ids: seq[string]) =
@@ -586,7 +703,7 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   ##
   ## The payload gets its pending name, as in `seal`: with no record yet, one
   ## under its live name would be an orphan for as long as nobody runs `gc`.
-  ## `saveAdded` gives it the live one.
+  ## `addFiles` gives it the live one.
   for e in entries:
     if samePath(resolvePath(cfg, e.path), absPath):
       nvRaise(&"Already in vault: {storePath(cfg, absPath, repo)}")
@@ -609,19 +726,28 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   entries.add((id, storedPath, sha256sum(pend), ekFile, sha256sum(absPath)))
   nvEcho(&"  {storedPath}")
 
+proc allDeks(repo: string, cfg: GpgConfig, verified: DekTable): DekTable =
+  ## Every data key this machine can open. The ones a verified load took from
+  ## the records come before what is on disk by now.
+  result = loadDeks(repo, cfg)
+  for id, key in verified:
+    result[id] = key
+
 proc addFiles(repo: string, cfg: GpgConfig, vlog: VaultLog,
               files: seq[string], noGitignore: bool): seq[VaultEntry] =
   ## Encrypt `files`, write their records and publish the payloads. Returns
   ## the new entries. A failure leaves nothing behind that no record names.
-  var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  var deks = loadDeks(repo, cfg)
+  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  var entries = meta.entries
+  var deks = allDeks(repo, cfg, meta.deks)
   let known = entries.len
   readyToWrite(repo, cfg, vlog)
   try:
     for path in files:
       addOneFile(repo, path, cfg, noGitignore, entries, deks)
     saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
-                     haveDeks = true)
+                     haveDeks = true,
+                     changed = some(entries[known .. ^1].mapIt(it.id)))
   except CatchableError:
     discardPendingUnlessRecorded(repo, cfg, entries[known .. ^1].mapIt(
       crypto.blobPath(repo, cfg, it.id) & ".pending"))
@@ -714,8 +840,7 @@ proc snapshotBlob(repo: string, cfg: GpgConfig, e: VaultEntry,
     nvRaise("  The vault blob may have been tampered with.")
   result.work = privateWorkDir()
   result.path = result.work / (e.id & cfg.blobExt)
-  writeFile(result.path, cipher)
-  setFilePermissions(result.path, {fpUserRead, fpUserWrite})
+  writePrivateFile(result.path, cipher)
 
 proc deksForEntries(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
                     verified: DekTable): DekTable =
@@ -733,11 +858,64 @@ proc deksForEntries(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
     if e.id notin result and e.id in fromKeys:
       result[e.id] = fromKeys[e.id]
 
-proc warnSkips(skips: seq[AppendSkip]) =
-  ## Unsigned fragments are not entries. Say so on the paths that would
-  ## otherwise materialise them.
-  for s in skips:
+proc misnamedLine(m: tuple[name, id: string]): string =
+  &"the record {EntryDirName}/{shown(m.name)} holds the entry {m.id}. A " &
+    "record is named after its entry, so this one does not count"
+
+proc warnSkips(meta: ManifestMeta) =
+  ## Unsigned fragments and misnamed records are not entries. Say so on the
+  ## paths that would otherwise materialise them.
+  for s in meta.skippedAppends:
     stderr.writeLine("warning: " & s.msg)
+  for m in meta.misnamed:
+    stderr.writeLine("warning: " & misnamedLine(m))
+
+proc restoreProblems(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
+                     deks: DekTable, requireSig: bool): Table[string, string] =
+  ## Why a payload would not give its plaintext back, by entry id. Each one is
+  ## decrypted in memory and compared with the plaintext hash its record
+  ## states: a payload that matches its record can still be under a key that
+  ## does not open it.
+  var ready: seq[VaultEntry] = @[]
+  for e in entries:
+    if e.hash.len == 0 or
+       resolveBlob(repo, cfg, e.id, e.hash, promote = false).len == 0:
+      result[e.id] = "its payload is missing, or is not the one the record names"
+    else:
+      ready.add(e)
+  let inBand = cfg.signaturesInBand and ready.anyIt(not deks.hasKey(it.id))
+  let signers = if inBand: vaultSigners(cfg) else: @[]
+  let batchSize = gpgParallelism()
+  for first in countup(0, ready.high, batchSize):
+    let batch = ready[first .. min(first + batchSize - 1, ready.high)]
+    var snaps: seq[BlobSnapshot] = @[]
+    var works: seq[string] = @[]
+    try:
+      var jobs = startAll(batch.len, proc (i: int): Drain =
+        let e = batch[i]
+        snaps.add(snapshotBlob(repo, cfg, e, requireSig))
+        if not deks.hasKey(e.id):
+          return Drain(p: decryptStream(cfg, snaps[^1].path), outFd: -1, keep: true)
+        var work = ""
+        let p = decryptWithDekStream(cfg, deks[e.id], snaps[^1].path, work)
+        works.add(work)
+        Drain(p: p, outFd: -1, keep: true))
+      drain(jobs)
+      for k, e in batch:
+        var problem = decryptFailure(e, jobs[k])
+        if problem.len == 0 and inBand and not deks.hasKey(e.id):
+          problem = inBandProblem(e, jobs[k].err, requireSig, signers)
+        if problem.len == 0 and e.contentHash.len > 0 and
+           sha256sumBytes(jobs[k].output) != e.contentHash:
+          problem = "its payload opens to something else than the record says"
+        burnString(jobs[k].output)
+        if problem.len > 0:
+          result[e.id] = problem
+    finally:
+      for snap in snaps.mitems:
+        discardSnapshot(snap)
+      for work in works:
+        discardPrivate(work)
 
 proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
              only: seq[string] = @[]) =
@@ -753,12 +931,16 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
-  warnSkips(meta.skippedAppends)
+  warnSkips(meta)
   let allEntries = meta.entries
   if meta.unparsed > 0:
     nvRaise(&"FATAL: {meta.unparsed} record(s) open but hold no entry this " &
             "version can read.\n  Refusing to unseal part of the vault; run " &
             "`nimvault check`.")
+  for m in meta.misnamed:
+    if not allEntries.anyIt(it.id == m.id):
+      nvRaise(&"FATAL: the entry {m.id} has no record of its own.\n" &
+              "  Refusing to unseal part of the vault; run `nimvault check`.")
   if allEntries.len == 0 and meta.unopened > 0:
     nvRaise(&"FATAL: none of the {meta.unopened} record(s) opens with the " &
             "keys on this machine.\n" &
@@ -772,6 +954,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
 
   let entries = if only.len == 0: allEntries
                 else: selectEntries(cfg, allEntries, only)
+  refuseTwins(cfg, entries)
 
   if only.len == 0:
     banner("Unsealing vault ...")
@@ -788,6 +971,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
     let dest = resolvePath(cfg, e.path)
     assertWritePath(cfg, repo, dest)
     assertBlobMatches(repo, cfg, e, requireSig)
+  refuseTracked(cfg, entries)
 
   # Decrypt beside the destination, not under the runtime directory.
   # rename() stays on one filesystem and replaces a symlink at the final
@@ -897,6 +1081,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
         for snap in snaps.mitems:
           discardSnapshot(snap)
 
+  warnUnignored(cfg, entries)
   nvEcho(&"\nUnsealed {entries.len} file(s).")
 
 proc noteUnopened(n: int, command: string) =
@@ -913,7 +1098,7 @@ const OldReaderNote =
   "again. Secrets it has read have to be replaced."
 
 proc seal*(repo: string, cfg: GpgConfig, force = false,
-           only: seq[string] = @[]) =
+           only: seq[string] = @[], refuseEdited = false) =
   ## Encrypt selected tracked files whose plaintext changed since the last seal.
   ##
   ## Encryption output is not deterministic: GPG and age both draw a fresh
@@ -931,6 +1116,9 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   ## those are not the ones the record states. A payload with no data key has
   ## the old recipient inside it, and a payload the other backend wrote cannot
   ## be opened by this one; those are re-encrypted.
+  ##
+  ## `refuseEdited` stops when a file on disk is not the one the vault holds:
+  ## `rotate --rekey` is asked for new keys and not for new contents.
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
@@ -951,11 +1139,13 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       nvEcho(&"public-key writer; {n} sealed record(s) left untouched")
     return
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  warnSkips(meta.skippedAppends)
+  warnSkips(meta)
   let entries = meta.entries
   let selective = only.len > 0
   let selected = if selective: selectSealEntries(cfg, entries, only)
                  else: entries
+  if not selective:
+    refuseTwins(cfg, entries)
   if entries.len == 0:
     if splitRecordIds(repo).len > 0 or appendRecordIds(repo).len > 0:
       nvRaise("FATAL: no records this identity can open.\n" &
@@ -980,6 +1170,7 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       stderr.writeLine &"FATAL: plaintext missing: {src}"
       nvRaise("  Run 'nimvault unseal' first, or 'nimvault rm' to remove the entry.")
     assertReadPath(cfg, repo, src)
+  refuseTracked(cfg, selected)
 
   # No recorded key means a v4 or older manifest, or a stub that is gone. A
   # machine that only a wrap rule names cannot open the stub. It knows nothing
@@ -1006,34 +1197,41 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   #
   # A fresh key per re-encryption rather than a reused one: a key that never
   # outlives the bytes it protects is the cheaper thing to reason about.
-  var deks = loadDeks(repo, cfg)
+  var deks = allDeks(repo, cfg, meta.deks)
 
   var plainHashes = initTable[string, string]()
   var todo: seq[VaultEntry] = @[]
-  var waiting: seq[string] = @[]
+  var waiting, edited: seq[string] = @[]
   for e in selected:
     let ph = sha256sum(resolvePath(cfg, e.path))
     plainHashes[e.id] = ph
-    if force or e.contentHash.len == 0 or e.contentHash != ph:
-      todo.add(e)
-      continue
-    # Plaintext matches. The blob still has to be present and intact, or a
-    # deleted or corrupted blob would survive as a skipped entry.
     let blob = resolveBlob(repo, cfg, e.id, e.hash, promote = false)
     let name = if blob.endsWith(".pending"): blob[0 ..< blob.len - ".pending".len]
                else: blob
-    if blob.len == 0 or not fileExists(blob) or
-       e.hash.len == 0 or sha256sum(blob) != e.hash:
+    if name != blob:
+      # An earlier command wrote the record that names these bytes and stopped
+      # before it renamed them. They get their name first, also when the entry
+      # is sealed again: its new ciphertext takes the pending name, and until
+      # the new record stands these bytes are the only copy.
+      waiting.add(e.id)
+    if e.contentHash.len > 0 and e.contentHash != ph:
+      edited.add(e.path)
+    if force or e.contentHash.len == 0 or e.contentHash != ph:
+      todo.add(e)
+    elif blob.len == 0 or e.hash.len == 0 or not fileExists(blob):
+      # The plaintext matches and no intact payload is there: one that was
+      # deleted or damaged must not survive as a skipped entry.
       todo.add(e)
     elif moved and (not deks.hasKey(e.id) or not name.endsWith(cfg.blobExt)):
       # The settings moved and this payload depends on them: with no data
       # key the old recipient is inside the blob, and a blob of the other
       # backend is one this backend cannot open.
       todo.add(e)
-    elif name != blob:
-      # An earlier command wrote the record that names these bytes and stopped
-      # before it renamed them.
-      waiting.add(e.id)
+  if refuseEdited and edited.len > 0:
+    nvRaise(&"FATAL: {edited.len} file(s) on disk are not what the vault holds:\n  " &
+            edited.mapIt(shown(it)).join("\n  ") &
+            "\n  `nimvault seal` keeps what is on disk, `nimvault unseal` " &
+            "takes what the vault holds. Run one of them first.")
 
   # Which recipients may open each entry. With no `wrap` rules every entry
   # lands in one group holding the configured recipient, which is byte for
@@ -1163,10 +1361,15 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   else:
     nvEcho(&"\nSealed {todo.len} file(s).")
   let rewrapped = stale.len - todo.countIt(it.id in stale)
-  if rewrapped > 0:
+  # A vault that never said what it was sealed under has not changed.
+  let known = meta.stubUnread or meta.sealKey.len > 0
+  if rewrapped > 0 and known:
     nvEcho(&"Encryption settings changed: {rewrapped} record(s) wrapped " &
            "again, their payloads left as they were.\n" & OldReaderNote)
-  elif keyMoved and todo.len == 0:
+  elif rewrapped > 0:
+    nvEcho(&"{rewrapped} record(s) wrapped again, their payloads left as they " &
+           "were: this vault did not say what it was sealed under.")
+  elif keyMoved and known and todo.len == 0:
     nvEcho("Encryption settings changed; no record had to be written again.")
   if selective and not split:
     nvEcho("This vault keeps all its entries in one manifest, which each " &
@@ -1183,16 +1386,7 @@ proc add*(repo, path: string, cfg: GpgConfig, noGitignore = false) =
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
-  var absPath = if path.isAbsolute:
-    path
-  elif path.startsWith("~/"):
-    expandHome(path)
-  elif cfg.root.len > 0:
-    cfg.root / path
-  else:
-    expandHome(path)
-  if not absPath.isAbsolute:
-    absPath = absolutePath(absPath)
+  let absPath = toAbs(cfg, path)
   if not isPathSafe(cfg, storePath(cfg, absPath, repo)):
     nvRaise(&"FATAL: refusing path outside the vault root: {absPath}")
 
@@ -1219,15 +1413,7 @@ proc addDir*(repo, dirPath: string, cfg: GpgConfig, noGitignore = false) =
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
-  let absDirPath = if dirPath.isAbsolute:
-    dirPath
-  elif dirPath.startsWith("~/"):
-    expandHome(dirPath)
-  elif cfg.root.len > 0:
-    cfg.root / dirPath
-  else:
-    expandHome(dirPath)
-
+  let absDirPath = toAbs(cfg, dirPath)
   if not dirExists(absDirPath):
     nvRaise(&"FATAL: directory not found: {absDirPath}")
 
@@ -1268,25 +1454,17 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
-  let absPath = if path.isAbsolute:
-    path
-  elif path.startsWith("~/"):
-    expandHome(path)
-  elif cfg.root.len > 0:
-    cfg.root / path
-  else:
-    expandHome(path)
-
-  let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  let absPath = toAbs(cfg, path)
+  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   var doomed, rest: seq[VaultEntry] = @[]
-  for e in entries:
+  for e in meta.entries:
     if samePath(resolvePath(cfg, e.path), absPath):
       doomed.add(e)
     else:
       rest.add(e)
   if doomed.len == 0:
     nvRaise(&"Not in vault: {path}")
-  var deks = loadDeks(repo, cfg)
+  var deks = allDeks(repo, cfg, meta.deks)
 
   readyToWrite(repo, cfg, vlog)
   for e in doomed:
@@ -1298,7 +1476,8 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
     removeNoted(crypto.blobPath(repo, cfg, e.id) & ".pending")
     deks.del(e.id)
     nvEcho(&"  Removed manifest entry: {e.path}")
-  saveManifestKeep(repo, rest, cfg, knownDeks = deks, haveDeks = true)
+  saveManifestKeep(repo, rest, cfg, knownDeks = deks, haveDeks = true,
+                   changed = some(newSeq[string]()))
   for e in doomed:
     dropEntryRecord(repo, cfg, e.id)
     dropAppendRecord(repo, cfg, e.id)
@@ -1328,23 +1507,13 @@ proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
-  warnSkips(meta.skippedAppends)
-  let entries = meta.entries
-  let deks = deksForEntries(repo, cfg, entries, meta.deks)
+  warnSkips(meta)
+  let deks = deksForEntries(repo, cfg, meta.entries, meta.deks)
+  let absPath = toAbs(cfg, path)
+  let found = meta.entries.filterIt(samePath(resolvePath(cfg, it.path), absPath))
+  refuseTwins(cfg, found)
 
-  let absPath = if path.isAbsolute:
-    path
-  elif path.startsWith("~/"):
-    expandHome(path)
-  elif cfg.root.len > 0:
-    cfg.root / path
-  else:
-    expandHome(path)
-
-  for e in entries:
-    if resolvePath(cfg, e.path) != absPath:
-      continue
-
+  for e in found:
     if not isPathSafe(cfg, e.path):
       stderr.writeLine &"FATAL: unsafe path in manifest: {e.path}"
       nvRaise("  Possible directory traversal attack.")
@@ -1370,7 +1539,7 @@ proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
       discardSnapshot(snap)
 
   for s in meta.skippedAppends:
-    if s.path.len > 0 and resolvePath(cfg, s.path) == absPath:
+    if s.path.len > 0 and samePath(resolvePath(cfg, s.path), absPath):
       nvRaise(&"Not in vault: {path}\n  {s.msg}")
   nvRaise(&"Not in vault: {path}")
 
@@ -1406,23 +1575,8 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
-  let oldAbs = if oldPath.isAbsolute:
-    oldPath
-  elif oldPath.startsWith("~/"):
-    expandHome(oldPath)
-  elif cfg.root.len > 0:
-    cfg.root / oldPath
-  else:
-    expandHome(oldPath)
-
-  let newAbs = if newPath.isAbsolute:
-    newPath
-  elif newPath.startsWith("~/"):
-    expandHome(newPath)
-  elif cfg.root.len > 0:
-    cfg.root / newPath
-  else:
-    expandHome(newPath)
+  let oldAbs = toAbs(cfg, oldPath)
+  let newAbs = toAbs(cfg, newPath)
 
   # `rename` follows a directory symlink above the source as readily as one
   # above the destination, and would move a file from outside the root.
@@ -1436,7 +1590,9 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   if symlinkExists(newAbs):
     nvRaise(&"FATAL: refusing destination symlink: {newAbs}")
 
-  var entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  var entries = meta.entries
+  refuseTwins(cfg, entries.filterIt(samePath(resolvePath(cfg, it.path), oldAbs)))
   var source = -1
   for i, e in entries:
     let there = resolvePath(cfg, e.path)
@@ -1452,7 +1608,10 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
     nvRaise(&"FATAL: refusing to overwrite {newAbs}")
   if not moving and not fileExists(newAbs):
     nvRaise(&"FATAL: file not found at {oldAbs} or {newAbs}")
-  let deks = loadDeks(repo, cfg)
+  let deks = allDeks(repo, cfg, meta.deks)
+  if pathInRepo(repo, newAbs).len > 0:
+    # The line `add` wrote names the old path.
+    trackGitignore(repo, newAbs, newStored, cfg, noGitignore = false)
 
   readyToWrite(repo, cfg, vlog)
   if moving:
@@ -1465,7 +1624,7 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   # machine may not open the key file of the group the entry moves into, and
   # would write it without the keys of that group.
   saveManifestKeep(repo, entries, cfg, envelope = true, knownDeks = deks,
-                   haveDeks = true)
+                   haveDeks = true, changed = some(@[entries[source].id]))
   persistDeks(repo, cfg, deks, entries)
   nvEcho(&"  Updated manifest (blob unchanged)")
 
@@ -1657,15 +1816,6 @@ proc scanFile(path: string): seq[SecretHit] =
     return
   result = scanText(path, content, nbytes)
 
-proc canonicalPath(path: string): string =
-  ## `path` with the symlinks in its directories resolved, so a vaulted file
-  ## and the same file named through another spelling of a directory match.
-  let abs = normalizedPath(absolutePath(path))
-  try:
-    resolvedParentForWrite(abs) / abs.extractFilename
-  except CatchableError:
-    abs
-
 proc loadVaulted(repo: string, cfg: GpgConfig): HashSet[string] =
   ## Absolute paths of vaulted files, as written and resolved. The worktree
   ## walk skips these, so the records are verified: an unsigned record would
@@ -1756,26 +1906,6 @@ proc reportHits(hits: seq[SecretHit], scanned: int) =
   report.add &"\nscanned {scanned} file(s); {hits.len} potential secret(s).\n"
   report.add "Fix: nimvault add <file> && nimvault seal, OR rotate+replace the literal."
   nvRaise(report)
-
-proc gitCapture(repo: string, args: seq[string]): tuple[outp: string, code: int] =
-  let p = startProcess("git",
-    args = @["-C", repo, "--no-pager"] & args,
-    options = {poUsePath})
-  result.outp = p.outputStream.readAll()
-  discard p.errorStream.readAll()
-  result.code = p.waitForExit()
-  p.close()
-
-proc gitMust(repo: string, args: seq[string]): string =
-  let got = gitCapture(repo, args)
-  if got.code != 0:
-    nvRaise("FATAL: git " & args.join(" ") & " failed")
-  got.outp
-
-proc splitZ(s: string): seq[string] =
-  for part in s.split('\0'):
-    if part.len > 0:
-      result.add(part)
 
 proc isHexSha(s: string): bool =
   if s.len == 0: return false
@@ -1993,6 +2123,24 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
   finally:
     discardPrivate(work)
 
+proc dropUnbacked(repo: string, cfg: GpgConfig, meta: var ManifestMeta) =
+  ## Take back the fragments whose payload does not give what they say. The
+  ## signature of an adopted record vouches for that payload, and an entry that
+  ## cannot be opened would stop every later `unseal`.
+  let ids = meta.adopted.mapIt(it.id)
+  if ids.len == 0:
+    return
+  let fresh = meta.entries.filterIt(it.id in ids)
+  let bad = restoreProblems(repo, cfg, fresh,
+                            deksForEntries(repo, cfg, fresh, meta.deks), false)
+  for e in fresh:
+    if e.id in bad:
+      meta.skippedAppends.add((e.id, e.path,
+        &"unsigned append fragment {e.id} for {shown(e.path)} was not " &
+        "adopted: " & bad[e.id].replace("FATAL: ", "").strip()))
+  meta.entries.keepItIf(it.id notin bad)
+  meta.adopted.keepItIf(it.id notin bad)
+
 proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
   ## Re-wrap the data keys to the current recipients, or re-encrypt everything.
   ##
@@ -2023,8 +2171,11 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
     if adopt:
       nvRaise("FATAL: rotate --rekey does not adopt unsigned fragments.\n" &
               "  Run 'nimvault rotate --adopt' first.")
+    if publicKeyOnly(cfg):
+      nvRaise("FATAL: no secret key; rotate --rekey writes every record again " &
+              "and has to read them first.", 3)
     banner("Rekeying vault ...")
-    seal(repo, cfg, force = true)
+    seal(repo, cfg, force = true, refuseEdited = true)
     nvEcho("Every payload this machine opens is encrypted under a fresh data key.")
     return
 
@@ -2032,14 +2183,17 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
-  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg,
+  var meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg,
                               adoptUnsigned = adopt)
-  warnSkips(meta.skippedAppends)
+  dropUnbacked(repo, cfg, meta)
+  warnSkips(meta)
   let entries = meta.entries
   if entries.len == 0:
     if splitRecordIds(repo).len > 0:
       nvRaise("FATAL: no records this identity can open.\n" &
               "  Refusing to treat the vault as empty (unread wrap groups stay).")
+    if meta.skippedAppends.len > 0 and adopt:
+      nvRaise("FATAL: no unsigned fragment could be adopted.")
     if meta.skippedAppends.len > 0:
       nvRaise("FATAL: unsigned append fragments are not in the signed manifest.\n" &
               "  Run 'nimvault rotate --adopt' to sign fragments that do not " &
@@ -2080,6 +2234,7 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
                haveDeks = true, rewrap = rewrap, restub = not adopt,
                partial = meta.unopened > 0 and
                          (meta.partial or key != meta.sealKey))
+  publishAll(repo, cfg, meta.adopted.mapIt(it.id))
   persistDeks(repo, cfg, deks, entries)
   if adopt:
     nvEcho(&"\nSigned {meta.adopted.len} fragment(s); {rewrap.len} of " &
@@ -2095,7 +2250,7 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
     nvEcho("Entries without a data key still carry the recipient inside the " &
            "blob;\n  'nimvault seal --force' migrates them.")
 
-proc orphans*(repo: string, cfg: GpgConfig): seq[string] =
+proc orphans(repo: string, cfg: GpgConfig, meta: ManifestMeta): seq[string] =
   ## Blob files in `.vault/` that no manifest entry points at.
   ##
   ## Reachable when a mutation is interrupted between writing a blob and
@@ -2112,11 +2267,9 @@ proc orphans*(repo: string, cfg: GpgConfig): seq[string] =
   ## A machine that cannot open the combined manifest cannot tell whether that
   ## still lists entries that have no record, so there a payload with no record
   ## is not taken for an orphan.
-  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  let entries = meta.entries
   var opened = initHashSet[string]()
   var hashes = initHashSet[string]()
-  for e in entries:
+  for e in meta.entries:
     opened.incl(e.id)
     if e.hash.len > 0:
       hashes.incl(e.hash)
@@ -2170,6 +2323,10 @@ proc orphans*(repo: string, cfg: GpgConfig): seq[string] =
       continue
     result.add(path)
 
+proc orphans*(repo: string, cfg: GpgConfig): seq[string] =
+  orphans(repo, cfg,
+          loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg))
+
 proc isStagedPlaintextName(name: string): bool =
   ## `.nimvault-` + 16 lowercase hex chars + `.tmp`. `mv` writes
   ## `.nimvault-mv-<id>.tmp`, which is a different file and not this one.
@@ -2190,13 +2347,14 @@ when defined(nimvaultTest):
   proc isUnsealStageName*(name: string): bool =
     isStagedPlaintextName(name)
 
-proc stagedPlaintext*(repo: string, cfg: GpgConfig): seq[string] =
+proc stagedPlaintext(repo: string, cfg: GpgConfig,
+                     entries: seq[VaultEntry]): seq[string] =
   ## `.nimvault-<id>.tmp` files beside the entries this identity can open.
   ## `unseal` decrypts there before it verifies and renames, so a kill in
-  ## between leaves plaintext that nothing tracks. Records are verified first:
-  ## the directories searched are the ones they name.
+  ## between leaves plaintext that nothing tracks. The entries are from a load
+  ## that verified: the directories searched are the ones they name.
   var dirs = initHashSet[string]()
-  for e in loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg):
+  for e in entries:
     if not isPathSafe(cfg, e.path):
       stderr.writeLine &"FATAL: unsafe path in manifest: {e.path}"
       nvRaise("  Possible directory traversal attack.")
@@ -2210,6 +2368,10 @@ proc stagedPlaintext*(repo: string, cfg: GpgConfig): seq[string] =
       if kind == pcFile and isStagedPlaintextName(path.extractFilename):
         result.add(path)
 
+proc stagedPlaintext*(repo: string, cfg: GpgConfig): seq[string] =
+  stagedPlaintext(repo, cfg,
+                  loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg))
+
 proc gc*(repo: string, cfg: GpgConfig, dryRun = false) =
   ## Remove blobs no manifest entry points at, half-written payloads, and
   ## plaintext a killed `unseal` staged beside its destination. Holding the
@@ -2218,8 +2380,9 @@ proc gc*(repo: string, cfg: GpgConfig, dryRun = false) =
   let lk {.used.} = acquire(repo)
   var vlog = beginLog(repo, cfg)
   defer: closeLog(repo, cfg, vlog)
-  let found = orphans(repo, cfg)
-  let staged = stagedPlaintext(repo, cfg)
+  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  let found = orphans(repo, cfg, meta)
+  let staged = stagedPlaintext(repo, cfg, meta.entries)
   if found.len == 0 and staged.len == 0:
     nvEcho("no orphan blobs")
     return
@@ -2228,9 +2391,12 @@ proc gc*(repo: string, cfg: GpgConfig, dryRun = false) =
     if not dryRun and found.anyIt(it.extractFilename in vlog.state):
       readyToWrite(repo, cfg, vlog)
     for path in found:
-      nvEcho(&"  {shown(path.extractFilename)}")
+      let name = path.extractFilename
+      nvEcho(&"  {shown(name)}")
       if not dryRun:
         removeNoted(path)
+        if isPayload(name):
+          forgetBlob(repo, name.splitFile.name)
   if staged.len > 0:
     banner(&"{staged.len} staged plaintext file(s) from an interrupted unseal")
     for path in staged:
@@ -2316,6 +2482,21 @@ proc logForCheck(repo: string, cfg: GpgConfig): CheckedLog =
   except CatchableError as e:
     result.failure = e.msg
 
+proc ignoredFiles(repo: string): seq[string] =
+  ## The files the vault log speaks for, and those of the log, that git
+  ## ignores in this checkout. No other checkout gets them.
+  if findExe("git").len == 0:
+    return
+  let got = gitCapture(repo, @["ls-files", "-z", "-o", "-i",
+                               "--exclude-standard", "--", ".vault"], there = true)
+  if got.code != 0:
+    return
+  for path in splitZ(got.outp):
+    let rel = path[min(path.len, ".vault/".len) .. ^1]
+    if covered(rel) or (rel.startsWith(LogDirName & "/") and
+                        not rel.endsWith(".tmp")):
+      result.add(rel)
+
 proc noteLogProblems(repo: string, got: CheckedLog, r: var CheckResult) =
   ## Compare every file the vault log speaks for with the log, payloads
   ## included. A check signs nothing: it says what differs.
@@ -2345,6 +2526,14 @@ proc noteLogProblems(repo: string, got: CheckedLog, r: var CheckResult) =
   if not r.keyless:
     for p in d.unlogged:
       r.problems.add(&"vault log: unsigned, not in the log {shown(p)}")
+  let ignored = ignoredFiles(repo)
+  if ignored.len > 0:
+    const most = 5
+    r.problems.add(&"git ignores {ignored.len} file(s) of this vault, so no " &
+                   "other checkout gets them: " &
+                   ignored[0 ..< min(most, ignored.len)].mapIt(shown(it)).join(", ") &
+                   (if ignored.len > most: ", ..." else: ""))
+    r.hint("`git check-ignore -v .vault/FILE` names the rule that ignores a file")
 
 proc requireSignedLog(repo: string, cfg: GpgConfig, r: var CheckResult) =
   ## For a job that keeps no state: with nothing remembered, a vault whose log
@@ -2475,6 +2664,13 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = "",
                              (appendRecordIds(repo).len > 0 and
                               meta.skippedAppends.len == 0)):
     result.problem(UnreadableRecords)
+  for m in meta.misnamed:
+    result.problem(misnamedLine(m))
+    result.hint("a record under another name is a copy; remove it from .vault/e")
+  for t in findTwins(cfg, entries):
+    result.problems.add(&"two entries name {t.path}: {t.first} and {t.second}")
+    result.hint("with the right file on disk, `nimvault rm` takes every entry " &
+                "of a path out and `nimvault add` puts it back")
   for s in meta.skippedAppends:
     result.problem(s.msg)
     result.hint("`nimvault rotate --adopt` signs the fragments of a writer " &
@@ -2498,13 +2694,9 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = "",
       result.missing.add(e.id)
       result.problems.add(&"no blob for {e.path}")
       continue
+    # `resolveBlob` has compared the bytes with the recorded hash.
     if e.hash.len == 0:
       result.problems.add(&"no recorded hash for {e.path} (v1 manifest)")
-      continue
-    let actual = sha256sum(blob)
-    if actual != e.hash:
-      result.changed.add(e.id)
-      result.problems.add(&"blob does not match the manifest for {e.path}")
   # A payload with no record at all is a plant. A record this identity cannot
   # open still names its blob, and check must not fail the wrap group for it.
   # An unsigned append id is not "added": skippedAppends already names it,
@@ -2513,7 +2705,7 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = "",
   var recorded = splitRecordIds(repo)
   for id in appendRecordIds(repo):
     recorded.incl(id)
-  for id in payloadBlobHashes(repo).keys:
+  for id in payloadFiles(repo).keys:
     if id notin known and id notin recorded:
       result.added.add(id)
       result.problems.add(&"added blob {id} is not in the manifest")
@@ -2609,77 +2801,21 @@ proc check*(repo: string, cfg: GpgConfig, digests = "", writeDigests = "",
   return 0
 
 proc status*(repo: string, cfg: GpgConfig) =
-  ## Terminal status (colors). Delegates logic to statusReport for library reuse.
-  ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
-  let lk {.used.} = acquire(repo)
-  guardRead(repo, cfg)
-  let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
-  if entries.len == 0:
-    echo "vault is empty"
-    return
-
-  banner("Vault status")
-  var needDecrypt: seq[VaultEntry] = @[]
-  for e in entries:
-    let localPath = resolvePath(cfg, e.path)
-    let blobPath = readBlob(repo, cfg, e.id, e.hash)
-
-    if not fileExists(localPath):
-      styledEcho fgYellow, &"  [missing]   {e.path}"
+  ## `statusReport` on a terminal, with a colour for each state.
+  for line in statusReport(repo, cfg).splitLines():
+    let row = line.strip()
+    if row.len == 0:
       continue
-
-    if not fileExists(blobPath):
-      styledEcho fgRed, &"  [no-blob]   {e.path}"
-      continue
-
-    let localHash = sha256sum(localPath)
-    if e.contentHash.len > 0:
-      if localHash == e.contentHash:
-        styledEcho fgGreen, &"  [in-sync]   {e.path}"
-      else:
-        styledEcho fgRed, &"  [modified]  {e.path}"
-      continue
-
-    needDecrypt.add(e)
-
-  if needDecrypt.len == 0:
-    return
-
-  let batchSize = gpgParallelism()
-  let work = privateWorkDir()
-  type StRow = tuple[entry: VaultEntry, localHash, tmpPath, status: string, code: int]
-  var rows: seq[StRow] = @[]
-  try:
-    withPrivateUmask:
-      for batchStart in countup(0, needDecrypt.high, batchSize):
-        let batchEnd = min(batchStart + batchSize - 1, needDecrypt.high)
-        var procs: seq[(VaultEntry, string, string, Process)] = @[]
-        for i in batchStart .. batchEnd:
-          let e = needDecrypt[i]
-          let localPath = resolvePath(cfg, e.path)
-          let localHash = sha256sum(localPath)
-          let blobPath = readBlob(repo, cfg, e.id, e.hash)
-          let tmpPath = work / e.id
-          let p = decryptProcess(cfg, blobPath, tmpPath)
-          procs.add((e, localHash, tmpPath, p))
-        for (e, localHash, tmpPath, p) in procs:
-          discard p.outputStream.readAll()
-          let status = p.errorStream.readAll()
-          let code = p.waitForExit()
-          p.close()
-          rows.add((e, localHash, tmpPath, status, code))
-
-    for r in rows:
-      if r.code != 0:
-        styledEcho fgRed, &"  [error]     {r.entry.path}"
-        continue
-      let vaultHash = sha256sum(r.tmpPath)
-      if r.localHash == vaultHash:
-        styledEcho fgGreen, &"  [in-sync]   {r.entry.path}"
-      else:
-        styledEcho fgRed, &"  [modified]  {r.entry.path}"
-  finally:
-    discardPrivate(work)
+    if row == "Vault status":
+      banner(row)
+    elif row.startsWith("[in-sync]"):
+      styledEcho fgGreen, line
+    elif row.startsWith("[missing]"):
+      styledEcho fgYellow, line
+    elif row.startsWith("["):
+      styledEcho fgRed, line
+    else:
+      echo line
 
 proc statusJson*(repo: string, cfg: GpgConfig): string =
   ## Same states as `statusReport`, as a list of path and state.
@@ -2696,44 +2832,52 @@ proc statusJson*(repo: string, cfg: GpgConfig): string =
       })
   $(%*{"ok": true, "entries": entries}) & "\n"
 
+type WhoRow* = tuple[path: string, recipients: seq[string], rule: string,
+                     signed: bool]
+
 proc whoRows*(repo: string, cfg: GpgConfig,
-             only: seq[string] = @[]): seq[(string, seq[string], string)] =
+             only: seq[string] = @[]): seq[WhoRow] =
   ## Path, recipients, and the wrap rule that selected them.
   ##
-  ## With no paths, this reads the manifest. With paths, it uses the rules
-  ## alone, so a machine that cannot open the vault can still see who a new
-  ## file would be sealed to.
+  ## With no paths, this reads the manifest and verifies it. An unsigned
+  ## fragment that no command has adopted is sealed to somebody as well, so
+  ## its path is listed, and marked. With paths, it uses the rules alone, so a
+  ## machine that cannot open the vault can still see who a new file would be
+  ## sealed to.
   if only.len > 0:
     for raw in only:
       let stored = storePath(cfg, toAbs(cfg, raw), repo)
       let (recips, rule) = wrapMatch(cfg, stored)
-      result.add((stored, recips, rule))
+      result.add((stored, recips, rule, true))
     return
   let lk {.used.} = acquireIf(logEnabled(repo), repo)
   guardRead(repo, cfg)
-  let entries = loadManifest(repo, cfg = cfg)
-  for e in entries:
+  let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
+  for e in meta.entries:
     let (recips, rule) = wrapMatch(cfg, e.path)
-    result.add((e.path, recips, rule))
+    result.add((e.path, recips, rule, true))
+  for s in meta.skippedAppends:
+    if s.path.len > 0:
+      let (recips, rule) = wrapMatch(cfg, s.path)
+      result.add((s.path, recips, rule, false))
 
 proc whoReport*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): string =
   ## Recipients that the current wrap rules assign to each entry.
   let rows = whoRows(repo, cfg, only)
   if rows.len == 0:
     return "vault is empty\n"
-  for (path, recips, rule) in rows:
-    result.add &"{path}\t{recips.join(\",\")}\t{rule}\n"
+  for r in rows:
+    result.add &"{shown(r.path)}\t{r.recipients.join(\",\")}\t{r.rule}"
+    result.add(if r.signed: "\n" else: "\tunsigned\n")
 
 proc whoJson*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): string =
   var entries = newJArray()
-  for (path, recips, rule) in whoRows(repo, cfg, only):
-    var rec = newJArray()
-    for r in recips:
-      rec.add(%r)
+  for r in whoRows(repo, cfg, only):
     entries.add(%*{
-      "path": path,
-      "recipients": rec,
-      "rule": rule,
+      "path": r.path,
+      "recipients": r.recipients,
+      "rule": r.rule,
+      "signed": r.signed,
     })
   $(%*{"ok": true, "entries": entries}) & "\n"
 
@@ -2756,8 +2900,9 @@ proc editorLeftovers(path: string): seq[string] =
 proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
   ## Remove in-sync plaintext. The vault entry stays; unseal brings it back.
   ## A modified file is refused: lock is not a way to discard unsealed edits.
-  ## The blob has to match the record first. Otherwise the plaintext is the
-  ## only remaining copy, and deleting it is not a lock.
+  ## The blob has to match the record, open with a key this machine has and
+  ## give the file back. Otherwise the plaintext is the only remaining copy,
+  ## and deleting it is not a lock.
   ##
   ## Records are verified as `unseal` verifies them. `--allow-unsigned`
   ## accepts missing signatures; a present one must still verify.
@@ -2766,8 +2911,9 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
   ## the backup is a copy of a vaulted file.
   let lk {.used.} = acquire(repo)
   guardRead(repo, cfg, allowUnsigned)
-  let entries = loadManifest(repo, verifySig = not allowUnsigned, cfg = cfg,
-                             checkPresent = true)
+  let meta = loadManifestMeta(repo, verifySig = not allowUnsigned, cfg = cfg,
+                              checkPresent = true)
+  let entries = meta.entries
   if entries.len == 0:
     nvEcho("vault is empty")
     return
@@ -2776,7 +2922,7 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
       stderr.writeLine &"FATAL: unsafe path in manifest: {e.path}"
       nvRaise("  Possible directory traversal attack.")
     assertWritePath(cfg, repo, resolvePath(cfg, e.path))
-  var doomed: seq[string] = @[]
+  var there: seq[VaultEntry] = @[]
   for e in entries:
     let local = resolvePath(cfg, e.path)
     if not fileExists(local):
@@ -2786,9 +2932,17 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
     let blob = readBlob(repo, cfg, e.id, e.hash)
     if e.hash.len == 0 or not fileExists(blob) or sha256sum(blob) != e.hash:
       nvRaise(&"FATAL: {e.path} has no intact blob; refusing to delete plaintext")
-    doomed.add(local)
+    there.add(e)
+  let bad = restoreProblems(repo, cfg, there,
+                            deksForEntries(repo, cfg, there, meta.deks),
+                            requireSig = not allowUnsigned)
+  for e in there:
+    if e.id in bad:
+      nvRaise(&"FATAL: {e.path} does not come back from the vault; refusing " &
+              "to delete plaintext.\n  " & bad[e.id].replace("FATAL: ", ""))
   var removed = 0
-  for local in doomed:
+  for e in there:
+    let local = resolvePath(cfg, e.path)
     shredFile(local)
     for extra in editorLeftovers(local):
       shredFile(extra)
@@ -2800,7 +2954,7 @@ proc initVault*(repo, recipient: string) =
   ## Write `.vault/config` so later commands have a recipient.
   ensureVaultDir(repo)
   let cfgPath = repo / ".vault" / "config"
-  if fileExists(cfgPath):
+  if fileExists(cfgPath) or symlinkExists(cfgPath):
     nvRaise(&"FATAL: vault already initialised: {cfgPath}")
   var rec = recipient.strip()
   if rec.len == 0:
@@ -2809,8 +2963,8 @@ proc initVault*(repo, recipient: string) =
     nvRaise("FATAL: init needs --recipient or NIMVAULT_GPG_RECIPIENT")
   if '\n' in rec or '\r' in rec:
     nvRaise("FATAL: recipient must be a single line")
-  writeFile(cfgPath, &"recipient = {rec}\n")
-  setFilePermissions(cfgPath, {fpUserRead, fpUserWrite})
+  writePrivateFile(cfgPath, &"recipient = {rec}\n")
+  keepBytes(repo)
   if not logEnabled(repo) and diskState(repo).len == 0:
     # An empty vault at a path that held another one does not inherit the
     # log checkpoints this checkout remembered for the old vault. With any

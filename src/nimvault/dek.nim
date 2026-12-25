@@ -462,8 +462,7 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
     var content = "# vault-keys-v6\n"
     for l in groupLines:
       content.add(l & "\n")
-    withPrivateUmask:
-      writeFile(plainPath, content)
+    writePrivateFile(plainPath, content)
     let tmp = path & ".tmp"
     try:
       encryptFileTo(cfg, recipsOf.getOrDefault(gid, @[cfg.recipient]),
@@ -547,23 +546,6 @@ proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
   syncPath(tmp)
   renameReplace(tmp, outPath)
   syncParentDir(outPath)
-
-proc writePrivateFile(path, data: string) =
-  ## Create `path` as a regular file mode 0600 and write `data` through that
-  ## descriptor. `writeFile` is mode 0666 masked by umask and follows a symlink.
-  prepareOwnedFile(path)
-  let fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
-    nvRaise(&"FATAL: cannot write {path}")
-  var payload = data
-  var rc = 0
-  if payload.len > 0:
-    rc = writeAll(fd, addr payload[0], payload.len)
-  burnString(payload)
-  discard posix.close(fd)
-  if rc != 0:
-    nvRaise(&"FATAL: cannot write {path}")
 
 proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
                            work: var string): Process =

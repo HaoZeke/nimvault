@@ -5,7 +5,9 @@ import std/[os, strutils]
 import nimvault/[gpg, commands]
 from nimvault/version import Version
 
-var gLastError: string
+var gLastError {.threadvar.}: string
+  ## Of the last call on this thread. A string that threads share is freed by
+  ## one while another reads it.
 
 proc nv_version(): cstring {.exportc, dynlib, cdecl.} =
   cstring(Version)

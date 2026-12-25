@@ -10,7 +10,8 @@ from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecrypt, gpgDecryptToString
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
 from ./age import ageEncrypt, ageDecrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
                   sshVerify, ageBinary, ageIdentityPath
-from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString
+from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString,
+                   writeAll
 
 proc openOwnerDir(dir: string, create: bool): cint =
   ## Directory fd for `dir`, mode 0700, owned by this uid. `O_NOFOLLOW` plus
@@ -158,9 +159,18 @@ proc ensureVaultDir*(repo: string) =
   let d = repo / ".vault"
   discard posix.close(openOwnerDir(d, true))
 
+proc syncFd(fd: cint, path: string) =
+  ## Flush what was written through `fd`. A file system that has no such call
+  ## to offer is not a reason to fail a command that otherwise succeeded. One
+  ## that answers that the bytes did not arrive is: the caller is about to
+  ## rename them over a good copy.
+  if fsync(fd) != 0:
+    let why = posix.errno
+    if why == EIO or why == ENOSPC or why == EDQUOT:
+      nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(OSErrorCode(why))}")
+
 proc syncPath*(path: string) =
-  ## Flush `path` to stable storage. Best effort: a file system that refuses
-  ## the sync is not a reason to fail a command that otherwise succeeded.
+  ## Flush `path` to stable storage.
   ##
   ## Rename is atomic against a concurrent *reader*, which is a different
   ## property from surviving a crash: the rename can reach disk before the
@@ -172,12 +182,51 @@ proc syncPath*(path: string) =
   let fd = posix.open(path.cstring, O_RDONLY or ONoFollow or O_CLOEXEC)
   if fd < 0:
     return
-  discard fsync(fd)
-  discard close(fd)
+  try:
+    syncFd(fd, path)
+  finally:
+    discard posix.close(fd)
 
 proc syncParentDir*(path: string) =
-  ## Persist the directory entry a rename just created.
+  ## Persist the directory entry a rename or a removal just changed.
   syncPath(path.parentDir)
+
+proc writePrivateFile*(path, data: string, sync = false) =
+  ## Create `path` as a regular file of mode 0600 and write `data` to it, all
+  ## of it or raise. A symbolic link that sits there is replaced and not
+  ## written through.
+  ##
+  ## `writeFile` buffers, and drops the error of the flush at close: on a full
+  ## file system it leaves an empty file and reports nothing. An empty record
+  ## would then be encrypted, signed and put over the good one.
+  prepareOwnedFile(path)
+  let fd = posix.open(path.cstring,
+    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+  if fd < 0:
+    nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(osLastError())}")
+  var payload = data
+  var why: cint = 0
+  try:
+    if payload.len > 0:
+      why = writeAll(fd, addr payload[0], payload.len)
+    if why == 0 and sync:
+      syncFd(fd, path)
+  finally:
+    burnString(payload)
+    if posix.close(fd) != 0 and why == 0:
+      # A network file system reports here what it could not store.
+      why = posix.errno
+  if why != 0:
+    nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(OSErrorCode(why))}")
+
+proc writeAtomic*(path, content: string) =
+  ## Put a new regular file with `content` at `path`, or raise and leave what
+  ## is there. A symbolic link at either name is replaced and never written
+  ## through.
+  let tmp = path & ".tmp"
+  writePrivateFile(tmp, content, sync = true)
+  renameReplace(tmp, path)
+  syncParentDir(path)
 
 proc usesAge*(cfg: GpgConfig): bool =
   cfg.backend == "age"
@@ -312,7 +361,7 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
     var procs: seq[(int, Process)] = @[]
     for i in start .. stop:
       var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
-                   "--max-output", $MaxRecordBytes,
+                   "--no-auto-key-retrieve", "--max-output", $MaxRecordBytes,
                    "-d", "-o", "-", "--", paths[i]]
       pinentryInsert(args)
       procs.add((i, nvSpawn("gpg", args, {poUsePath})))
@@ -508,7 +557,7 @@ proc decryptProcess*(cfg: GpgConfig, inPath, outPath: string): Process =
       {poUsePath})
   else:
     var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
-                 "-d", "-o", outPath, "--", inPath]
+                 "--no-auto-key-retrieve", "-d", "-o", outPath, "--", inPath]
     pinentryInsert(args)
     nvSpawn("gpg", args, {poUsePath})
 
@@ -522,7 +571,7 @@ proc decryptStream*(cfg: GpgConfig, inPath: string): Process =
       {poUsePath})
   else:
     var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
-                 "-d", "-o", "-", "--", inPath]
+                 "--no-auto-key-retrieve", "-d", "-o", "-", "--", inPath]
     pinentryInsert(args)
     nvSpawn("gpg", args, {poUsePath})
 
@@ -559,7 +608,7 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
         nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
   else:
     args.add(@["--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
-               "--trust-model", "always"])
+               "--trust-model", "always", "--no-auto-key-locate"])
     pinentryInsert(args)
     if sign:
       let signer = signingKey(cfg)
@@ -596,7 +645,7 @@ proc encryptProcess*(cfg: GpgConfig, inPath, outPath: string): Process =
     let signer = signingKey(cfg)
     var args = @[
       "--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
-      "--trust-model", "always",
+      "--trust-model", "always", "--no-auto-key-locate",
       "--local-user", signer,
       "--sign", "-e", "--recipient=" & cfg.recipient,
       "--set-filename", "", "-o", outPath, "--", inPath]
