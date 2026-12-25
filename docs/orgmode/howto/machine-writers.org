@@ -19,6 +19,11 @@ alone:
   encrypted to the wrap-rule recipients, not signed
 - one line in ~.vault/blob-index~ -- the id and the ciphertext sha256, no path
 
+In a vault with a [[file:vault-log.org][vault log]] there is no blob-index
+and no line is written. The payload and the fragment stay out of the log,
+because signing a checkpoint needs a secret key, until a machine that holds
+one runs ~rotate --adopt~.
+
 ~seal~ in this mode does not decrypt anything. It reports that the sealed
 records were left untouched. It does not treat an unreadable vault as empty,
 so it does not delete key files.
@@ -119,7 +124,7 @@ when ~ok~ is false.
 |------+---------|
 | 0 | Success |
 | 1 | Operational error |
-| 2 | ~check~ or ~doctor~ found an inconsistency |
+| 2 | ~check~ or ~doctor~ found an inconsistency, or the vault log refused a command |
 | 3 | Would have prompted, or a public-key writer tried to read sealed entries |
 
 ~status~, and ~who~ with no path, need a secret key once the vault has
@@ -175,7 +180,7 @@ internally consistent, and it still fails a comparison with an older
 snapshot. Write the list after a clean seal. Pass ~--digests~ to detect
 drift from that snapshot, not from a list rewritten in the same change.
 ~--json~ puts the id lists under ~manifest~ and the path lists under
-~digests~. ~anchor~ is ~manifest~, ~blob-index~, ~digests~ or ~none~.
+~digests~. ~anchor~ is ~manifest~, ~blob-index~, ~log~, ~digests~ or ~none~.
 
 #+begin_src yaml
 - name: Fail if ciphertext drifted
@@ -183,3 +188,8 @@ drift from that snapshot, not from a list rewritten in the same change.
     NIMVAULT_NONINTERACTIVE: "1"
   run: nimvault check --json --public-only --digests nimvault-digests.txt
 #+end_src
+
+In a vault with a vault log, ~check --public-only~ compares every file under
+~.vault/~ with the signed log and not with the blob-index. The log's
+signature verifies with public keys, so that comparison detects tampering
+with no digest list. See [[file:vault-log.org][the vault log how-to]].

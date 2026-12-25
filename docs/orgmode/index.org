@@ -90,6 +90,9 @@ digraph G {
   SSH signature for age). v6 payloads have no in-band signature; authenticity
   is the signed manifest plus each blob digest. ~unseal~ checks those before
   writing any plaintext (atomic, fail-closed).
+- Signed log (optional) :: ~nimvault log init~ starts an append-only log of
+  every ciphertext file, signed by the vault's signer. A checkout then refuses
+  an older copy of an entry, a dropped entry and a rolled-back vault.
 - Parallel GPG :: Encryption and decryption spawn GPG processes in parallel via
   ~startProcess~ for fast batch operations.
 - Portable paths :: Paths under ~$HOME~ are stored with =~/= prefix so the
@@ -162,6 +165,7 @@ digraph G {
      howto/service-vault
      howto/headless-gpg
      howto/machine-writers
+     howto/vault-log
 #+end_export
 
 * Reference
@@ -173,6 +177,7 @@ digraph G {
      reference/cli
      reference/config
      reference/manifest
+     reference/log
      explanation/threat-model
 #+end_export
 

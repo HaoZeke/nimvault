@@ -87,9 +87,10 @@ git add .vault/
 git commit -m "vault: add myapp secrets"
 #+end_src
 
-Only encrypted material is committed: the blobs, the signed manifest, and the
-data-key file that lets a second machine be added without re-encrypting
-everything. The original filename (~secrets.env~) never appears in git history.
+Only encrypted material is committed: the blobs, the signed manifest stub, and
+one signed record per entry under ~.vault/e/~. The record carries the entry's
+data key, which lets a second machine be added without re-encrypting the
+payloads. The original filename (~secrets.env~) never appears in git history.
 
 * Check status
 

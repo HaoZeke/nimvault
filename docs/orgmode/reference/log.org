@@ -1,0 +1,415 @@
+#+TITLE: Vault Log Format
+#+OPTIONS: toc:t num:t
+
+* Overview
+
+The vault log is an optional, signed, append-only record of every ciphertext
+file under ~.vault/~. ~nimvault log init~ creates it. A vault without
+~.vault/log/~ has no log and behaves as the
+[[file:manifest.org][manifest reference]] describes. The
+[[file:../howto/vault-log.org][vault log how-to]] covers the tasks.
+
+A record signs one entry. Nothing in the record format signs the set of
+entries, or says which of two validly signed versions of an entry is the later
+one. A copy of the repository that puts an older payload and its older record
+back, drops an entry whole, or restores an entry that was removed still
+verifies.
+
+The log closes that. Each command that changes a file under ~.vault/~ appends
+one leaf per changed file and signs a checkpoint over the Merkle tree root of
+all leaves. The latest leaf of a path says what the file must hash to. Each
+checkout remembers the last checkpoint it verified, so a log that got shorter
+or changed an old leaf is refused.
+
+The leaves name files and hashes and nothing else: no entry path and no
+plaintext digest.
+
+* Directory layout
+
+#+begin_src text
+.vault/log/
+  <writer>/              # one directory per checkout that writes
+    seg/000000           # leaves 0 to 255
+    seg/000001           # leaves 256 to 511
+    tail                 # the leaves after the last full segment
+    checkpoint           # signed note over the tree of all leaves
+#+end_src
+
+- ~<writer>~ :: 16 lower-case hex digits, the writer id of one checkout. A
+  directory with any other name is not read as a log.
+- ~seg/<n>~ :: Exactly 256 leaves, one per line. ~<n>~ is six decimal digits
+  and the numbers are consecutive from ~000000~. A full segment is never
+  written again.
+- ~tail~ :: Fewer than 256 leaves, one per line. Empty when the leaf count
+  divides by 256.
+- ~checkpoint~ :: The size and root of the tree, signed. See below.
+
+There is one log per writer, and a writer appends only to its own. Two
+checkouts that both write therefore never touch the same log file, and each
+log only grows.
+
+A leaf file that is not empty ends in a newline. A segment with another
+count, a gap in the numbering, or a tail of 256 leaves or more is refused.
+
+Leaves on disk beyond the size the checkpoint signs are not part of the log.
+A reader skips them and the writer's next append replaces them. They are what
+a crash between writing the leaves and writing the checkpoint leaves behind.
+
+* Leaf
+
+A leaf is one line of text:
+
+#+begin_src text
+1 <clock> <time> put <sha256> <path>
+1 <clock> <time> del - <path>
+#+end_src
+
+The fields are separated by single spaces.
+
+- ~1~ :: Leaf version.
+- ~clock~ :: Lamport clock of the command that appended the leaf, a decimal
+  integer of at least 1.
+- ~time~ :: Unix time in seconds when the command appended the leaf. Nothing
+  orders by it and nothing checks it.
+- ~put <sha256>~ :: The file exists and hashes to this SHA-256, 64 lower-case
+  hex digits.
+- ~del -~ :: The file is removed.
+- ~path~ :: The file, relative to ~.vault/~. It is the last field, so it may
+  contain spaces. It holds 1 to 4096 bytes and no control byte.
+
+A leaf is at most 65535 bytes. A line that does not parse, or whose version
+this reader does not know, stays in the tree and says nothing about any
+file.
+
+** Files the log covers
+
+Every file under ~.vault/~ except:
+
+- ~config~, which is plaintext and edited by hand
+- everything under ~log/~
+- names ending in ~.tmp~, ~.tmp.sig~ or ~.pending~, which belong to a write in
+  progress
+
+That covers payloads, ~e/~ records and their ~.sig~ files, ~a/~ fragments, the
+manifest stub and any ~keys.<group>~ file. A file whose name cannot be a leaf
+path is not logged.
+
+** Order
+
+The clock is a Lamport clock (Lamport, CACM 1978,
+[[https://doi.org/10.1145/359545.359563][doi:10.1145/359545.359563]]). A
+command stamps all its leaves with one more than the highest clock in any log
+it loaded, and appends them sorted by path.
+
+For each path the latest leaf decides. Leaves are compared by clock, then by
+writer id, then by position in the writer's log. If the latest leaf is a
+~put~, the log vouches for the path and the file must hash to that value. If
+it is a ~del~, the log records the path as removed and there must be no such
+file.
+
+* Tree
+
+The tree is the Merkle tree of RFC 9162 section 2.1
+([[https://doi.org/10.17487/RFC9162][doi:10.17487/RFC9162]]):
+
+- leaf hash :: ~SHA-256(0x00 || leaf)~, where the leaf is the line without
+  its newline
+- node hash :: ~SHA-256(0x01 || left || right)~
+- split :: a tree over ~n~ leaves splits at the largest power of two below
+  ~n~
+- empty tree :: SHA-256 of the empty string
+
+The root commits to every leaf and to their order. The root over the first
+~m~ leaves depends on those leaves alone, so a log that only grows keeps
+every earlier root reachable. This is the same tree RFC 6962 defines, which
+is the one the C2SP documents name.
+
+* Checkpoint
+
+The ~checkpoint~ file is a checkpoint
+([[https://c2sp.org/tlog-checkpoint][c2sp.org/tlog-checkpoint]]) carried in a
+signed note ([[https://c2sp.org/signed-note][c2sp.org/signed-note]]). The
+checkpoint text is three lines:
+
+#+begin_src text
+nimvault.invalid/log/<writer>
+<size>
+<root>
+#+end_src
+
+- origin :: ~nimvault.invalid/log/~ and the writer id. ~.invalid~ is a
+  reserved name (RFC 2606), so no log on a real host shares the origin. The
+  origin must name the directory the checkpoint lies in.
+- size :: The number of leaves the checkpoint signs, in decimal with no
+  leading zero.
+- root :: The 32-byte root in base64 with padding. Another spelling of the
+  same bytes is refused.
+
+nimvault writes no extension line and refuses a checkpoint that has one.
+
+The signed note is the text, an empty line, and the signature lines. nimvault
+writes one:
+
+#+begin_src text
+<U+2014> nimvault.invalid/log/<writer> <base64(key id || signature)>
+#+end_src
+
+The line opens with the character U+2014 and a space, as the signed-note
+format requires. The name is the origin.
+
+** Signature line
+
+The signed-note format assigns one type byte to each signature algorithm it
+specifies, and keeps ~0xff~ for types it does not assign, followed by a longer
+identifier. The log's signatures are of that kind. The key id is the first
+four bytes of
+
+#+begin_src text
+SHA-256(name || 0x0A || 0xFF || type || 0x0A || who)
+#+end_src
+
+and the signature follows it. The vault's configured ~signer~ decides the
+rest:
+
+| ~signer~ | ~type~ | ~who~ | Signature |
+|----------+--------+-------+-----------|
+| ~gpg~ | ~nimvault/gpg~ | fingerprint of the key that signs | binary OpenPGP detached signature over the checkpoint text |
+| ~ssh~ | ~nimvault/ssh~ | ~signer_identity~ | output of ~ssh-keygen -Y sign~ over the text, namespace ~nimvault~ |
+| ~none~ | ~nimvault/none~ | empty | SHA-256 of the text |
+
+With ~signer = none~ the line is a digest and not a signature. Anyone can
+compute it, so it gives integrity against accident and no authenticity.
+
+The configuration decides how a checkpoint must be signed; the note does
+not. A reader considers every signature line whose name is the origin and
+skips one that fails, which is what the signed-note format asks for a line
+from an unknown key. The note stands if one of those lines verifies:
+
+- ~gpg~ :: a good signature whose primary key is one the config names,
+  ~recipient~ or a recipient in a ~wrap~ rule
+- ~ssh~ :: ~ssh-keygen -Y verify~ against ~allowed_signers~ for
+  ~signer_identity~
+- ~none~ :: the bytes equal the SHA-256 of the text
+
+A writer id is not bound to one key. Any key the config allows to sign may
+sign the checkpoint of any writer directory.
+
+* Local state
+
+Each checkout keeps two files outside the repository, in a directory of mode
+0700:
+
+#+begin_src text
+<state>/<checkout>/writer     # this checkout's writer id
+<state>/<checkout>/pins       # <writer> <size> <base64 root>, one line per log
+#+end_src
+
+- ~<state>~ :: ~$NIMVAULT_STATE_DIR~, else ~$XDG_STATE_HOME/nimvault~, else
+  =~/.local/state/nimvault=.
+- ~<checkout>~ :: The first 16 hex digits of the SHA-256 of the real path of
+  the vault repository, the directory that holds ~.vault/~. The vault lock is
+  keyed the same way.
+- ~writer~ :: 16 hex digits from 8 random bytes, written when the checkout
+  first appends.
+- ~pins~ :: The size and root of each log as this checkout last verified it.
+
+The writer id is local and random, so two checkouts of one vault, on one
+machine or on two, never append to the same log. The pins are what makes a
+rollback visible. They are written after each load that verifies and after
+each append.
+
+~nimvault init~ on a vault with no ciphertext and no log removes the pins of
+that path, so a vault started again in the same place does not inherit them.
+
+* Verification
+
+** What is checked
+
+A command that reads the log checks every writer directory:
+
+1. ~checkpoint~ exists, is a signed note, and its text is a checkpoint whose
+   origin names this directory.
+2. At least as many leaves are on disk as the checkpoint signs.
+3. Those leaves hash to the signed root.
+4. If the checkout has a pin for this log, the log is not shorter than the
+   pin, and the root over the pinned number of leaves equals the pinned root.
+5. The signature verifies. This step is skipped when the checkpoint equals
+   the pin: the root commits to every leaf, so it is the text whose signature
+   this checkout has already checked.
+
+Across the directory, every log this checkout has a pin for must still be
+there. A checkout that holds pins refuses a vault whose ~.vault/log/~ is
+gone.
+
+Each failure ends the command with exit code 2. Where the cause can be
+intended, the message names ~nimvault log repin~.
+
+** Files against the log
+
+After the logs verify, a path that does not match the log falls into one of
+four groups:
+
+- changed :: the latest leaf is a ~put~ and the file hashes to another value
+- missing :: the latest leaf is a ~put~ and there is no file
+- removed and back :: the latest leaf is a ~del~ and there is a file
+- not in the log :: there is a file and no leaf names it
+
+The first three contradict a signed leaf: an older version put back, a file
+dropped, a removed entry restored. Any of them ends the command with exit
+code 2 before it does anything else, because the command is about to trust
+that file. The message names each one:
+
+#+begin_src text
+FATAL: 3 file(s) under .vault do not match the signed vault log:
+  changed e/0123456789abcdef.gpg
+  missing 89abcdef01234567.gpg
+  removed and back e/fedcba9876543210.gpg
+  `nimvault check` reports this too. After a merge you resolved by hand, `nimvault log accept` signs the files as they are.
+#+end_src
+
+A file that is not in the log contradicts no leaf and does not stop a
+command. ~nimvault log~ lists it and ~nimvault check~ reports it.
+
+Each group has one spelling in ~nimvault log~ and in the refusal, and one in
+the problems of ~nimvault check~:
+
+| Group | ~nimvault log~ and the refusal | ~nimvault check~ |
+|-------+--------------------------------+------------------|
+| changed | ~changed <path>~ | ~vault log: changed <path>~ |
+| missing | ~missing <path>~ | ~vault log: missing <path>~ |
+| removed and back | ~removed and back <path>~ | ~vault log: <path> was removed and is back~ |
+| not in the log | ~not in the log <path>~, in ~nimvault log~ alone | ~vault log: <path> is not in the log~ |
+
+** Which commands
+
+Every command that takes the vault lock reads the log, except ~log init~,
+which starts one.
+
+| Command | Reads the log | Stops on a file that contradicts the log |
+|---------+---------------+------------------------------------------|
+| ~seal~, ~add~, ~add-dir~, ~rm~, ~mv~, ~rotate~, ~gc~ | yes | yes |
+| ~unseal~, ~get~, ~lock~ | yes, unless ~--allow-unsigned~ | yes |
+| ~status~ | yes | no |
+| ~check~, ~doctor~ | yes | no, they report it |
+| ~log~, ~log accept~, ~log export~, ~log repin~ | yes | no |
+| ~log init~ | no | no |
+| ~list~, ~who~, ~scan~, ~init~, ~hook~ | no | no |
+
+~check~ and ~doctor~ turn a log that does not verify into a reported problem
+and run the rest of their checks. They exit 2 like any other inconsistency.
+
+With ~signer = none~, ~unseal~, ~get~ and ~lock~ need ~--allow-unsigned~, and
+that flag skips the log.
+
+* Appending
+
+A command notes the hash of every covered file when it starts. When it ends,
+it appends:
+
+- a ~put~ for each file whose hash differs from the one it had at the start
+  and from the one the log holds
+- a ~del~ for each file that was there at the start, is gone, and that the
+  log vouches for
+
+So a command signs only what it changed itself. A file that already differed
+from the log, and that the command did not touch, is never signed by it. A
+command that fails part way appends what it changed up to that point. A
+command that changed nothing writes no leaf and no checkpoint.
+
+~rotate --adopt~ signs one more thing: the payload of each unsigned ~a/~
+fragment it replaces with a signed ~e/~ record. The payload did not change;
+the adoption is the keyed writer vouching for that entry.
+
+A writer with no secret key cannot sign a checkpoint. It appends nothing and
+prints how many changes are not in the log. Those files stay out of the log
+until ~rotate --adopt~ or ~nimvault log accept~ on a machine with the signing
+key.
+
+The checkpoint is signed before anything is written, so a signer that fails
+leaves the log as it was. The leaves go to disk before the checkpoint that
+counts them, each file through a temporary file and a rename.
+
+~nimvault log accept~ appends without a change of its own. It writes a ~put~
+with the hash on disk for each file that is changed, removed and back, or
+not in the log, and a ~del~ for each missing file. With paths it takes those
+files alone. A path that does not differ from the log is an error, and
+nothing is appended.
+
+** Starting a log
+
+~nimvault log init~ appends one ~put~ for each covered file, all with clock
+1, to a log for this checkout. It signs the checkpoint before it writes or
+removes anything under ~.vault/~, so a signer that fails leaves no
+~.vault/log/~ and leaves ~.vault/blob-index~ in place.
+
+The plaintext ~.vault/blob-index~ gets no leaf. ~log init~ removes it once
+the log is on disk, and in a vault with a log no command writes it.
+
+~log init --reset~ keeps that order in a vault that has logs. It writes this
+checkout's log anew from the files on disk, and only then removes the
+directories of the other writers and the pins this checkout holds for them.
+It does not read the logs it replaces, so it also runs when one of them does
+not verify.
+
+* Tile export
+
+~nimvault log export --dir DIR~ writes each log as a tile tree
+([[https://c2sp.org/tlog-tiles][c2sp.org/tlog-tiles]]) under ~DIR/<writer>/~:
+
+#+begin_src text
+checkpoint                    # the signed note, copied
+tile/<L>/<N>[.p/<W>]          # hashes of level L, 32 bytes each
+tile/entries/<N>[.p/<W>]      # leaves, each behind a big-endian uint16 length
+#+end_src
+
+- A full tile holds 256 hashes and a full bundle 256 leaves. A partial one
+  holds ~W~ and carries the ~.p/<W>~ suffix.
+- ~<N>~ is written in groups of three digits, every group but the last
+  prefixed ~x~: tile 1234067 is ~x001/x234/067~.
+- Level 0 holds the leaf hashes. Hash ~i~ of level ~L~ is the root over the
+  ~256^L~ leaves that start at leaf ~i * 256^L~, so a level holds complete
+  subtrees only.
+- An entry is the leaf line without its newline.
+
+A tile reader recomputes the root from those files and builds inclusion and
+consistency proofs without nimvault. The ~rfc9162~ crates at
+[[https://github.com/stackhands/rfc9162][github.com/stackhands/rfc9162]] are
+one such reader. A reader of this kind does not know the ~0xff~ signature
+type. It checks the tree against the checkpoint text and treats the signature
+line as one from an unknown key.
+
+The export reads the log as any other command does, so a log that does not
+verify is not exported. Files already under ~DIR~ are overwritten and none is
+removed.
+
+* Exit codes
+
+| Code | Meaning |
+|------+---------|
+| 0 | Success. ~nimvault log~ exits 0 when it lists files that differ. |
+| 1 | Operational error: ~log init~ on a vault that has a log, ~log accept~ or ~log export~ on a vault that has none, ~log accept~ with a path that does not differ from the log, ~log export~ without ~--dir~ or with an unknown writer, no signing key |
+| 2 | A log does not verify, got shorter, changed a pinned leaf or is gone; a file contradicts the log, being changed, missing, or removed and back; ~check~ found a file that differs from the log |
+
+See the [[file:cli.org][CLI reference]] for the codes of the other commands.
+
+* Limits
+
+- The first load on a checkout trusts whatever verifies then. A clone that
+  has never seen the vault accepts an older, validly signed state of it. The
+  pins protect from that load on.
+- The pins are kept per checkout path. A checkout that is moved or cloned
+  again starts without them, and gets a new writer id at its next write.
+- Nobody outside the checkouts remembers a checkpoint. The log has no
+  witness.
+- A process killed in the middle of a command appends nothing. The files it
+  wrote differ from the log until ~nimvault log accept~ signs them after
+  review.
+- A file that no leaf names does not stop a command. ~nimvault check~ is the
+  command that reports it.
+- The log is plaintext. It shows the ciphertext hash and the name under
+  ~.vault/~ of every file, when each write happened, and which checkout made
+  it. The names are random ids. It holds no entry path and no plaintext
+  digest.
+- Leaf times are advisory. A writer can put any time in a leaf.
+- ~.vault/config~ is not in the log, and it names the keys that may sign a
+  checkpoint. See the [[file:../explanation/threat-model.org][threat model]].

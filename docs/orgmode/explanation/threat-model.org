@@ -6,9 +6,12 @@ This is the threat model for the CLI, not a third-party audit.
 * Assets
 
 - Plaintext secrets on disk after ~unseal~ or ~get~
-- Per-file data keys in ~.vault/keys.*~
+- Per-file data keys, in the signed records under ~.vault/e/~ (in
+  ~.vault/keys.*~ for a vault with no per-entry records)
 - The signed manifest (the trust root: paths plus blob digests)
 - Ciphertext blobs in git history (they outlive ~rotate --rekey~)
+- The vault log, where a vault has one: which version of each file is the
+  latest, and which files exist
 
 * Adversaries
 
@@ -17,11 +20,15 @@ This is the threat model for the CLI, not a third-party audit.
   it was given)
 - A local uid that can read world-readable temp files
 - A malicious pull request running in CI
+- Whoever can write to the repository and holds no key (a compromised
+  remote, a merged pull request): they can put back files that were validly
+  signed at some earlier time, or take files away
 
 * What the commands buy
 
 | Command | Gives | Does not give |
-| ~check~ | with a key, blob digests match the records it can open; without a key, payload ids match ~.vault/blob-index~; ~--digests~ diffs a previous ciphertext snapshot | that a new fragment was written by a recipient; that git history is gone |
+| ~check~ | with a key, blob digests match the records it can open; without a key, payload ids match ~.vault/blob-index~, or with a vault log every file matches the signed log; ~--digests~ diffs a previous ciphertext snapshot | that a new fragment was written by a recipient; that git history is gone |
+| ~log init~ | from then on a checkout refuses an older copy of an entry, a dropped entry, a removed entry that is back, and a log that got shorter | rollback protection on a checkout that has never seen the vault; protection from a key holder |
 | ~rotate~ | a removed recipient can no longer unwrap the data keys | post-compromise secrecy for a leaked data key |
 | ~rotate --rekey~ | new data keys and new payloads | erasure of old objects on the remote |
 | ~status~ | local plaintext vs the recorded content hash | blob integrity |
@@ -34,8 +41,10 @@ blobs do. v6 payloads are symmetric and unsigned in-band. Authenticity
 for those is the signed manifest plus the blob digest ~unseal~ and ~get~
 check before decrypting.
 
-Key files are encrypted and not signed. A tampered key file fails to
-decrypt rather than forging plaintext.
+A vault with per-entry records keeps each data key in its signed record and
+has no key file. Where key files exist, they are encrypted and not signed. A
+tampered key file fails to decrypt rather than forging plaintext, and a data
+key in a record wins over the same id in a key file.
 
 ~.vault/a/<id>.gpg~ is an unsigned fragment encrypted to the entry's
 recipients. A writer with only those public keys can append one without
@@ -79,6 +88,78 @@ that unseals writes it.
 Email specs are matched as exact addresses (the ~<addr>~ form), but they still
 authorize every key in the keyring that carries that exact email.
 
+* What the vault log changes
+
+A record signs one entry, and nothing in the record format signs the set of
+entries. Without a log, four changes to the repository pass every check, and
+none of them needs a key:
+
+- one entry is replaced by an older, validly signed record and the payload
+  that record vouches for
+- the record and the payload of one entry are removed
+- the validly signed record of an entry that was removed is put back with
+  its payload
+- all of ~.vault/~ is put back to an earlier commit
+
+~nimvault log init~ starts the [[file:../reference/log.org][vault log]]. From
+then on each write appends one leaf per changed file, and a checkpoint signs
+the root of all leaves. The latest leaf of a path says what the file must
+hash to, and each checkout remembers the last checkpoint it verified.
+
+| Change | Without a log | With a log |
+|--------+---------------+------------|
+| An older signed copy of one entry | verifies | the files do not match their latest leaves; commands stop with exit code 2 |
+| One entry removed | verifies, and the entry is absent | the files are missing against the log; commands stop with exit code 2 |
+| A removed entry put back | verifies, and the entry is there again | the latest leaves of the files record their removal; commands stop with exit code 2 |
+| All of ~.vault/~ put back, log included | verifies | the log is shorter than the checkpoint this checkout remembers; commands stop with exit code 2 |
+| A file altered or planted, checked without a secret key | the blob-index shows accidental drift only | ~check --public-only~ fails, because nobody without a signing key can add a leaf |
+
+To hide one of the first three changes, the leaves that give it away have to
+go as well. That makes the log shorter or changes a leaf this checkout has
+verified, which is the fourth row.
+
+The log also holds what every file hashed to after every write, signed, at
+about 110 bytes per changed file. The audit trail therefore does not depend
+on keeping every old ciphertext object in git history.
+
+** What it does not change
+
+- First use. A checkout that has never loaded the vault remembers no
+  checkpoint and accepts any state that verifies, an old one included. That
+  holds for a new clone, a checkout at a new path, and a CI runner that
+  keeps no state between runs.
+- Key holders. Any key the config allows to sign can sign a checkpoint for
+  any writer directory, and a leaf says what its writer put in it. The log
+  fixes and orders what signers wrote. It does not judge it.
+- The config. ~.vault/config~ is not in the log and names the signers.
+  Whoever can change it can add a key and sign leaves with it.
+- Witnesses. Only the checkouts remember checkpoints. Two checkouts that are
+  shown two different histories do not find out until one sees the other's
+  log.
+- Files that no leaf names. They contradict nothing the log signed, so they
+  do not stop a command; ~check~ reports them. An unsigned ~.vault/a/~
+  fragment and its payload pass ~check --public-only~ as well.
+- ~signer = none~. The checkpoint then carries a SHA-256 of its text. That
+  catches accidental damage and authenticates nothing. ~unseal~, ~get~ and
+  ~lock~ need ~--allow-unsigned~ with that signer, and the flag skips the
+  log.
+- ~--allow-unsigned~ on ~unseal~, ~get~ and ~lock~ skips the log with any
+  signer. ~list~, ~who~ and ~scan~ do not read it.
+- The remembered checkpoints are a plain file in the user's state directory.
+  Someone who can write there can remove them.
+- ~log accept~, ~log repin~ and ~log init --reset~ take the present state as
+  right. ~log accept~ signs what is on disk without judging it, and
+  ~log repin~ gives up the rollback check for one step. Each is a decision
+  for a person who knows why the state differs.
+- A process killed in the middle of a command appends nothing. Its files
+  differ from the log until ~log accept~.
+- Metadata. The log is plaintext. To the random file names and ciphertext
+  hashes an observer already has, it adds the time of each write and the
+  random id of the checkout that made it. It holds no entry path and no
+  plaintext digest. Leaf times are advisory.
+- Old ciphertext. The log removes nothing from git history, so the lack of
+  forward secrecy stays as it is.
+
 * Limits that stay
 
 - Filenames are hidden; counts, sizes and mtimes of blobs are not.
@@ -104,7 +185,7 @@ then fixing what was independently true:
 - ~get~ on a GPG v5 blob used to ~strip~ the secret (fixed).
 - ~check~ used to pass a v6 vault with no key file (fixed).
 - One combined ~manifest.gpg~ is last-writer-wins on two adds; per-entry
-  records under ~.vault/e/~ close that (nimvault-k0fo).
+  records under ~.vault/e/~ close that.
 
 Accepted:
 
@@ -164,7 +245,8 @@ Still accepted:
 - ~lock~ and cross-device ~mv~ overwrite the source inode before unlinking it,
   so another hard link to that inode loses the plaintext too.
 - An ~fcntl~ lock is not reliable on NFS.
-- A change to the seal key still re-encrypts every payload.
+- A change to the seal key writes every record again. A payload with no
+  data key, and a payload the other backend wrote, is encrypted again.
 - ~add~ writes a new blob before its record. The previous version is not at
   risk; the plaintext is still on disk, and ~gc~ removes a blob no record names.
 - ~rotate~ without ~--rekey~ rewraps records in place. A crash mid-way leaves

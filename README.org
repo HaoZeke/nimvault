@@ -61,12 +61,22 @@ nimvault doctor
 nimvault rotate
 #+END_SRC
 
+* Vault log
+
+~nimvault log init~ starts a signed, append-only log of every ciphertext file
+under ~.vault/~. From then on each write appends one line per changed file and
+signs a checkpoint with the vault's signer. A checkout refuses an older copy of
+an entry, a dropped entry and a rolled-back vault, and
+~nimvault check --public-only~ compares the files with the signed log using
+public keys only. See the [[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]].
+
 * Documentation
 
 Full docs at [[https://nimvault.rgoswami.me]].
 
 - [[https://nimvault.rgoswami.me/tutorials/directory-support.html][Directory tutorial]] -- encrypt directories recursively
 - [[https://nimvault.rgoswami.me/reference/cli.html][CLI reference]] -- all commands and options
+- [[https://nimvault.rgoswami.me/reference/log.html][Vault log format]] -- leaves, tree, checkpoint and checks
 
 * License
 

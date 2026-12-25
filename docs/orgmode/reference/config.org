@@ -63,7 +63,8 @@ Whitespace around the ~=~ is ignored. Recognized keys:
 - ~signer~ :: ~gpg~ (default for the GPG backend), ~ssh~ (default for age),
   or ~none~. Any other value is refused, and so is ~gpg~ with ~backend = age~:
   gpg signs only what it encrypts, so it would sign and verify nothing. With
-  ~none~, ~unseal~ and ~get~ need ~--allow-unsigned~.
+  ~none~, ~unseal~ and ~get~ need ~--allow-unsigned~. The same signer signs
+  the checkpoints of the [[file:log.org][vault log]].
 - ~sign_key~ :: SSH private key used to sign the manifest when ~signer = ssh~.
 - ~allowed_signers~ :: SSH allowed-signers file used to verify that signature.
 - ~signer_identity~ :: Principal to match inside ~allowed_signers~.
@@ -113,11 +114,16 @@ can open. See [[file:../howto/machine-writers.org][machine writers]].
 
 ** How it works
 
-Each entry's payload is encrypted under its own data key (see the manifest
-reference). The data keys are grouped by recipient set, and each group is
-written to its own ~.vault/keys.<group>.gpg~ encrypted to that group alone. A
-machine decrypts the group files its key opens and no others, so it can read
-exactly the entries meant for it.
+Each entry's payload is encrypted under its own data key (see the
+[[file:manifest.org][manifest reference]]). The data key is stored in the
+entry's record under ~.vault/e/~, and the record is encrypted to the
+recipients of the rule that matches the entry's path. A machine decrypts the
+records its key opens and no others, so it can read exactly the entries meant
+for it.
+
+A vault with no per-entry records groups the data keys by recipient set
+instead: each group is written to its own ~.vault/keys.<group>.gpg~,
+encrypted to that group alone.
 
 ~unseal~ on such a machine restores what it can read. ~check~ compares
 payload blobs with the recorded digests and does not decrypt the payloads.
@@ -130,9 +136,9 @@ both ends, so ~~/x/*~ does not match ~~/x/deep/one~.
 ** Changing the rules
 
 Editing ~wrap~ rules does not move anything by itself. Run ~nimvault rotate~:
-it recomputes each entry's group and rewrites the key files, leaving payloads
-untouched. An entry that moved group has its key written to the new group's
-file and dropped from the old one.
+it writes each record again, encrypted to the recipients its rule names, and
+leaves the payloads untouched. A full ~nimvault seal~ does the same when it
+finds the seal key changed.
 
 ** A prerequisite worth stating
 
@@ -199,6 +205,11 @@ imported.
 
 A gpg home with no secret key, or an age config whose identity file is not
 on this machine, takes that lane without the switch.
+
+- ~NIMVAULT_STATE_DIR~ :: where a checkout keeps the writer id and the
+  verified checkpoints of its [[file:log.org][vault log]]. Default:
+  ~$XDG_STATE_HOME/nimvault~, else =~/.local/state/nimvault=. A CI job that
+  keeps this directory between runs keeps its rollback check.
 
 ** Finding your key ID
 

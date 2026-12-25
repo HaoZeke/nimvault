@@ -48,7 +48,9 @@ src/nimvault/
   lock.nim       -- fcntl vault lock
   vaultrepo.nim  -- --vault / pointer / env resolution
   manifest.nim   -- VaultEntry type, manifest load/save
-  commands.nim   -- seal, unseal, add, rm, get, check, rotate, gc, ...
+  tlog.nim       -- RFC 9162 tree, checkpoint and signed-note text, tile layout
+  vaultlog.nim   -- the signed vault log: leaves, checkpoints, pins
+  commands.nim   -- seal, unseal, add, rm, get, check, rotate, gc, log, ...
   cli.nim        -- cligen-based dispatch
   version.nim    -- single package version
 src/nimvault.nim -- library root (re-exports + isMainModule)
