@@ -5,7 +5,8 @@
 
 import std/[os, osproc, strutils, strformat, streams, terminal, sets, sequtils,
             tables, posix, json, algorithm]
-import ./gpg, ./manifest, ./crypto, ./lock, ./dek, ./fsat
+import ./gpg, ./manifest, ./crypto, ./lock, ./dek, ./fsat, ./vaultlog
+from ./tlog import toHexLower
 # NimvaultError, nvRaise, nvQuiet from gpg
 
 proc recordsNeedSig(cfg: GpgConfig): bool =
@@ -650,6 +651,8 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
   ## subset of the vault otherwise has to model that split in whatever tool
   ## sits above this one, which is both duplicated and invisible from here.
   let lk {.used.} = acquire(repo)
+  var vlog = if allowUnsigned: VaultLog() else: beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
@@ -851,6 +854,8 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   if publicKeyOnly(cfg):
     # add already sealed the new fragment. Opening the manifest here would
     # need the secret key this writer does not have, and must not treat
@@ -1081,6 +1086,8 @@ proc add*(repo, path: string, cfg: GpgConfig, noGitignore = false) =
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   var absPath = if path.isAbsolute:
     path
   elif path.startsWith("~/"):
@@ -1121,6 +1128,8 @@ proc addDir*(repo, dirPath: string, cfg: GpgConfig, noGitignore = false) =
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let absDirPath = if dirPath.isAbsolute:
     dirPath
   elif dirPath.startsWith("~/"):
@@ -1176,6 +1185,8 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let absPath = if path.isAbsolute:
     path
   elif path.startsWith("~/"):
@@ -1234,6 +1245,8 @@ proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
   ## Holds the vault lock: `resolveBlob` may rename a pending blob over the
   ## live one, which a seal in progress may be publishing too.
   let lk {.used.} = acquire(repo)
+  var vlog = if allowUnsigned: VaultLog() else: beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let requireSig = not allowUnsigned
   let meta = loadManifestMeta(repo, verifySig = requireSig, cfg = cfg,
                               checkPresent = true)
@@ -1313,6 +1326,8 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
   # Mutating command: hold the vault lock so a concurrent nimvault
   # cannot read this manifest, write its own, and drop these entries.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let oldAbs = if oldPath.isAbsolute:
     oldPath
   elif oldPath.startsWith("~/"):
@@ -1815,6 +1830,8 @@ proc statusReport*(repo: string, cfg: GpgConfig): string =
   ## Library-friendly status (no colors). Fast path uses contentHash when present.
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg, guard = false)
+  defer: finishLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     return "vault is empty\n"
@@ -1915,6 +1932,8 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
 
   banner("Rewrapping data keys ...")
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg,
                               adoptUnsigned = adopt)
   warnSkips(meta.skippedAppends)
@@ -2065,6 +2084,8 @@ proc gc*(repo: string, cfg: GpgConfig, dryRun = false) =
   ## vault lock is what makes every one of those a leftover rather than a
   ## write in progress.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let found = orphans(repo, cfg)
   let staged = stagedPlaintext(repo, cfg)
   if found.len == 0 and staged.len == 0:
@@ -2140,6 +2161,41 @@ proc vaultSealedResidue(repo: string, cfg: GpgConfig): bool =
   ## Deleting the blob-index and the records must not look like a fresh init.
   findManifest(repo, cfg).len > 0 or keyFiles(repo, cfg).len > 0
 
+proc noteLogProblems(repo: string, cfg: GpgConfig, log: var VaultLog,
+                     failure: string, r: var CheckResult, keyless: bool) =
+  ## Compare every file under `.vault/` with the signed vault log, when the
+  ## vault has one. `failure` is what loading the log raised: a log that does
+  ## not verify, went back or is gone is a problem to report, not a reason to
+  ## stop the rest of the check.
+  ##
+  ## A writer with no secret key leaves unsigned `a/` fragments and their
+  ## payloads out of the log. The keyless comparison lets those pass, as the
+  ## blob-index did; the keyed check reports them until they are adopted.
+  if failure.len > 0:
+    r.problems.add(failure.replace("FATAL: ", "").splitLines()[0])
+    r.checked.inc
+    return
+  if not log.enabled:
+    return
+  try:
+    # A pending payload this check published is this command's own change.
+    finishLog(repo, cfg, log)
+  except NimvaultError as problem:
+    r.problems.add(problem.msg.replace("FATAL: ", "").splitLines()[0])
+    r.checked.inc
+  let disk = diskState(repo)
+  let d = logDrift(log, disk)
+  if keyless:
+    r.checked.inc(log.state.len)
+  for p in d.changed:
+    r.problems.add(&"vault log: changed {p}")
+  for p in d.missing:
+    r.problems.add(&"vault log: missing {p}")
+  for p in d.unlogged:
+    if keyless and (p.startsWith("a/") or ("a/" & p) in disk):
+      continue
+    r.problems.add(&"vault log: {p} is not in the log")
+
 proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
   ## Verify payloads against the records this identity can open.
   ##
@@ -2175,6 +2231,23 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
     return
 
   if result.keyless:
+    var keylessLog: VaultLog
+    var keylessFailure = ""
+    block:
+      let lk {.used.} = acquire(repo)
+      try:
+        keylessLog = beginLog(repo, cfg, guard = false)
+      except NimvaultError as problem:
+        keylessFailure = problem.msg
+      if keylessLog.enabled:
+        # The log is signed and its signature needs public keys only, so
+        # this comparison detects a plant. The blob-index cannot.
+        result.anchor = "log"
+        noteLogProblems(repo, cfg, keylessLog, keylessFailure, result,
+                        keyless = true)
+        diffDigests(repo, digests, result)
+        finishLists(result)
+        return
     let blobs = payloadBlobHashes(repo)
     let nRec = splitRecordIds(repo).len + appendRecordIds(repo).len
     let residue = vaultSealedResidue(repo, cfg)
@@ -2214,11 +2287,19 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
       noteGone()
     elif digests.len > 0:
       result.anchor = "digests"
+    noteLogProblems(repo, cfg, keylessLog, keylessFailure, result,
+                    keyless = true)
     diffDigests(repo, digests, result)
     finishLists(result)
     return
 
   let lk {.used.} = acquire(repo)
+  var vlog: VaultLog
+  var vlogFailure = ""
+  try:
+    vlog = beginLog(repo, cfg, guard = false)
+  except NimvaultError as problem:
+    vlogFailure = problem.msg
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   let entries = meta.entries
   result.unopened = meta.unopened
@@ -2276,6 +2357,7 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = ""): CheckResult =
      not hasSplitEntries(repo) and not hasAppendEntries(repo):
     result.problems.add("no data-key file; this vault cannot be unsealed")
     result.checked.inc
+  noteLogProblems(repo, cfg, vlog, vlogFailure, result, keyless = false)
   diffDigests(repo, digests, result)
   finishLists(result)
 
@@ -2302,7 +2384,9 @@ proc checkReport*(repo: string, cfg: GpgConfig): string =
   if r.unopened > 0:
     result.add &"  could not open {r.unopened} record(s) with this machine's secret keys.\n"
   if r.problems.len == 0:
-    if r.keyless:
+    if r.keyless and r.anchor == "log":
+      result.add &"{r.checked} file(s) match the signed vault log.\n"
+    elif r.keyless:
       result.add &"{r.checked} blobs match the blob-index (accidental drift only; --digests is the tamper check).\n"
     else:
       result.add &"{r.checked} entries consistent with the manifest.\n"
@@ -2343,7 +2427,9 @@ proc check*(repo: string, cfg: GpgConfig, digests = "", writeDigests = "",
               "(seal, or restore the missing blob)", 2)
     nvRaise(&"{r.problems.len} of {r.checked} entries are inconsistent " &
             "(seal, or restore the missing blob)", 2)
-  if r.keyless:
+  if r.keyless and r.anchor == "log":
+    nvEcho(&"\n{r.checked} file(s) match the signed vault log.")
+  elif r.keyless:
     nvEcho(&"\n{r.checked} blobs match the blob-index (accidental drift only; --digests is the tamper check).")
   else:
     nvEcho(&"\n{r.checked} entries consistent with the manifest.")
@@ -2353,6 +2439,8 @@ proc status*(repo: string, cfg: GpgConfig) =
   ## Terminal status (colors). Delegates logic to statusReport for library reuse.
   ## Holds the vault lock for the pending-blob rename in `resolveBlob`.
   let lk {.used.} = acquire(repo)
+  var vlog = beginLog(repo, cfg, guard = false)
+  defer: finishLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   if entries.len == 0:
     echo "vault is empty"
@@ -2503,6 +2591,8 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
   ## recorded hash; for any other entry the record is the sole evidence that
   ## the backup is a copy of a vaulted file.
   let lk {.used.} = acquire(repo)
+  var vlog = if allowUnsigned: VaultLog() else: beginLog(repo, cfg)
+  defer: finishLog(repo, cfg, vlog)
   let entries = loadManifest(repo, verifySig = not allowUnsigned, cfg = cfg,
                              checkPresent = true)
   if entries.len == 0:
@@ -2724,6 +2814,86 @@ proc doctor*(repo: string, cfg: GpgConfig, asJson = false) =
     stdout.write doctorReport(repo, cfg)
 
 # --- Library / C ABI report wrappers (return text, raise NimvaultError, honor nvQuiet) ---
+
+proc logReport*(repo: string, cfg: GpgConfig): string =
+  ## The writers of the vault log, their sizes and roots, and every file
+  ## under `.vault/` that the log does not match.
+  let lk {.used.} = acquire(repo)
+  let log = loadVaultLog(repo, cfg)
+  if not log.enabled:
+    return "this vault has no log; `nimvault log init` starts one\n"
+  let mine = localWriter(repo, create = false)
+  var leaves = 0
+  for w in log.writers:
+    leaves += w.leaves.len
+  result.add(&"vault log: {log.writers.len} writer(s), {leaves} leaves, " &
+             &"{log.state.len} file(s)\n")
+  for w in log.writers:
+    result.add(&"  {w.writer}  {w.leaves.len} leaves  root " &
+               toHexLower(w.root)[0 ..< 16])
+    if w.writer == mine:
+      result.add("  (this checkout)")
+    if w.trailing > 0:
+      result.add(&"  ({w.trailing} unsigned at the end)")
+    result.add("\n")
+  let d = logDrift(log, diskState(repo))
+  for p in d.changed:
+    result.add(&"  changed {p}\n")
+  for p in d.missing:
+    result.add(&"  missing {p}\n")
+  for p in d.unlogged:
+    result.add(&"  not in the log {p}\n")
+  if d.changed.len + d.missing.len + d.unlogged.len == 0:
+    result.add("every file under .vault matches the log\n")
+
+proc logInit*(repo: string, cfg: GpgConfig, reset = false): int =
+  ## Start the vault log from the files on disk. Returns the leaves written.
+  let lk {.used.} = acquire(repo)
+  initLog(repo, cfg, reset)
+
+proc logAccept*(repo: string, cfg: GpgConfig, only: seq[string] = @[]): int =
+  ## Sign the files as they are, all that differ from the log or the ones
+  ## named. Returns the leaves written.
+  let lk {.used.} = acquire(repo)
+  acceptLog(repo, cfg, only)
+
+proc logExport*(repo: string, cfg: GpgConfig, dest: string,
+                writer = ""): seq[string] =
+  ## Write every log, or the one named, as a tlog-tiles tree under `dest`.
+  let lk {.used.} = acquire(repo)
+  exportTiles(repo, cfg, dest, writer)
+
+proc logRepin*(repo: string, cfg: GpgConfig) =
+  ## Forget what this checkout remembers of the logs and take what verifies
+  ## as the starting point.
+  let lk {.used.} = acquire(repo)
+  forgetPins(repo)
+  discard loadVaultLog(repo, cfg)
+
+proc logCommand*(repo: string, cfg: GpgConfig, action: string,
+                 paths: seq[string] = @[], dest = "", writer = "",
+                 reset = false) =
+  ## `nimvault log` on a terminal.
+  case action
+  of "", "status":
+    stdout.write logReport(repo, cfg)
+  of "init":
+    let n = logInit(repo, cfg, reset)
+    nvEcho(&"Vault log started: {n} file(s) signed.")
+  of "accept":
+    let n = logAccept(repo, cfg, paths)
+    nvEcho(&"{n} leaf(s) appended to the vault log.")
+  of "export":
+    if dest.len == 0:
+      nvRaise("usage: nimvault log export --dir DIR [--writer ID]")
+    for d in logExport(repo, cfg, dest, writer):
+      nvEcho(d)
+  of "repin":
+    logRepin(repo, cfg)
+    nvEcho("This checkout trusts the vault log as it stands.")
+  else:
+    nvRaise(&"FATAL: unknown log action `{action}`; use status, init, " &
+            "accept, export or repin")
 
 proc sealReport*(repo: string, cfg: GpgConfig): string =
   seal(repo, cfg)

@@ -699,10 +699,16 @@ proc writeBlobIndex(repo: string, rows: Table[string, string]) =
   moveFile(tmp, dest)
   syncParentDir(dest)
 
+proc logReplacesIndex(repo: string): bool =
+  ## A vault with a signed log (`vaultlog`) records every ciphertext hash
+  ## there, one appended line per change. The blob-index would say the same
+  ## unsigned and be written whole each time.
+  dirExists(vaultDir(repo) / "log")
+
 proc noteBlob*(repo, id, hash: string) =
   ## Record one payload hash and leave every other id alone. A writer who
   ## cannot read those entries must not drop their lines.
-  if id.len == 0 or hash.len == 0:
+  if id.len == 0 or hash.len == 0 or logReplacesIndex(repo):
     return
   var rows = readBlobIndex(repo)
   if rows.getOrDefault(id) == hash:
@@ -711,6 +717,8 @@ proc noteBlob*(repo, id, hash: string) =
   writeBlobIndex(repo, rows)
 
 proc forgetBlob*(repo, id: string) =
+  if logReplacesIndex(repo):
+    return
   var rows = readBlobIndex(repo)
   if id notin rows:
     return

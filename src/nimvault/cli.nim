@@ -205,6 +205,22 @@ proc doDoctor(recipient = "", vault = "", json = false, noninteractive = false,
     let (repo, cfg) = prepare(recipient, vault, publicOnly, noninteractive)
     commands.doctor(repo, cfg, json)
 
+proc doLog(args: seq[string] = @[], recipient = "", vault = "", dir = "",
+           writer = "", reset = false, noninteractive = false) =
+  ## The signed, append-only log of the files under `.vault/`.
+  ## `status` (the default) lists writers and files that differ. `init`
+  ## starts the log, `accept [PATH...]` signs files as they are, `export
+  ## --dir DIR` writes tlog-tiles trees, `repin` forgets remembered
+  ## checkpoints.
+  cliRun:
+    let (repo, cfg) = prepare(recipient, vault, false, noninteractive)
+    let action = if args.len > 0: args[0] else: "status"
+    let rest = if args.len > 1: args[1 .. ^1] else: @[]
+    if action != "accept" and rest.len > 0:
+      stderr.writeLine "usage: nimvault log [status|init|accept [PATH...]|export|repin]"
+      quit 1
+    commands.logCommand(repo, cfg, action, rest, dir, writer, reset)
+
 proc doVersion() =
   ## Print package version (also via --version / -V before dispatch).
   echo "nimvault ", Version
@@ -290,6 +306,13 @@ proc main*(args: seq[string] = commandLineParams()) =
              "publicOnly": "do not use a secret key"}],
     [doRm, cmdName = "remove", positional = "path",
      help = {"recipient": rh, "vault": vh}],
+    [doLog, cmdName = "log", positional = "args",
+     help = {"recipient": rh, "vault": vh,
+             "args": "status (default), init, accept [PATH...], export or repin",
+             "dir": "with export, the directory the tlog-tiles trees go under",
+             "writer": "with export, only this writer's log",
+             "reset": "with init, drop the existing logs and start from the files on disk",
+             "noninteractive": "fail instead of prompting for a passphrase"}],
     [doVersion, cmdName = "version"],
   )
 

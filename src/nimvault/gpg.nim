@@ -667,6 +667,40 @@ proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
     burnString(result)
     nvRaise(problem, gpgFailureCode(status))
 
+proc gpgDetachSign*(cfg: GpgConfig, inPath: string): string =
+  ## A binary detached signature over the file at `inPath`, made by a key
+  ## this vault allows to sign. The vault log signs its checkpoints this way:
+  ## they are plaintext, so there is no encryption for the signature to ride.
+  let signer = signingKey(cfg)
+  var args = @[
+    "--batch", "--yes", "--quiet", "--no-options",
+    "--local-user", signer,
+    "--detach-sign", "-o", "-", "--", inPath]
+  pinentryInsert(args)
+  let p = nvSpawn("gpg", args, {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  if got.code != 0 or got.output.len == 0:
+    nvRaise(&"FATAL: gpg sign failed (exit {got.code}):\n{got.err}",
+            gpgFailureCode(got.err))
+  got.output
+
+proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
+  ## Raise unless `sigPath` is a good signature over `dataPath` from a key
+  ## `cfg` names. `what` is how the message calls the signed thing.
+  let args = @[
+    "--batch", "--quiet", "--status-fd", "2", "--verify", "--", sigPath, dataPath]
+  let p = nvSpawn("gpg", args, {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  let status = got.err
+  if got.code != 0 or gpgStatusHas(status, "BADSIG") or
+     gpgStatusHas(status, "ERRSIG") or not gpgStatusHas(status, "GOODSIG"):
+    nvRaise(&"FATAL: signature verification failed for {what}", 2)
+  let problem = gpgSignerProblem(status, what, vaultSigners(cfg))
+  if problem.len > 0:
+    nvRaise(problem, 2)
+
 proc gpgParallelism*(): int =
   let raw = getEnv("NIMVAULT_GPG_PARALLEL")
   if raw.len == 0:
