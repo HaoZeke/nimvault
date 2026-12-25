@@ -66,10 +66,11 @@ nimvault rotate
 ~nimvault log init~ starts a signed, append-only log of every ciphertext file
 under ~.vault/~. From then on each write appends one line per changed file and
 signs a checkpoint with the vault's signer. A checkout refuses an older copy of
-an entry, a dropped entry, a removed entry that is back and a rolled-back
-vault, and
-~nimvault check --public-only~ compares the files with the signed log using
-public keys only. See the [[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]].
+an entry, a dropped entry, a removed entry that is back, a file that no signer
+logged, and a rolled-back vault. ~nimvault check --public-only~ compares the
+files with the signed log using public keys only. The
+[[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]] also covers commands that were stopped, branch switches and
+merges.
 
 * Documentation
 

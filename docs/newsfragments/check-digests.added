@@ -1,1 +1,1 @@
-Without a secret key, `check` reports added, changed and missing payload blobs against `.vault/blob-index`. `--digests` diffs a previous ciphertext snapshot.
+With `--public-only`, `check` needs no secret key and reports added, changed and missing payload blobs against `.vault/blob-index`. `--digests` diffs a previous ciphertext snapshot.

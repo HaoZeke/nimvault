@@ -22,13 +22,14 @@ This is the threat model for the CLI, not a third-party audit.
 - A malicious pull request running in CI
 - Whoever can write to the repository and holds no key (a compromised
   remote, a merged pull request): they can put back files that were validly
-  signed at some earlier time, or take files away
+  signed at some earlier time, under their own name or a new one, or take
+  files away
 
 * What the commands buy
 
 | Command | Gives | Does not give |
-| ~check~ | with a key, blob digests match the records it can open; without a key, payload ids match ~.vault/blob-index~, or with a vault log every file matches the signed log; ~--digests~ diffs a previous ciphertext snapshot | that a new fragment was written by a recipient; that git history is gone |
-| ~log init~ | from then on a checkout refuses an older copy of an entry, a dropped entry, a removed entry that is back, and a log that got shorter | rollback protection on a checkout that has never seen the vault; protection from a key holder |
+| ~check~ | with a key, blob digests match the records it can open; without a key, payload ids match ~.vault/blob-index~, or with a vault log the files match the signed log; ~--digests~ diffs a previous ciphertext snapshot | that a new fragment was written by a recipient; that git history is gone |
+| ~log init~ | from then on a checkout refuses an older copy of an entry, a dropped entry, a removed entry that is back, a file that no signer logged, and a log that got shorter | rollback protection on a checkout that has never seen the vault; protection from a key holder; a check of ~.vault/config~ |
 | ~rotate~ | a removed recipient can no longer unwrap the data keys | post-compromise secrecy for a leaked data key |
 | ~rotate --rekey~ | new data keys and new payloads | erasure of old objects on the remote |
 | ~status~ | local plaintext vs the recorded content hash | blob integrity |
@@ -50,9 +51,10 @@ key in a record wins over the same id in a key file.
 recipients. A writer with only those public keys can append one without
 opening ~.vault/e/~. Anyone else with those public keys can plant one too.
 A bad or missing signature on ~.vault/e/~ is still fatal. ~check --digests~
-against a snapshot from outside the change is the keyless detector. ~rotate~
-by a key holder rewrites an openable fragment as a signed record. ~seal~
-does that when the fragment no longer matches the entry.
+against a snapshot from outside the change is the keyless detector.
+~rotate --adopt~ by a key holder rewrites a fragment that does not duplicate a
+signed entry as a signed record. While signing is required, ~rotate~ without
+the flag and ~seal~ leave it as it is.
 
 * The config is trusted as written
 
@@ -91,7 +93,7 @@ authorize every key in the keyring that carries that exact email.
 * What the vault log changes
 
 A record signs one entry, and nothing in the record format signs the set of
-entries. Without a log, four changes to the repository pass every check, and
+entries. Without a log, five changes to the repository pass every check, and
 none of them needs a key:
 
 - one entry is replaced by an older, validly signed record and the payload
@@ -99,6 +101,9 @@ none of them needs a key:
 - the record and the payload of one entry are removed
 - the validly signed record of an entry that was removed is put back with
   its payload
+- an older, validly signed record is saved under a new file name. A record
+  loads whatever its file name is, so an entry that was renamed is back at
+  its old path as well
 - all of ~.vault/~ is put back to an earlier commit
 
 ~nimvault log init~ starts the [[file:../reference/log.org][vault log]]. From
@@ -111,12 +116,14 @@ hash to, and each checkout remembers the last checkpoint it verified.
 | An older signed copy of one entry | verifies | the files do not match their latest leaves; commands stop with exit code 2 |
 | One entry removed | verifies, and the entry is absent | the files are missing against the log; commands stop with exit code 2 |
 | A removed entry put back | verifies, and the entry is there again | the latest leaves of the files record their removal; commands stop with exit code 2 |
+| An older record saved under a new file name | verifies, and loads beside the current one | no leaf names the file; commands stop with exit code 2 |
 | All of ~.vault/~ put back, log included | verifies | the log is shorter than the checkpoint this checkout remembers; commands stop with exit code 2 |
-| A file altered or planted, checked without a secret key | the blob-index shows accidental drift only | ~check --public-only~ fails, because nobody without a signing key can add a leaf |
+| A file altered or planted, checked without a secret key | the blob-index shows accidental drift only | ~check --public-only~ fails, because nobody without a signing key can add a leaf; an unsigned ~a/~ fragment and its payload pass |
 
 To hide one of the first three changes, the leaves that give it away have to
 go as well. That makes the log shorter or changes a leaf this checkout has
-verified, which is the fourth row.
+verified, and a checkout refuses both. To hide the fourth, a leaf that names
+the file has to be added, which takes a signing key.
 
 The log also holds what every file hashed to after every write, signed, at
 about 110 bytes per changed file. The audit trail therefore does not depend
@@ -136,9 +143,22 @@ on keeping every old ciphertext object in git history.
 - Witnesses. Only the checkouts remember checkpoints. Two checkouts that are
   shown two different histories do not find out until one sees the other's
   log.
-- Files that no leaf names. They contradict nothing the log signed, so they
-  do not stop a command; ~check~ reports them. An unsigned ~.vault/a/~
-  fragment and its payload pass ~check --public-only~ as well.
+- Unsigned fragments. A ~.vault/a/~ fragment and its payload stop no command
+  and pass ~check --public-only~, because a writer with no secret key cannot
+  log them. The log goes by their names alone, so anyone who can write to the
+  repository can add such a pair. ~check~ with a secret key reports it. While
+  signing is required, no command takes the fragment for an entry before
+  ~rotate --adopt~, except that ~who~ with no path lists it. Any other file
+  that no leaf names stops a command.
+- A writer with no secret key. ~add~, ~add-dir~ and ~seal~ do not read the log
+  there. ~check --public-only~ does.
+- Branches. A checkout is one writer whatever branch it is on, and what it
+  remembers does not follow the branch. A switch to a commit with a shorter
+  log is refused like a rollback. ~log repin~ accepts it, and would accept a
+  rollback in the same way.
+- Other programs. The vault lock keeps other nimvault commands out and
+  nothing else. A file that another program writes or replaces under
+  ~.vault/~ while a command runs is signed with that command's own writes.
 - ~signer = none~. The checkpoint then carries a SHA-256 of its text. That
   catches accidental damage and authenticates nothing. Every command that
   reads the log still checks it: ~unseal~, ~get~ and ~lock~ need
@@ -146,15 +166,17 @@ on keeping every old ciphertext object in git history.
   has no signature to waive.
 - ~--allow-unsigned~ on ~unseal~, ~get~ and ~lock~ skips the log with
   ~signer = gpg~ or ~ssh~. It waives signatures, the one on a checkpoint
-  included. ~list~, ~who~ and ~scan~ do not read the log.
+  included. ~scan~ and ~who PATH~ do not read the log.
 - The remembered checkpoints are a plain file in the user's state directory.
-  Someone who can write there can remove them.
+  Someone who can write there can remove them. When the directory cannot be
+  written, a command warns and the checkout keeps no new checkpoint, so a log
+  that goes back later can pass.
 - ~log accept~, ~log repin~ and ~log init --reset~ take the present state as
   right. ~log accept~ signs what is on disk without judging it, and
   ~log repin~ gives up the rollback check for one step. Each is a decision
   for a person who knows why the state differs.
-- A process killed in the middle of a command appends nothing. Its files
-  differ from the log until ~log accept~.
+- A process stopped in the middle of a command appends nothing. The files it
+  wrote stop the next command until ~log accept~ signs them.
 - Metadata. The log is plaintext. To the random file names and ciphertext
   hashes an observer already has, it adds the time of each write and the
   random id of the checkout that made it. It holds no entry path and no

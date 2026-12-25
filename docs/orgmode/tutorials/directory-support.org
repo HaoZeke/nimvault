@@ -82,13 +82,13 @@ Output:
 ------------------------------------------------------------------------
   Sealing vault ...
 ------------------------------------------------------------------------
-  .secrets/api_key.txt
-  .secrets/database.conf
-  .secrets/tokens/jwt_secret.txt
-  .secrets/tokens/refresh_token.txt
 
-Sealed 4 file(s).
+Sealed 0 file(s), 4 unchanged.
+Encryption settings changed: 4 record(s) wrapped again, their payloads left as they were.
 #+end_src
+
+~add-dir~ has encrypted the files. The first ~seal~ of a new vault records its
+encryption settings and writes the records again.
 
 * Verify the status
 

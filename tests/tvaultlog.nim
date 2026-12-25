@@ -2,12 +2,14 @@
 ##
 ## Part 1 needs no key. It checks `tlog`: RFC 9162 hashing against the
 ## published RFC 6962 roots, the checkpoint and signed-note text, and the
-## tlog-tiles layout.
+## tlog-tiles layout. It also checks the two parts of `vaultlog` that are
+## plain functions: the leaf line, and which files may lack a leaf.
 ##
 ## Part 2 drives `vaultlog` through the commands on throwaway vaults, with a
-## throwaway GPG home. What a checkout remembers of the logs (its writer id
-## and the checkpoints it verified) goes to temp directories named by
-## NIMVAULT_STATE_DIR, so a second directory stands in for a second checkout.
+## throwaway GPG home. What a checkout remembers of the logs (its writer id,
+## the checkpoints it verified and the highest clock it has seen) goes to temp
+## directories named by NIMVAULT_STATE_DIR, so a second directory stands in
+## for a second checkout.
 
 import std/[os, osproc, strutils, strformat, tempfiles, tables, sets, algorithm]
 import nimvault/[gpg, manifest, commands, crypto, tlog, vaultlog]
@@ -201,6 +203,62 @@ block signedNoteRoundTrips:
     "a signature line with three fields must be refused"
   echo "PASS: signed notes round-trip and malformed notes are refused"
 
+proc noteWith(text, name: string): string =
+  ## A note over `text` with one signature line under `name`. `AQIDBAU=` is a
+  ## key id and a one-byte signature.
+  text & "\n" & NoteDash & name & " AQIDBAU=\n"
+
+block notesAndNamesRefuseForbiddenCharacters:
+  # A letter outside ASCII is fine in a text and in a name, and a space of any
+  # script is fine in a text. Each refusal below is therefore about the
+  # characters it adds.
+  doAssert validName("example.invalid/log/0123456789abcdef")
+  doAssert validName("caf\u00E9.example")
+  let plain = parseNote(noteWith("caf\u00E9\u00A0\u3000\n", "caf\u00E9.example"))
+  doAssert plain.ok, "a note with letters and spaces outside ASCII must parse"
+  doAssert plain.text == "caf\u00E9\u00A0\u3000\n", plain.text
+  doAssert plain.sigs.len == 1 and plain.sigs[0].name == "caf\u00E9.example"
+
+  # First bytes that are not UTF-8: one that no sequence holds, a continuation
+  # byte alone, two sequences cut short and an overlong form. Then control
+  # characters: C0, DEL and C1.
+  for bad in ["\xff", "\x80", "\xC3", "\xE2\x80", "\xC0\x80",
+              "\x00", "\x1f", "\t", "\r", "\x7f",
+              "\u0080", "\u0085", "\u009F"]:
+    let shown = "the bytes " & toHexLower(bad)
+    doAssert not parseNote(noteWith("a" & bad & "b\n", "name.example")).ok,
+      shown & " in the text of a note must be refused"
+    doAssert not validName("a" & bad & "b"),
+      shown & " in a name must be refused"
+    doAssert not parseNote(noteWith("text\n", "a" & bad & "b")).ok,
+      shown & " in the name of a signature line must be refused"
+
+  # A name takes no plus and no space of any script either.
+  for bad in [" ", "+", "\u00A0", "\u1680", "\u2003", "\u2028", "\u3000"]:
+    let shown = "the bytes " & toHexLower(bad)
+    doAssert not validName("a" & bad & "b"),
+      shown & " in a name must be refused"
+    doAssert not parseNote(noteWith("text\n", "a" & bad & "b")).ok,
+      shown & " in the name of a signature line must be refused"
+  doAssert not validName(""), "an empty name must be refused"
+  echo "PASS: notes and names refuse bad UTF-8, control characters and spaces in a name"
+
+block notesCarryAtMostSixtyFourSignatures:
+  doAssert MaxNoteSigs == 64, $MaxNoteSigs
+  var sigs: seq[NoteSig] = @[]
+  for i in 1 .. 64:
+    sigs.add(NoteSig(name: "signer" & $i & ".example",
+                     keyId: "\x01\x02\x03\x04", sig: "signature " & $i))
+  let full = parseNote(noteText("text\n", sigs))
+  doAssert full.ok, "64 signature lines must be accepted"
+  doAssert full.sigs.len == 64 and full.sigs[63].name == "signer64.example",
+    $full.sigs.len
+  sigs.add(NoteSig(name: "signer65.example", keyId: "\x01\x02\x03\x04",
+                   sig: "signature 65"))
+  doAssert not parseNote(noteText("text\n", sigs)).ok,
+    "65 signature lines must be refused"
+  echo "PASS: a note carries 64 signature lines and not 65"
+
 block base64IsCanonicalOnly:
   var raw = ""
   for i in 0 .. 255:
@@ -315,7 +373,59 @@ block leafLinesRoundTrip:
     "a clock that is not a number must not parse"
   doAssert not parseLeaf("1 7 1700000000 put " & hash).ok,
     "a leaf with no path must not parse"
+
+  # The clock has a limit, 2^53. A leaf past it says nothing, so no leaf can
+  # push the clock to where the next write would overflow.
+  doAssert MaxClock == 9007199254740992, $MaxClock
+  let atLimit = parseLeaf("1 " & $MaxClock & " 1700000000 put " & hash & " x.gpg")
+  doAssert atLimit.ok and atLimit.leaf.clock == int(MaxClock),
+    "a clock at the limit must parse"
+  doAssert parseLeaf("1 " & $MaxClock & " 1700000000 del - x.gpg").ok,
+    "a removal with a clock at the limit must parse"
+  for clock in [$(MaxClock + 1), $high(int), "9223372036854775808"]:
+    doAssert not parseLeaf("1 " & clock & " 1700000000 put " & hash & " x.gpg").ok,
+      "a put with the clock " & clock & " must not parse"
+    doAssert not parseLeaf("1 " & clock & " 1700000000 del - x.gpg").ok,
+      "a removal with the clock " & clock & " must not parse"
   echo "PASS: leaf lines round-trip and malformed leaves are refused"
+
+block onlyAFragmentAndItsPayloadMayLackALeaf:
+  # A log with no leaf, and files that differ in their names alone. The first
+  # list is what passes for the work of a writer with no secret key: anything
+  # directly under `a/`, and the payloads whose id a fragment there carries,
+  # whichever backend wrote either.
+  let publicPaths = @[
+    "a/1111111111111111.gpg", "1111111111111111.gpg", "1111111111111111.age",
+    "a/2222222222222222.age", "2222222222222222.gpg", "a/notes.txt"]
+  # Nobody vouches for these: a payload with no fragment, a record under `e/`
+  # without a fragment of its id and one with it, a file below a directory in
+  # `a/` and the payload of its id, a text file and a signature file beside a
+  # payload, the manifest, a key file, and a payload name in another directory.
+  let strayPaths = @[
+    "3333333333333333.gpg", "e/3333333333333333.gpg", "e/1111111111111111.gpg",
+    "a/sub/4444444444444444.gpg", "4444444444444444.gpg",
+    "1111111111111111.txt", "1111111111111111.gpg.sig", "manifest.gpg",
+    "keys.0123456789abcdef.gpg", "sub/1111111111111111.gpg"]
+  var disk = initTable[string, string]()
+  for path in publicPaths & strayPaths:
+    disk[path] = repeat("0", 64)
+  let d = logDrift(VaultLog(enabled: true), disk)
+  doAssert d.unlogged == sorted(publicPaths), $d.unlogged
+  doAssert d.stray == sorted(strayPaths), $d.stray
+  doAssert d.changed.len + d.missing.len + d.revived.len == 0, $d
+  doAssert d.contradicts == strayPaths.len,
+    "a stray file stops a command and an unlogged one does not: " & $d.contradicts
+
+  # A payload is let through for its fragment alone. Without the fragment both
+  # payloads of that id are files nobody vouches for.
+  disk.del("a/1111111111111111.gpg")
+  let bare = logDrift(VaultLog(enabled: true), disk)
+  doAssert "1111111111111111.gpg" in bare.stray and
+           "1111111111111111.age" in bare.stray, $bare
+  doAssert bare.unlogged == sorted(@["a/2222222222222222.age",
+    "2222222222222222.gpg", "a/notes.txt"]), $bare.unlogged
+  doAssert bare.contradicts == strayPaths.len + 2, $bare
+  echo "PASS: only an a/ fragment and the payload of its id may lack a leaf"
 
 # --- Part 2: the vault log on real vaults ---
 
@@ -471,6 +581,18 @@ proc refusal(action: proc()): tuple[code: int, msg: string] =
   except NimvaultError as err:
     result = (code: err.code, msg: err.msg)
 
+proc stopped(what, text: string, action: proc()) =
+  ## `action`, called `what` in the message, is refused with exit code 2 and
+  ## a message that holds `text`.
+  let got = refusal(action)
+  doAssert got.code == 2 and text in got.msg,
+    what & " gave code " & $got.code & ": " & got.msg
+
+proc oneLine(text: string): string =
+  ## `text` with every run of white space as one space, so a check on a
+  ## sentence does not depend on where the message breaks its lines.
+  text.splitWhitespace().join(" ")
+
 proc named(problems: seq[string], text: string): bool =
   for p in problems:
     if text in p:
@@ -501,6 +623,27 @@ proc dummyVault(n: int): string =
   for i in 0 ..< n:
     writeFile(result / ".vault" / dummyName(i), dummyBody(i))
 
+proc loadWithNote(dir: string, cfg: GpgConfig,
+                  note: string): tuple[code: int, msg: string] =
+  ## Load the log of `dir` with `note` as the checkpoint of this checkout, and
+  ## return the refusal, with code 0 for none. The pins go first: a checkpoint
+  ## equal to the pinned one is not verified again.
+  writeFile(logDir(dir) / localWriter(dir, create = false) / CheckpointName, note)
+  forgetPins(dir)
+  refusal(proc() = discard loadVaultLog(dir, cfg))
+
+proc writeDigestLog(dir: string, leaves: seq[string], lineId: string) =
+  ## Write `leaves` as the whole log of this checkout, under a line that holds
+  ## the SHA-256 of the checkpoint text. That is what `signer = none` asks for,
+  ## so a test can write such a log by hand. `lineId` is the key id of the line.
+  let origin = originFor(localWriter(dir, create = false))
+  let text = checkpointText(Checkpoint(origin: origin, size: leaves.len,
+                                       root: treeRoot(hashesOf(leaves))))
+  let own = logDir(dir) / localWriter(dir, create = false)
+  writeFile(own / "tail", leaves.join("\n") & "\n")
+  writeFile(own / CheckpointName, noteText(text, [
+    NoteSig(name: origin, keyId: lineId, sig: sha256Raw(text))]))
+
 block logInitRecordsEveryFile:
   let (repo, cfg, files) = newVault(["a.txt", "b.txt", "c.txt"])
   doAssert not logEnabled(repo), "a vault has no log until `log init`"
@@ -524,11 +667,13 @@ block logInitRecordsEveryFile:
   doAssert fileExists(logDir(repo) / ids[0] / CheckpointName)
   doAssert fileExists(logDir(repo) / ids[0] / "tail")
 
-  # The writer id and the pinned checkpoint land under NIMVAULT_STATE_DIR.
+  # The writer id, the pinned checkpoint and the clock land under
+  # NIMVAULT_STATE_DIR.
   var remembered: seq[string] = @[]
   for path in walkDirRec(stateA):
     remembered.add(path.extractFilename)
-  doAssert "writer" in remembered and "pins" in remembered, $remembered
+  doAssert "writer" in remembered and "pins" in remembered and
+           "clock" in remembered, $remembered
 
   let log = loadVaultLog(repo, cfg)
   doAssert log.enabled
@@ -561,7 +706,10 @@ block logInitRecordsEveryFile:
   doAssert again.code == 1 and "already has a log" in again.msg, again.msg
   doAssert logInit(repo, cfg, reset = true) == n
   doAssert writerIdsOf(repo) == ids, "a checkout keeps its writer id"
-  doAssert clean(drift(repo, cfg))
+  let restarted = loadVaultLog(repo, cfg)
+  doAssert restarted.clock == log.clock + 1,
+    "a reset continues the clock: " & $log.clock & " then " & $restarted.clock
+  doAssert clean(logDrift(restarted, diskState(repo)))
   removeDir(repo)
   echo "PASS: a second log init needs reset"
 
@@ -755,13 +903,15 @@ block rollbackOfOneEntryIsRefused:
   doAssert viaSeal.code == 2 and rel in viaSeal.msg, "seal: " & viaSeal.msg
   doAssert drift(repo, cfg).changed == @[rel],
     "a refused seal must not sign the file it refused"
-  # status reads without the guard and writes nothing of its own.
-  discard statusReport(repo, cfg)
+  # status trusts the same files, so it takes the same guard.
+  let viaStatus = refusal(proc() = discard statusReport(repo, cfg))
+  doAssert viaStatus.code == 2 and ("changed " & rel) in viaStatus.msg,
+    "status: " & viaStatus.msg
   doAssert drift(repo, cfg).changed == @[rel],
-    "status must not sign a file it did not change"
+    "a refused status must not sign the file it refused"
   let ck = checkVault(repo, cfg)
   doAssert named(ck.problems, "vault log: changed " & rel), $ck.problems
-  echo "PASS: a payload put back to an older copy stops get, unseal and seal"
+  echo "PASS: a payload put back to an older copy stops get, unseal, seal and status"
 
   doAssert logAccept(repo, cfg) == 1
   doAssert clean(drift(repo, cfg))
@@ -815,28 +965,228 @@ block deletedFileIsMissing:
 block strayFileIsNotInTheLog:
   let (repo, cfg, files) = newVault(["a.txt", "b.txt"])
   discard logInit(repo, cfg)
+  let vdir = vaultDir(repo)
   let rel = payloadOf(repo, cfg, files[0])
+  let other = payloadOf(repo, cfg, files[1])
+  let otherBytes = readFile(vdir / other)
+  let own = logDir(repo) / localWriter(repo, create = false)
+  let cpBytes = readFile(own / CheckpointName)
+  let tailBytes = readFile(own / "tail")
+
+  # A payload by its name and by its bytes. No `a/` fragment carries its id, so
+  # it is not what a writer with no secret key leaves.
   let stray = "0123456789abcdef" & cfg.blobExt
-  copyFile(vaultDir(repo) / rel, vaultDir(repo) / stray)
-  doAssert drift(repo, cfg).unlogged == @[stray]
-  let ck = checkVault(repo, cfg)
-  doAssert named(ck.problems, "vault log: " & stray & " is not in the log"),
-    $ck.problems
-
-  # No command trusts a file the log has never seen, so one alone stops none.
-  discard beginLog(repo, cfg)
-  doAssert get(repo, files[0], cfg) == "value of a.txt"
-
-  # A write signs what it changed and leaves the stray file unsigned.
-  writeFile(files[1], "b edited beside a stray file")
-  seal(repo, cfg)
+  copyFile(vdir / rel, vdir / stray)
   let d = drift(repo, cfg)
-  doAssert d.unlogged == @[stray] and d.contradicts == 0, $d
+  doAssert d.stray == @[stray] and d.unlogged.len == 0, $d
+  doAssert d.contradicts == 1, "a stray file stops a command: " & $d
+
+  # The edit gives the seal something to write and the unseal something to
+  # overwrite. Neither happens.
+  writeFile(files[1], "b edited beside a stray file")
+  let why = "not in the log " & stray
+  stopped("get", why, proc() = discard get(repo, files[0], cfg))
+  stopped("unseal", why, proc() = unseal(repo, cfg))
+  stopped("seal", why, proc() = seal(repo, cfg))
+  doAssert readFile(files[1]) == "b edited beside a stray file",
+    "a refused unseal must leave the plaintext as it is"
+  doAssert readFile(vdir / other) == otherBytes,
+    "a refused seal must leave the payload as it is"
+
+  # A check reports the file with a key and without one.
+  var pub = cfg
+  pub.publicOnly = true
+  for reader in [cfg, pub]:
+    let ck = checkVault(repo, reader)
+    doAssert ck.keyless == reader.publicOnly, "keyless: " & $ck.keyless
+    doAssert named(ck.problems, "vault log: " & stray & " is not in the log"),
+      $ck.problems
+  let report = logReport(repo, cfg)
+  doAssert ("  not in the log " & stray) in report.splitLines(), report
+  doAssert readFile(own / CheckpointName) == cpBytes,
+    "a refused command and a check must sign nothing"
+  doAssert readFile(own / "tail") == tailBytes,
+    "a refused command and a check must append no leaf"
+  echo "PASS: a file no leaf names stops get, unseal and seal, and check names it"
 
   doAssert logAccept(repo, cfg) == 1
-  doAssert clean(drift(repo, cfg))
+  doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
+  doAssert logProblems(checkVault(repo, cfg).problems).len == 0
+  seal(repo, cfg)
+  doAssert get(repo, files[1], cfg) == "b edited beside a stray file"
+  doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
   removeDir(repo)
-  echo "PASS: a stray file is reported, blocks no read and is not signed by a seal"
+  echo "PASS: log accept signs a stray file and the next seal goes through"
+
+block copiedRecordIsRefused:
+  let (repo, cfg, files) = newVault(["a.txt", "b.txt"])
+  discard logInit(repo, cfg)
+  let vdir = vaultDir(repo)
+  let rel = payloadOf(repo, cfg, files[0])
+  let cpPath = logDir(repo) / localWriter(repo, create = false) / CheckpointName
+  let cpBytes = readFile(cpPath)
+
+  # The signature of a record covers what is inside it and not the name of the
+  # file. A copy under another name therefore verifies and loads as one more
+  # record of the entry, and the log is what says that nobody wrote it.
+  let planted = "e/0123456789abcdef" & cfg.blobExt
+  copyFile(vdir / ("e/" & rel), vdir / planted)
+  var loaded = 0
+  for e in loadManifest(repo, verifySig = true, cfg = cfg):
+    if resolvePath(cfg, e.path) == files[0]:
+      inc loaded
+  doAssert loaded == 2, "a copied record loads beside the original: " & $loaded
+
+  let d = drift(repo, cfg)
+  doAssert d.stray == @[planted] and d.unlogged.len == 0, $d
+  let why = "not in the log " & planted
+  stopped("get", why, proc() = discard get(repo, files[0], cfg))
+  stopped("unseal", why, proc() = unseal(repo, cfg))
+  stopped("seal", why, proc() = seal(repo, cfg))
+  doAssert readFile(cpPath) == cpBytes, "a refused command must sign nothing"
+
+  removeFile(vdir / planted)
+  doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
+  doAssert get(repo, files[0], cfg) == "value of a.txt"
+  removeDir(repo)
+  echo "PASS: a signed record copied to another name stops get, unseal and seal"
+
+block publicWriterFilesAreUnlogged:
+  let (repo, cfg, files) = newVault(["a.txt"])
+  discard logInit(repo, cfg)
+  let cpPath = logDir(repo) / localWriter(repo, create = false) / CheckpointName
+  let cpBytes = readFile(cpPath)
+
+  # A writer with no secret key adds one file. It can sign neither a record
+  # nor a checkpoint, so it leaves a fragment and a payload that no leaf names.
+  var pub = cfg
+  pub.publicOnly = true
+  let note = repo / "secrets" / "ci.txt"
+  writeFile(note, "from a runner")
+  let before = diskState(repo)
+  add(repo, note, pub)
+  let after = diskState(repo)
+  var added: seq[string] = @[]
+  for path in after.keys:
+    if path notin before:
+      added.add(path)
+  added.sort()
+  doAssert added.len == 2, $added
+  let fragment = if added[0].startsWith("a/"): added[0] else: added[1]
+  doAssert fragment.startsWith("a/") and fragment[2 .. ^1] in added, $added
+  let d = drift(repo, cfg)
+  doAssert d.unlogged == added and d.contradicts == 0, $d
+
+  # They stop no keyed read of another entry.
+  doAssert get(repo, files[0], cfg) == "value of a.txt"
+  removeFile(files[0])
+  unseal(repo, cfg)
+  doAssert readFile(files[0]) == "value of a.txt"
+  let states = statusReport(repo, cfg)
+  doAssert "[in-sync]" in states, states
+
+  # The check with a key reports both until a keyed writer takes them over. The
+  # check without a key lets the files of such a writer pass.
+  let keyed = checkVault(repo, cfg)
+  let report = logReport(repo, cfg)
+  for path in added:
+    doAssert named(keyed.problems, "vault log: " & path & " is not in the log"),
+      $keyed.problems
+    doAssert ("  unsigned, not in the log " & path) in report.splitLines(), report
+  let keyless = checkVault(repo, pub)
+  doAssert keyless.keyless and keyless.anchor == "log", keyless.anchor
+  doAssert keyless.problems.len == 0, $keyless.problems
+  doAssert readFile(cpPath) == cpBytes,
+    "a writer with no secret key, a read and a check must sign nothing"
+  echo "PASS: a public-key writer's files stop no read and the keyed check names them"
+
+  # A keyed seal signs what it wrote and leaves these two unsigned.
+  # `rotate --adopt` writes the fragment again as a signed record and logs the
+  # record and the payload.
+  writeFile(files[0], "edited beside an unsigned fragment")
+  seal(repo, cfg)
+  let beside = drift(repo, cfg)
+  doAssert beside.unlogged == added and beside.contradicts == 0, $beside
+  rotate(repo, cfg, adopt = true)
+  doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
+  doAssert not fileExists(vaultDir(repo) / fragment),
+    "an adopted fragment is replaced by a record"
+  doAssert get(repo, note, cfg) == "from a runner"
+  let ck = checkVault(repo, cfg)
+  doAssert ck.problems.len == 0, $ck.problems
+  removeDir(repo)
+  echo "PASS: a seal leaves an unsigned fragment unlogged and rotate --adopt logs it"
+
+block contradictionStopsEveryGuardedCommand:
+  let (repo, cfg, files) = newVault(["a.txt", "b.txt"])
+  discard logInit(repo, cfg)
+  let rel = payloadOf(repo, cfg, files[0])
+  let blob = vaultDir(repo) / rel
+  let good = readFile(blob)
+  let cpPath = logDir(repo) / localWriter(repo, create = false) / CheckpointName
+  let cpBytes = readFile(cpPath)
+  let names = vaultFiles(repo)
+
+  # Every report works while the files match the log, so each refusal below is
+  # about the one byte that is added to one payload.
+  let states = statusReport(repo, cfg)
+  doAssert "[in-sync]" in states, states
+  let entries = listReport(repo, cfg)
+  doAssert "a.txt" in entries and "b.txt" in entries, entries
+  let readers = whoReport(repo, cfg)
+  doAssert keyId in readers, readers
+
+  writeFile(blob, good & "x")
+  let held = diskState(repo)
+  let extra = repo / "secrets" / "extra.txt"
+  writeFile(extra, "never stored")
+  let tree = repo / "secrets" / "tree"
+  createDir(tree)
+  writeFile(tree / "one.txt", "never stored")
+  let moved = repo / "secrets" / "moved.txt"
+  let why = "changed " & rel
+
+  # The reports print what the records say. A record that was put back would
+  # make them print an old state, so they take the guard of a read.
+  stopped("status", why, proc() = discard statusReport(repo, cfg))
+  stopped("list", why, proc() = discard listReport(repo, cfg))
+  stopped("who", why, proc() = discard whoReport(repo, cfg))
+  # The other commands. The second entry has nothing to do with the changed
+  # payload, and a command that names it stops as well.
+  stopped("get", why, proc() = discard get(repo, files[1], cfg))
+  stopped("unseal", why, proc() = unseal(repo, cfg))
+  stopped("seal", why, proc() = seal(repo, cfg))
+  stopped("add", why, proc() = add(repo, extra, cfg))
+  stopped("add-dir", why, proc() = addDir(repo, tree, cfg))
+  stopped("rm", why, proc() = remove(repo, files[1], cfg))
+  stopped("mv", why, proc() = move(repo, files[1], moved, cfg))
+  stopped("rotate", why, proc() = rotate(repo, cfg))
+  stopped("gc", why, proc() = gc(repo, cfg))
+  stopped("lock", why, proc() = lockPlaintext(repo, cfg))
+  doAssert diskState(repo) == held and vaultFiles(repo) == names,
+    "a refused command must write nothing under .vault"
+  doAssert readFile(cpPath) == cpBytes, "a refused command must sign nothing"
+  doAssert readFile(files[0]) == "value of a.txt" and
+           readFile(files[1]) == "value of b.txt" and not fileExists(moved),
+    "a refused command must leave the plaintext where it is"
+
+  # With paths named, who reads the wrap rules and opens nothing.
+  let byRule = whoReport(repo, cfg, @[files[0]])
+  doAssert "a.txt" in byRule and keyId in byRule, byRule
+  echo "PASS: one file that contradicts the log stops every guarded command"
+
+  # `log accept` has two uses, and the refusal says so: after a merge, and
+  # after a command that stopped between its write and its leaf.
+  let told = oneLine(refusal(proc() = discard statusReport(repo, cfg)).msg)
+  doAssert told.endsWith("`nimvault log accept` signs the files as they are: " &
+    "after a merge you resolved by hand, or after a command that was stopped " &
+    "before it could log what it wrote."), told
+
+  writeFile(blob, good)
+  let restored = statusReport(repo, cfg)
+  doAssert "[in-sync]" in restored and "[modified]" notin restored, restored
+  removeDir(repo)
+  echo "PASS: the refusal says when log accept is the way out"
 
 block wholeLogRollbackIsRefused:
   let (repo, cfg, files) = newVault(["a.txt"])
@@ -911,9 +1261,10 @@ block corruptedLogFilesAreRefused:
   doAssert loadVaultLog(repo, cfg).enabled
   echo "PASS: a flipped byte in a leaf is refused"
 
-  # The four bytes of the key id open the signature and are not signed, so
-  # the edit goes near the end of the line. A checkpoint equal to the pinned
-  # one is not verified again, so the pins go first.
+  # The edit goes near the end of the line, inside the signature. The four
+  # bytes that open the line are the key id, which the next block covers. A
+  # checkpoint equal to the pinned one is not verified again, so the pins go
+  # first.
   let cpPath = logDir(repo) / w / CheckpointName
   let goodNote = readFile(cpPath)
   let at = goodNote.len - 12
@@ -927,6 +1278,79 @@ block corruptedLogFilesAreRefused:
   doAssert loadVaultLog(repo, cfg).enabled
   removeDir(repo)
   echo "PASS: a flipped byte in the checkpoint signature is refused"
+
+block checkpointLinesCountByNameAndKeyId:
+  # The same rules hold for a gpg signature and for the digest line of
+  # `signer = none`.
+  for signer in ["gpg", "none"]:
+    let dir = dummyVault(3)
+    let cfg = GpgConfig(recipient: keyId, root: dir, signer: signer)
+    doAssert initLog(dir, cfg) == 3
+    let cpPath = logDir(dir) / localWriter(dir, create = false) / CheckpointName
+    let good = readFile(cpPath)
+    let (_, sigs, text) = checkpointOf(cpPath)
+    doAssert sigs.len == 1, $sigs.len
+    let mine = sigs[0]
+    doAssert noteText(text, [mine]) == good,
+      "the note built from its own parts must be the note on disk"
+
+    # The key id says which key of the config made the line. With one of its
+    # four bytes changed the line is from no signer of this vault, although
+    # the signature that follows the key id still verifies.
+    for i in 0 .. 3:
+      var other = mine
+      other.keyId[i] = char(ord(other.keyId[i]) xor 1)
+      let got = loadWithNote(dir, cfg, noteText(text, [other]))
+      doAssert got.code == 2 and "no signature line is from a signer" in got.msg,
+        &"signer {signer}, byte {i} of the key id changed: code {got.code}, {got.msg}"
+
+    # A line under another name, or under this name with a key id the config
+    # does not yield, is from a key this vault does not know. It counts for
+    # nothing: it harms no line beside it, and alone it signs nothing.
+    let witness = NoteSig(name: "witness.example", keyId: mine.keyId,
+                          sig: "a signature nobody here can check")
+    var unknown = NoteSig(name: mine.name, keyId: mine.keyId,
+                          sig: "a signature nobody here can check")
+    unknown.keyId[0] = char(ord(unknown.keyId[0]) xor 1)
+    for extra in [witness, unknown]:
+      let first = loadWithNote(dir, cfg, noteText(text, [extra, mine]))
+      doAssert first.code == 0,
+        &"signer {signer}, a line of {extra.name} before its own: {first.msg}"
+      let last = loadWithNote(dir, cfg, noteText(text, [mine, extra]))
+      doAssert last.code == 0,
+        &"signer {signer}, a line of {extra.name} after its own: {last.msg}"
+      let alone = loadWithNote(dir, cfg, noteText(text, [extra]))
+      doAssert alone.code == 2 and
+               "no signature line is from a signer" in alone.msg,
+        &"signer {signer}, a line of {extra.name} alone: code {alone.code}, {alone.msg}"
+
+    # A line that names a key of this vault has to verify, whatever the lines
+    # beside it do.
+    var bad = mine
+    let at = bad.sig.len - 1
+    bad.sig[at] = char(ord(bad.sig[at]) xor 1)
+    let goodFirst = loadWithNote(dir, cfg, noteText(text, [mine, bad]))
+    doAssert goodFirst.code == 2 and
+             "signature verification failed" in goodFirst.msg,
+      &"signer {signer}, a good line and a bad one: code {goodFirst.code}, {goodFirst.msg}"
+    let badFirst = loadWithNote(dir, cfg, noteText(text, [bad, mine]))
+    doAssert badFirst.code == 2 and
+             "signature verification failed" in badFirst.msg,
+      &"signer {signer}, a bad line and a good one: code {badFirst.code}, {badFirst.msg}"
+
+    # A writer signs once, so a note with many lines under its key is not one
+    # it wrote. Four are read and five are not.
+    let four = loadWithNote(dir, cfg, noteText(text, [mine, mine, mine, mine]))
+    doAssert four.code == 0, &"signer {signer}, four lines: {four.msg}"
+    let five = loadWithNote(dir, cfg,
+                            noteText(text, [mine, mine, mine, mine, mine]))
+    doAssert five.code == 2 and "5 signature lines" in five.msg,
+      &"signer {signer}, five lines: code {five.code}, {five.msg}"
+
+    let again = loadWithNote(dir, cfg, good)
+    doAssert again.code == 0, &"signer {signer}, the note as written: {again.msg}"
+    removeDir(dir)
+  echo "PASS: a checkpoint line counts by name and key id and then has to verify"
 
 block twoWritersKeepSeparateLogs:
   let (repo, cfg, files) = newVault(["a.txt", "b.txt"])
@@ -997,6 +1421,174 @@ block twoWritersKeepSeparateLogs:
   removeDir(stateB)
   removeDir(repo)
   echo "PASS: two checkouts append to separate logs and agree on the state"
+
+block resetContinuesTheClock:
+  let dir = dummyVault(3)
+  let cfg = GpgConfig(recipient: keyId, root: dir)
+  let vdir = dir / ".vault"
+  doAssert initLog(dir, cfg) == 3
+  let first = localWriter(dir, create = false)
+  writeFile(vdir / dummyName(0), "edited by the first checkout")
+  doAssert acceptLog(dir, cfg) == 1
+  let stateB = createTempDir("nimvault_log_", "_state")
+  try:
+    putEnv("NIMVAULT_STATE_DIR", stateB)
+    writeFile(vdir / dummyName(1), "edited by the second checkout")
+    doAssert acceptLog(dir, cfg) == 1
+  finally:
+    putEnv("NIMVAULT_STATE_DIR", stateA)
+  let writers = writerIdsOf(dir)
+  doAssert writers.len == 2 and first in writers, $writers
+  var highest = 0
+  for w in writers:
+    for line in leavesOnDisk(dir, w):
+      let p = parseLeaf(line)
+      doAssert p.ok, line
+      highest = max(highest, p.leaf.clock)
+  doAssert highest == 3, "three writes stamp 1, 2 and 3, not " & $highest
+
+  # The reset is the first time the first checkout reads the log of the second
+  # one, so the highest clock comes from a log that it replaces.
+  doAssert logInit(dir, cfg, reset = true) == 3
+  doAssert writerIdsOf(dir) == @[first], "a reset leaves one log, its own"
+  let leaves = leavesOnDisk(dir, first)
+  doAssert leaves.len == 3, $leaves
+  for line in leaves:
+    let p = parseLeaf(line)
+    doAssert p.ok and p.leaf.put and p.leaf.clock == highest + 1,
+      "a leaf of the new log comes after clock " & $highest & ": " & line
+  let log = loadVaultLog(dir, cfg)
+  doAssert log.clock == highest + 1, $log.clock
+  doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
+
+  writeFile(vdir / dummyName(2), "edited after the reset")
+  doAssert acceptLog(dir, cfg) == 1
+  doAssert loadVaultLog(dir, cfg).clock == highest + 2
+  removeDir(stateB)
+  removeDir(dir)
+  echo "PASS: a log that is started again continues the clock of the logs it replaces"
+
+block clockStopsAtItsLimit:
+  # With `signer = none` the test can write any leaf into a log and sign it.
+  let dir = dummyVault(2)
+  let cfg = GpgConfig(recipient: keyId, root: dir, signer: "none")
+  doAssert initLog(dir, cfg) == 2
+  let w = localWriter(dir, create = false)
+  let cpPath = logDir(dir) / w / CheckpointName
+  let leaves = leavesOnDisk(dir, w)
+  let lineId = checkpointOf(cpPath).sigs[0].keyId
+
+  # A leaf past the limit is in the tree and says nothing: it neither
+  # contradicts the file it names nor moves the clock.
+  let past = leafLine(LogLeaf(clock: int(MaxClock) + 1, time: 1700000000,
+    put: true, hash: sha256sumBytes("no file holds this"), path: dummyName(0)))
+  writeDigestLog(dir, leaves & @[past], lineId)
+  forgetPins(dir)
+  var log = loadVaultLog(dir, cfg)
+  doAssert log.writers[0].leaves.len == 3 and log.clock == 1, $log.clock
+  doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
+
+  # A leaf at the limit counts, and nothing can come after it.
+  let atLimit = leafLine(LogLeaf(clock: int(MaxClock), time: 1700000000,
+    put: true, hash: sha256sumBytes(dummyBody(0)), path: dummyName(0)))
+  writeDigestLog(dir, leaves & @[atLimit], lineId)
+  forgetPins(dir)
+  log = loadVaultLog(dir, cfg)
+  doAssert log.clock == int(MaxClock), $log.clock
+  doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
+  let cpBytes = readFile(cpPath)
+  writeFile(dir / ".vault" / dummyName(1), "edited")
+  let full = refusal(proc() = discard acceptLog(dir, cfg))
+  doAssert full.code == 1 and "clock is at its limit" in full.msg,
+    "code " & $full.code & ": " & full.msg
+  doAssert readFile(cpPath) == cpBytes, "a refused append must sign nothing"
+  removeDir(dir)
+  echo "PASS: a leaf past the clock limit says nothing and no append goes past it"
+
+block acceptReturnsWhatItSigned:
+  let dir = dummyVault(4)
+  let cfg = GpgConfig(recipient: keyId, root: dir)
+  let vdir = dir / ".vault"
+  doAssert initLog(dir, cfg) == 4
+  let w = localWriter(dir, create = false)
+
+  # A new file, an edited one and two that are gone, in no order of the names.
+  writeFile(vdir / dummyName(9), dummyBody(9))
+  removeFile(vdir / dummyName(3))
+  writeFile(vdir / dummyName(2), "edited")
+  removeFile(vdir / dummyName(1))
+  let want: seq[LogChange] = @[
+    (path: dummyName(1), hash: ""),
+    (path: dummyName(2), hash: sha256sumBytes("edited")),
+    (path: dummyName(3), hash: ""),
+    (path: dummyName(9), hash: sha256sumBytes(dummyBody(9)))]
+  let signed = logAcceptChanges(dir, cfg)
+  doAssert signed == want,
+    "what was signed, by path and with no hash for a removal: " & $signed
+
+  # The list is what the log holds after it: one leaf each, in that order.
+  let leaves = leavesOnDisk(dir, w)
+  doAssert leaves.len == 4 + want.len, $leaves.len
+  for i, c in want:
+    let p = parseLeaf(leaves[4 + i])
+    doAssert p.ok and p.leaf.path == c.path and p.leaf.hash == c.hash and
+             p.leaf.put == (c.hash.len > 0), leaves[4 + i]
+  let log = loadVaultLog(dir, cfg)
+  doAssert dummyName(1) in log.removed and dummyName(3) in log.removed,
+    $log.removed
+  doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
+  doAssert logAcceptChanges(dir, cfg).len == 0,
+    "nothing differs, so nothing is signed"
+
+  # With a path named, that one alone is signed and returned.
+  writeFile(vdir / dummyName(0), "edited as well")
+  writeFile(vdir / dummyName(2), "edited again")
+  let byName = logAcceptChanges(dir, cfg, only = @[dummyName(2)])
+  doAssert byName.len == 1 and byName[0].path == dummyName(2) and
+           byName[0].hash == sha256sumBytes("edited again"), $byName
+  let left = drift(dir, cfg)
+  doAssert left.changed == @[dummyName(0)] and left.contradicts == 1, $left
+  doAssert logAccept(dir, cfg) == 1, "logAccept returns the length of that list"
+  doAssert clean(drift(dir, cfg)), $drift(dir, cfg)
+  removeDir(dir)
+  echo "PASS: log accept returns what it signed, sorted by path"
+
+block nameNoLeafCanHold:
+  let dir = dummyVault(2)
+  let cfg = GpgConfig(recipient: keyId, root: dir)
+  let vdir = dir / ".vault"
+  doAssert initLog(dir, cfg) == 2
+  # A leaf is one line, so a file whose name holds a control character has no
+  # way into the log.
+  let odd = "tab\tname.gpg"
+  try:
+    writeFile(vdir / odd, "a file no leaf can name")
+  except IOError:
+    removeDir(dir)
+    echo "SKIP: a file name no leaf can hold (this file system refuses a tab)"
+    break nameNoLeafCanHold
+  writeFile(vdir / dummyName(1), "edited")
+  let cpPath = logDir(dir) / localWriter(dir, create = false) / CheckpointName
+  let cpBytes = readFile(cpPath)
+
+  # Named, it is an error, and the path named beside it is not signed either.
+  let alone = refusal(proc() = discard logAccept(dir, cfg, only = @[odd]))
+  doAssert alone.code == 1 and "cannot be logged" in alone.msg,
+    "code " & $alone.code & ": " & alone.msg
+  let beside = refusal(proc() = discard logAccept(dir, cfg,
+                                                  only = @[dummyName(1), odd]))
+  doAssert beside.code == 1 and "cannot be logged" in beside.msg,
+    "code " & $beside.code & ": " & beside.msg
+  doAssert readFile(cpPath) == cpBytes, "a refused accept must sign nothing"
+
+  # Not named, it is left out and still stops a command.
+  doAssert logAccept(dir, cfg) == 1
+  let d = drift(dir, cfg)
+  doAssert d.stray == @[odd] and d.contradicts == 1, $d
+  stopped("a guarded command", "not in the log " & odd,
+          proc() = discard beginLog(dir, cfg))
+  removeDir(dir)
+  echo "PASS: a file no leaf can name is never signed and stays stray"
 
 block logSpeaksForCiphertextOnly:
   let dir = dummyVault(3)
@@ -1155,8 +1747,8 @@ block exportWritesATilesTree:
 
 block signerNoneSignsWithADigest:
   let (repo, gpgCfg, files) = newVault(["a.txt"])
-  # The vault moves to `signer = none`, and the seal writes its records
-  # again without a signature.
+  # The vault moves to `signer = none`. That changes the seal key, so the seal
+  # writes every record again.
   var cfg = gpgCfg
   cfg.signer = "none"
   seal(repo, cfg)
@@ -1290,4 +1882,29 @@ removeDir(stateA)
 removeDir(gpgHome)
 delEnv("NIMVAULT_STATE_DIR")
 delEnv("GNUPGHOME")
+
+block notesAndNamesTakeNoOtherFormOfUtf8:
+  # This block needs neither key nor vault. It runs after the cleanup, so a
+  # failure here hides no other block and leaves nothing behind.
+  #
+  # RFC 3629 forbids more than a broken sequence: the surrogates of UTF-16, a
+  # character in more bytes than it needs, and a number above U+10FFFF. A
+  # reader that takes one accepts a note that a strict reader of the same
+  # format refuses. The characters at the edges of those ranges are fine.
+  for good in ["\uD7FF", "\uE000", "\u0800", "\xF0\x90\x80\x80",
+               "\xF4\x8F\xBF\xBF"]:
+    doAssert parseNote(noteWith("a" & good & "b\n", "a" & good & "b")).ok,
+      "the bytes " & toHexLower(good) & " are one character and must be accepted"
+  var taken: seq[string] = @[]
+  for bad in ["\xED\xA0\x80", "\xE0\x80\x8A", "\xF0\x80\x80\xAF",
+              "\xF4\x90\x80\x80"]:
+    if parseNote(noteWith("a" & bad & "b\n", "name.example")).ok:
+      taken.add(toHexLower(bad) & " in the text of a note")
+    if validName("a" & bad & "b"):
+      taken.add(toHexLower(bad) & " in a name")
+    if parseNote(noteWith("text\n", "a" & bad & "b")).ok:
+      taken.add(toHexLower(bad) & " in the name of a signature line")
+  doAssert taken.len == 0, "bytes that are not UTF-8 are accepted: " & taken.join(", ")
+  echo "PASS: notes and names refuse surrogates, overlong forms and numbers above U+10FFFF"
+
 echo "All vault log tests passed."

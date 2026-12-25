@@ -76,7 +76,9 @@ Whitespace around the ~=~ is ignored. Recognized keys:
 ~allowed_signers~ and ~signer_identity~ decide whose ssh signature verifies.
 Whoever can change the file can change who may sign and who can read. Review
 a diff to it as you would review code, before the next ~unseal~ or ~seal~.
-See the [[file:../explanation/threat-model.org][threat model]].
+The [[file:log.org][vault log]] does not cover the file, so no command reports
+a change to it. See the
+[[file:../explanation/threat-model.org][threat model]].
 
 * Per-path recipients
 
@@ -200,16 +202,21 @@ imported.
 
 - ~NIMVAULT_NONINTERACTIVE=1~ :: same as ~--noninteractive~. gpg is not
   allowed to prompt. A prompt exits 3.
-- ~NIMVAULT_PUBLIC_ONLY=1~ :: same as ~--public-only~ on the commands that
-  take it. Do not use a secret key, even if this home has one.
+- ~NIMVAULT_PUBLIC_ONLY=1~ :: same as ~--public-only~: do not open records or
+  sign them with a secret key, even if this home has one. It also reaches the
+  commands that do not take the flag. One that has to open records, such as
+  ~get~ or ~list~, exits 3.
 
 A gpg home with no secret key, or an age config whose identity file is not
 on this machine, takes that lane without the switch.
 
-- ~NIMVAULT_STATE_DIR~ :: where a checkout keeps the writer id and the
-  verified checkpoints of its [[file:log.org][vault log]]. Default:
+- ~NIMVAULT_STATE_DIR~ :: where a checkout keeps its writer id, the verified
+  checkpoints and the clock of the [[file:log.org][vault log]]. Default:
   ~$XDG_STATE_HOME/nimvault~, else =~/.local/state/nimvault=. A CI job that
-  keeps this directory between runs keeps its rollback check.
+  keeps this directory between runs keeps its rollback check. When the
+  directory cannot be written, a command prints a warning and still verifies
+  the log. The checkout then keeps no new checkpoint, and a log that goes back
+  later can pass.
 
 ** Finding your key ID
 

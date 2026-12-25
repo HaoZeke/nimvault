@@ -20,9 +20,18 @@ alone:
 - one line in ~.vault/blob-index~ -- the id and the ciphertext sha256, no path
 
 In a vault with a [[file:vault-log.org][vault log]] the blob-index is not
-used and no line is written. The payload and the fragment stay out of the log,
-because signing a checkpoint needs a secret key, until a machine that holds
-one runs ~rotate --adopt~.
+used and no line is written. ~add~, ~add-dir~ and ~seal~ do not read the log in
+this mode, because they use nothing it vouches for, and they sign no
+checkpoint. The payload and the fragment stay out of the log until a machine
+with the signing key runs ~rotate --adopt~, and stop no command there. The
+command says so on stderr:
+
+#+begin_src text
+note: 2 change(s) are not in the vault log; a machine with the signing key adds them with `nimvault rotate --adopt` or `nimvault log accept`
+#+end_src
+
+To check the vault against the log on this machine, run
+~nimvault check --public-only~.
 
 ~seal~ in this mode does not decrypt anything. It reports that the sealed
 records were left untouched. It does not treat an unreadable vault as empty,
@@ -115,10 +124,12 @@ cancelled pinentry exits 3. Other failures stay 1. The symmetric data-key
 passphrase still goes in on a file descriptor (~--pinentry-mode loopback~);
 that path does not open a prompt.
 
-~status~, ~who~, ~check~ and ~doctor~ take ~--json~ and print one object on
-stdout. ~status~ and ~who~ print ~{"ok":false,"error":"..."}~ when they fail
-before that object. ~check~ and ~doctor~ print their own object and exit 2
-when ~ok~ is false.
+~status~, ~who~, ~check~ and ~doctor~ take ~--json~ and print their result as
+one line on stdout. A command that fails before it has a result prints
+~{"ok":false,"error":"..."}~ in its place, for example ~check~ at a record that
+does not verify. ~check~ and ~doctor~ exit 2 when ~ok~ in their own object is
+false. ~doctor~ then prints an ~error~ object on a second line, so read the
+first.
 
 | Code | Meaning |
 |------+---------|
@@ -127,7 +138,7 @@ when ~ok~ is false.
 | 2 | ~check~ or ~doctor~ found an inconsistency, or the vault log refused a command |
 | 3 | Would have prompted, or a public-key writer tried to read sealed entries |
 
-~status~, and ~who~ with no path, need a secret key once the vault has
+~status~, ~list~, and ~who~ with no path, need a secret key once the vault has
 records. ~who PATH~, ~add~, ~seal~, ~check~ and ~doctor~ do not.
 
 #+begin_src yaml
@@ -189,9 +200,10 @@ drift from that snapshot, not from a list rewritten in the same change.
   run: nimvault check --json --public-only --digests nimvault-digests.txt
 #+end_src
 
-In a vault with a vault log, ~check --public-only~ compares every file under
+In a vault with a vault log, ~check --public-only~ compares the files under
 ~.vault/~ with the signed log and not with the blob-index. The log's
 signature verifies with public keys, so that comparison detects tampering
-with no digest list. A log that does not load is then the one problem
-reported, and the blob-index problems above do not appear. See
-[[file:vault-log.org][the vault log how-to]].
+with no digest list. A file that no line of the log names is a problem too,
+except an unsigned ~a/~ fragment and its payload. A log that does not load is
+then the one problem reported, and the blob-index problems above do not
+appear. See [[file:vault-log.org][the vault log how-to]].

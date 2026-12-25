@@ -26,7 +26,7 @@ Verify:
 
 #+begin_src bash
 nimvault --version
-# nimvault 0.5.3
+# nimvault 0.5.6
 #+end_src
 
 * Set up a test repo
@@ -63,7 +63,8 @@ echo "recipient = 9CCCE36402CB49A6" > .vault/config
 
 #+begin_src bash
 nimvault add ~/.config/myapp/secrets.env
-# Added:
+#   Adding ~/.config/myapp/secrets.env to vault ...
+#   ~/.config/myapp/secrets.env
 #   id:   7f3a2b1c9e4d8f06
 #   path: ~/.config/myapp/secrets.env
 #   blob: .vault/7f3a2b1c9e4d8f06.gpg
@@ -76,9 +77,14 @@ random 16-char hex string.
 
 #+begin_src bash
 nimvault seal
-# Encrypting ~/.config/myapp/secrets.env
-# Sealed 1 file(s).
+#   Sealing vault ...
+# Sealed 0 file(s), 1 unchanged.
+# Encryption settings changed: 1 record(s) wrapped again, their payloads left as they were.
 #+end_src
+
+~add~ has encrypted the file. The first ~seal~ records the encryption settings
+of the vault and writes the record again. A later ~seal~ encrypts the files you
+edited and leaves the others as they are.
 
 * Commit
 
@@ -87,10 +93,12 @@ git add .vault/
 git commit -m "vault: add myapp secrets"
 #+end_src
 
-Only encrypted material is committed: the blobs, the signed manifest stub, and
-one signed record per entry under ~.vault/e/~. The record carries the entry's
-data key, which lets a second machine be added without re-encrypting the
-payloads. The original filename (~secrets.env~) never appears in git history.
+The blobs, the signed manifest stub, and one signed record per entry under
+~.vault/e/~ are committed encrypted. The record carries the entry's data key,
+which lets a second machine be added without re-encrypting the payloads. Two
+files are plaintext: ~.vault/config~ names the recipient, and
+~.vault/blob-index~ lists random ids and ciphertext hashes. The original
+filename (~secrets.env~) never appears in git history.
 
 * Check status
 
@@ -121,7 +129,8 @@ nimvault status
 
 # Restore from the vault
 nimvault unseal
-# Unsealing ~/.config/myapp/secrets.env
+#   Unsealing vault ...
+#   ~/.config/myapp/secrets.env
 # Unsealed 1 file(s).
 
 # Verify the file is back (permissions: 600)
@@ -145,6 +154,7 @@ rmdir ~/.config/myapp 2>/dev/null
 
 - [[file:tutorials/directory-support.org][Encrypting directories]] -- add entire directories with ~add-dir~
 - [[file:howto/chezmoi.org][chezmoi integration]] -- use nimvault to encrypt dotfiles secrets
+- [[file:howto/vault-log.org][Vault log]] -- a signed log that refuses old, dropped and planted files
 - [[file:reference/cli.org][CLI reference]] -- all commands and flags
 - [[file:reference/config.org][Configuration]] -- recipient resolution chain
 - [[file:reference/manifest.org][Manifest format]] -- how the encrypted index works

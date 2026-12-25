@@ -89,16 +89,20 @@ so nothing in it depends on the settings. A payload with no data key has the
 old recipient inside the blob, and a payload of the other backend is one this
 backend cannot open.
 
-A manifest with no recorded key (v4 and earlier, or a stub that is gone)
-counts as a changed key. A selected ~seal~ refuses to run while the key
-differs. ~seal --force~ and ~rotate --rekey~ encrypt every payload again
-whatever the key says.
+A manifest with no recorded key (v4 and earlier), a stub that is gone, and a
+stub this machine cannot open all count as a changed key. The stub is
+encrypted to ~recipient~ alone, so on a machine that only a ~wrap~ rule names
+each full ~seal~ writes the records and the stub again. A selected ~seal~
+refuses to run while the key differs. ~seal --force~ and ~rotate --rekey~
+encrypt every payload again whatever the key says.
 
 ~rotate~ without ~--rekey~ writes every record this machine can open again
 and then records the current seal key in the stub, so the ~seal~ after it has
 nothing to wrap. It leaves the recorded key alone while an entry has no data
 key, or while a record did not open on this machine: the next ~seal~ has to
-see the difference to encrypt that payload again.
+see the difference to encrypt that payload again. A stub that this machine
+opens and that records the current key is not written again by any command,
+so it keeps the signature it has.
 
 ** Earlier combined-manifest versions
 
@@ -132,7 +136,9 @@ Each manifest entry has a corresponding ~.vault/<id>.gpg~ (or ~.age~) file
 holding the encrypted contents. ~--set-filename ""~ keeps the original filename
 out of GPG metadata. ~seal~ writes ~<id>.gpg.pending~ first. The pending file
 is the blob the record names until it is renamed over the live path. A read
-promotes a pending file whose hash matches the record.
+promotes a pending file whose hash matches the record. A command that reads
+the [[file:log.org][vault log]] checks it first, and promotes nothing while
+the log refuses the vault.
 
 ** Envelope keys (v6)
 
@@ -202,10 +208,13 @@ only. ~--digests~ diffs a previous snapshot of the ciphertext and is the
 tamper signal. See [[file:../howto/machine-writers.org][machine writers]].
 
 A record signs one entry. It does not sign the set of entries, and it does
-not say which of two signed versions of an entry is the later one. The
-optional [[file:log.org][vault log]] does both. In a vault that has one,
-~check --public-only~ compares every file under ~.vault/~ with the signed log
-and not with the blob-index.
+not say which of two signed versions of an entry is the later one. It does
+not sign its own file name either: every ~.gpg~ and ~.age~ file under
+~.vault/e/~ is read as a record, whatever its name is. The optional
+[[file:log.org][vault log]] signs all three. In a vault that has one, a
+record that no line of the log names stops every command that checks the
+files against the log, and ~check --public-only~ compares the files under
+~.vault/~ with the signed log and not with the blob-index.
 
 For the signed records this prevents forgery (attacker encrypts a malicious
 blob to your public key), ciphertext swapping (attacker renames blobs), and
@@ -222,7 +231,7 @@ unsigned ~.vault/a/~ fragment is not that anchor.
   a/<id>.gpg             # unsigned fragment, same line, public-key append
   <id>.gpg               # payload
   blob-index             # plaintext id and ciphertext sha256; no paths
-  log/<writer>/          # optional signed log of every file above
+  log/<writer>/          # optional signed log of the ciphertext files
   keys.<group>.gpg       # data keys of a vault with no e/ records
 #+end_src
 
@@ -263,9 +272,10 @@ writer updates it. A plant is visible to ~check --digests~ against a
 snapshot the writer did not rewrite, and to git. An older binary ignores
 ~.vault/a/~.
 
-In a vault with a [[file:log.org][vault log]] a public-key writer cannot sign
-a checkpoint, so its fragment and payload stay out of the log until
-~rotate --adopt~ or ~nimvault log accept~ on a machine with the signing key.
+In a vault with a [[file:log.org][vault log]] a public-key writer does not
+read the log and cannot sign a checkpoint, so its fragment and payload stay
+out of the log until ~rotate --adopt~ or ~nimvault log accept~ on a machine
+with the signing key. Such a pair stops no command.
 
 * Blob index
 
@@ -282,10 +292,10 @@ detects accidental drift only. ~--digests~ is the tamper signal.
 
 A vault with a [[file:log.org][vault log]] does not use the blob-index.
 ~nimvault log init~ removes the file, and while ~.vault/log/~ exists no
-command writes it or reads it. The log does not cover it either, so one that
-a version without log support writes back changes nothing.
-~check --public-only~ compares the files with the log. The log records the
-same hashes, signed, one appended line per change.
+command writes it or compares a payload with it. The log does not cover it
+either, so one that a version without log support writes back is no difference
+from the log. ~check --public-only~ compares the files with the log. The log
+records the same hashes, signed, one appended line per change.
 
 * Digest list
 
