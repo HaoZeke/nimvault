@@ -219,11 +219,3 @@ proc acquireIf*(needed: bool, repo: string): VaultLock =
   ## The vault lock when `needed`, and otherwise a lock that holds nothing.
   if needed:
     result = acquire(repo)
-
-template withVaultLock*(repo: string, body: untyped) =
-  ## Run `body` as the only call mutating this vault.
-  var lk = acquire(repo)
-  try:
-    body
-  finally:
-    release(lk)

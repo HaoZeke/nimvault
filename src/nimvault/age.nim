@@ -91,17 +91,6 @@ proc ageEncrypt*(cfg: GpgConfig, inPath, outPath: string) =
       shredRegular(outPath)
       nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
 
-proc ageDecrypt*(cfg: GpgConfig, inPath, outPath: string) =
-  let ident = ageIdentityPath(cfg)
-  withOwnedFd(outPath, fd):
-    let p = nvSpawn(ageBinary(),
-      @["-d", "-i", ident, "--", inPath], {poUsePath})
-    var none = ""
-    let got = exchangeProcess(p, none, fd)
-    if got.code != 0 or got.writeErr != 0:
-      shredRegular(outPath)
-      nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
-
 proc ageDecryptBytesToString*(cfg: GpgConfig, cipher: string): string =
   ## Decrypt ciphertext bytes provided by the caller.
   let ident = ageIdentityPath(cfg)

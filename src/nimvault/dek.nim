@@ -191,17 +191,6 @@ proc keyFiles*(repo: string, cfg: GpgConfig): seq[string] =
 proc keysPath*(repo: string, cfg: GpgConfig): string =
   repo / ".vault" / (KeysFileStem & cfg.blobExt)
 
-proc findKeysFile*(repo: string, cfg: GpgConfig): string =
-  ## Read whichever backend wrote it, so a vault mid-migration still opens.
-  let mine = keysPath(repo, cfg)
-  if fileExists(mine):
-    return mine
-  let other = repo / ".vault" / (KeysFileStem &
-              (if cfg.usesAge: ".gpg" else: ".age"))
-  if fileExists(other):
-    return other
-  return ""
-
 proc newDek*(cfg: GpgConfig): string =
   ## Fresh data key for one entry.
   if cfg.usesAge:

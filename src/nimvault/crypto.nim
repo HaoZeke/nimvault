@@ -4,11 +4,11 @@
 ## so the choice is made in exactly one place rather than at each call site.
 
 import std/[os, osproc, strformat, strutils, posix, sysrand, tables, sets]
-from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecrypt, gpgDecryptToString,
+from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecryptToString,
                   gpgStatusHas, gpgParallelism, sha256sum, gpgVerdict, vaultSigners,
                   gpgAgentRefused, nvSpawn, prepareOwnedFile, withOwnedFd,
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
-from ./age import ageEncrypt, ageDecrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
+from ./age import ageEncrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
                   sshVerify, ageBinary, ageIdentityPath
 from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString,
                    writeAll
@@ -306,13 +306,6 @@ proc findManifest*(repo: string, cfg: GpgConfig): string =
 proc encryptFile*(cfg: GpgConfig, inPath, outPath: string) =
   if cfg.usesAge: ageEncrypt(cfg, inPath, outPath)
   else: gpgEncrypt(cfg, inPath, outPath)
-
-proc decryptFile*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
-  ## age carries no signature, so `verifySig` has nothing to check per blob.
-  ## That is not a weakening: the manifest records each blob's SHA-256 and the
-  ## callers verify it before decrypting, with the manifest itself signed.
-  if cfg.usesAge: ageDecrypt(cfg, inPath, outPath)
-  else: gpgDecrypt(cfg, inPath, outPath, verifySig)
 
 proc decryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
                       checkPresent = false, limit = 0): string =
@@ -627,27 +620,3 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
         shredRegular(outPath)
         nvRaise(&"FATAL: gpg encrypt failed (exit {got.code}):\n{got.err}",
                 gpgFailureCode(got.err))
-
-proc rejectOperand(value, what: string) =
-  if value.len == 0 or value[0] == '-' or '\n' in value or '\r' in value or
-     '\0' in value:
-    nvRaise(&"FATAL: invalid {what}")
-
-proc encryptProcess*(cfg: GpgConfig, inPath, outPath: string): Process =
-  prepareOwnedFile(outPath)
-  if cfg.usesAge:
-    rejectOperand(cfg.recipient, "recipient")
-    nvSpawn(ageBinary(),
-      @["-r", cfg.recipient, "-o", outPath, "--", inPath],
-      {poUsePath})
-  else:
-    rejectOperand(cfg.recipient, "recipient")
-    let signer = signingKey(cfg)
-    var args = @[
-      "--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
-      "--trust-model", "always", "--no-auto-key-locate",
-      "--local-user", signer,
-      "--sign", "-e", "--recipient=" & cfg.recipient,
-      "--set-filename", "", "-o", outPath, "--", inPath]
-    pinentryInsert(args)
-    nvSpawn("gpg", args, {poUsePath})
