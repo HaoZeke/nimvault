@@ -354,6 +354,9 @@ proc userOutput*(path: string): cint =
 proc openNoFollowWrite*(path: string): cint =
   openPath(path, O_WRONLY)
 
+proc lockParentFd*(path: string): cint =
+  openPath(path, ODirectory or privateDir or lockEntry)
+
 proc lockFileFd*(dirFd: cint, name: string): cint =
   ## Deny delete sharing as long as any caller holds this entry.
   openEntry(dirFd, name, lockEntry or O_CREAT or O_RDWR)

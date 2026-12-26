@@ -496,8 +496,14 @@ proc ensurePlainDir(dir: string) =
   if dir.len == 0 or '\0' in dir or symlinkExists(dir):
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
   if not dirExists(dir):
-    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
-      nvRaise(&"FATAL: cannot create {dir}")
+    when defined(windows):
+      let fd = privateDirFd(dir, true, false)
+      if fd < 0:
+        nvRaise(&"FATAL: cannot create {dir}")
+      discard posix.close(fd)
+    else:
+      if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
+        nvRaise(&"FATAL: cannot create {dir}")
   if symlinkExists(dir) or not dirExists(dir):
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
 

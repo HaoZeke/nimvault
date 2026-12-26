@@ -54,42 +54,26 @@ proc nvSpawn*(command: string, args: openArray[string],
   ## `startProcess` with the loader/proxychains variables removed.
   startProcess(command, args = args, env = childEnv(), options = options)
 
-proc prepareOwnedFile*(path: string) =
-  ## Make `path` a regular file mode 0600. A symlink already there is removed
-  ## and not followed, so a backend's `-o path` cannot be aimed at an inode
-  ## a malicious checkout planted (for example `.vault/manifest.gpg.tmp`).
+proc openOwnedOutput*(path: string): cint =
+  ## Check and restrict the opened file before any write. Never open an
+  ## output again by name between the check and the child's first byte.
   if path.len == 0 or '\0' in path:
     nvRaise("FATAL: invalid output path")
   if symlinkExists(path):
     removeFile(path)
-  var fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_CREAT or posix.O_EXCL or posix.O_CLOEXEC or
-    ONoFollow, 0o600.Mode)
-  if fd < 0 and posix.errno == posix.EEXIST:
-    fd = posix.open(path.cstring,
-      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
+  result = privateOutput(path)
+  if result < 0:
     nvRaise(&"FATAL: refusing to write {path}")
-  var st: Stat
-  if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode) or
-     posix.fchmod(fd, 0o600.Mode) != 0:
-    discard posix.close(fd)
-    nvRaise(&"FATAL: refusing to write {path}")
-  discard posix.close(fd)
+
+proc prepareOwnedFile*(path: string) =
+  ## Reserve a private regular file for a backend that needs an output name.
+  let fd = openOwnedOutput(path)
+  if posix.close(fd) != 0:
+    nvRaise(&"FATAL: cannot close {path}")
 
 template withOwnedFd*(path: string, fd: untyped, body: untyped) =
-  ## `fd` is the regular file `prepareOwnedFile` just created. The child is
-  ## not given `path`, so it cannot follow a symlink swapped in afterwards.
-  prepareOwnedFile(path)
-  let fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
-    nvRaise("FATAL: refusing to write " & path)
-  block:
-    var st: Stat
-    if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode):
-      discard posix.close(fd)
-      nvRaise("FATAL: refusing to write " & path)
+  ## Keep the verified descriptor for the entire operation.
+  let fd = openOwnedOutput(path)
   try:
     body
   finally:
@@ -661,7 +645,7 @@ proc gpgDecrypt*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
   var writeErr = 0
   withOwnedFd(outPath, fd):
     for attempt in 1 .. gpgDecryptAttempts:
-      if posix.lseek(fd, 0, SEEK_SET) < 0 or posix.ftruncate(fd, 0) != 0:
+      if not resetFile(fd):
         nvRaise(&"FATAL: cannot reset {outPath}")
       var args = @[
         "--batch", "--yes", "--quiet", "--status-fd", "2",

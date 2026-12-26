@@ -61,15 +61,32 @@ proc readPointer*(dir: string): string =
     return expandUser(s)
   return ""
 
-proc canonicalDir(path: string): string =
-  var buf: array[4096, char]
-  let p = realpath(path.cstring, cast[cstring](addr buf[0]))
-  if p.isNil: path.absolutePath else: $cast[cstring](p)
+when defined(windows):
+  proc insideDir(root, path: string): bool =
+    ## Compare directory handles so case and short names cannot hide an alias.
+    let base = walkDirFd(root)
+    if base < 0: nvRaise(&"FATAL: cannot identify content directory: {root}")
+    defer: discard posix.close(base)
+    var here = normalizedPath(absolutePath(path))
+    while here.len > 0:
+      let held = walkDirFd(here)
+      if held < 0: nvRaise(&"FATAL: cannot identify directory: {here}")
+      let same = sameOpenFile(base, held)
+      discard posix.close(held)
+      if same: return true
+      let parent = here.parentDir
+      if parent == here: break
+      here = parent
+else:
+  proc canonicalDir(path: string): string =
+    var buf: array[4096, char]
+    let p = realpath(path.cstring, cast[cstring](addr buf[0]))
+    if p.isNil: path.absolutePath else: $cast[cstring](p)
 
-proc insideDir(root, path: string): bool =
-  let r = canonicalDir(root)
-  let p = canonicalDir(path)
-  p == r or p.startsWith(r & "/")
+  proc insideDir(root, path: string): bool =
+    let r = canonicalDir(root)
+    let p = canonicalDir(path)
+    p == r or p.startsWith(r & "/")
 
 proc resolveVaultRepo*(cliVault = ""): string =
   ## Directory that owns `.vault/`. Raises when nothing can be resolved, since
@@ -104,11 +121,15 @@ proc resolveVaultRepo*(cliVault = ""): string =
             "repository.")
   if not dirExists(result):
     nvRaise(&"FATAL: vault repository does not exist: {result}")
-  var st: Stat
-  if stat(result.cstring, st) != 0 or not S_ISDIR(st.st_mode):
-    nvRaise(&"FATAL: vault repository is not a directory: {result}")
-  if st.st_uid != getuid():
-    nvRaise(&"FATAL: vault repository is not owned by this user: {result}")
+  when defined(windows):
+    if not ownedDir(result):
+      nvRaise(&"FATAL: vault repository is not owned by this user: {result}")
+  else:
+    var st: Stat
+    if stat(result.cstring, st) != 0 or not S_ISDIR(st.st_mode):
+      nvRaise(&"FATAL: vault repository is not a directory: {result}")
+    if st.st_uid != getuid():
+      nvRaise(&"FATAL: vault repository is not owned by this user: {result}")
   # A committed `.nimvault` that names this checkout seals to whatever
   # recipient that checkout's config says. The pointer exists to name a
   # private repository outside the tree. `--vault` and the environment

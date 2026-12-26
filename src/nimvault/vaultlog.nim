@@ -909,7 +909,7 @@ proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
   let dir = normalizedPath(repo / ".vault")
   var list: seq[LogChange] = @[]
   for path in writtenFiles():
-    let rel = relativePath(path, dir)
+    let rel = relativePath(path, dir, '/')
     if not covered(rel):
       continue
     let hash = fileState(path)

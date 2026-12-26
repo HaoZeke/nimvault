@@ -4,7 +4,9 @@
 ## earlier. Two of them at once is a lost update: both read the same entries,
 ## both write, and whichever finishes last silently drops the other's work.
 ##
-## The lock is an `fcntl` write lock plus a process-wide mutex. `fcntl` keeps
+## Windows keeps the file name stable with deny-delete sharing and holds a
+## byte-range lock. A second process opens the same file by volume and index.
+## On Unix an `fcntl` write lock complements the process mutex. It keeps
 ## other processes out. The mutex keeps other threads in this process out:
 ## POSIX locks are owned by the process, so a second thread's `F_SETLK` would
 ## succeed while the first still holds the file. The kernel drops the `fcntl`
@@ -29,10 +31,11 @@ import ./gpg
 import ./crypto
 import ./fsat
 
-proc flock(fd, op: cint): cint {.importc: "flock", header: "<sys/file.h>".}
-const
-  LockEx = 2.cint
-  LockNb = 4.cint
+when not defined(windows):
+  proc flock(fd, op: cint): cint {.importc: "flock", header: "<sys/file.h>".}
+  const
+    LockEx = 2.cint
+    LockNb = 4.cint
 
 type VaultLock* = object
   fd: cint
@@ -45,22 +48,26 @@ var threadGate: thrlocks.Lock
 initLock(threadGate)
 
 proc lockDir(): string =
-  let xdg = getEnv("XDG_RUNTIME_DIR")
-  if xdg.len > 0 and dirExists(xdg):
-    xdg / "nimvault"
-  else:
-    getTempDir() / &"nimvault-{getuid()}"
+  runtimeBase()
 
 proc lockPath*(repo: string): string =
   ## One lock per vault. `expandFilename` does not resolve symlinks, so two
   ## names for the same directory would otherwise take two locks and both
   ## would write.
-  var keySrc = expandFilename(repo)
-  if dirExists(repo):
-    var buf: array[4096, char]
-    let p = realpath(repo.cstring, cast[cstring](addr buf[0]))
-    if not p.isNil:
-      keySrc = $cast[cstring](p)
+  when defined(windows):
+    let held = walkDirFd(repo)
+    if held < 0:
+      nvRaise(&"FATAL: cannot identify vault directory: {repo}")
+    defer: discard posix.close(held)
+    let id = fileIdentity(held)
+    let keySrc = $id.volume & "/" & $id.index
+  else:
+    var keySrc = expandFilename(repo)
+    if dirExists(repo):
+      var buf: array[4096, char]
+      let p = realpath(repo.cstring, cast[cstring](addr buf[0]))
+      if not p.isNil:
+        keySrc = $cast[cstring](p)
   let key = sha256sumBytes(keySrc)
   lockDir() / (key & ".lock")
 
@@ -111,13 +118,14 @@ proc `=wasMoved`(l: var VaultLock) =
 proc `=copy`(dst: var VaultLock, src: VaultLock) {.error:
   "VaultLock owns a file descriptor; move it or take a new one".}
 
-proc tryFlock(fd: cint): bool =
-  var fl: Tflock
-  fl.l_type = F_WRLCK.cshort
-  fl.l_whence = SEEK_SET.cshort
-  fl.l_start = 0
-  fl.l_len = 0        # whole file
-  fcntl(fd, F_SETLK, addr fl) != -1
+when not defined(windows):
+  proc tryFlock(fd: cint): bool =
+    var fl: Tflock
+    fl.l_type = F_WRLCK.cshort
+    fl.l_whence = SEEK_SET.cshort
+    fl.l_start = 0
+    fl.l_len = 0        # whole file
+    fcntl(fd, F_SETLK, addr fl) != -1
 
 proc takeGate(timeoutMs: int) =
   const stepMs = 50
@@ -156,58 +164,81 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
     ensureOwnerDir(dir)
     let path = lockPath(repo)
     let name = extractFilename(path)
-    dirFd = open(dir.cstring, O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
-    if dirFd < 0:
-      nvRaise(&"FATAL: cannot open vault lock directory: {dir}")
-    const stepMs = 50
-    var waited = 0
-    while flock(dirFd, LockEx or LockNb) != 0:
-      if waited >= timeoutMs:
-        nvRaise(&"FATAL: vault is locked by another nimvault call " &
-                &"(waited {timeoutMs} ms)")
-      sleep(stepMs)
-      waited += stepMs
-    var droppedLink = false
-    while true:
-      fd = openAt(dirFd, name.cstring,
-                  O_RDWR or O_CREAT or O_CLOEXEC or ONoFollow, 0o600.Mode)
-      if fd < 0 and errno == ELOOP and not droppedLink:
-        discard unlinkAt(dirFd, name.cstring, 0)
-        droppedLink = true
-        continue
+    when defined(windows):
+      dirFd = lockParentFd(dir)
+      if dirFd < 0:
+        nvRaise(&"FATAL: cannot open vault lock directory: {dir}")
+      fd = lockFileFd(dirFd, name)
       if fd < 0:
         nvRaise(&"FATAL: cannot open vault lock: {path}")
-      if fchmod(fd, 0o600.Mode) != 0:
-        nvRaise(&"FATAL: cannot restrict vault lock: {path}")
-      if tryFlock(fd):
-        var mine, named: Stat
-        let same = fstat(fd, mine) == 0 and
-                   fstatAt(dirFd, name.cstring, named, AtSymlinkNoFollow) == 0 and
-                   sameFile(mine, named) and mine.st_nlink != 0
-        if same:
-          let vault = repo / ".vault"
-          vaultFd = open(vault.cstring,
-                         O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
-          while vaultFd >= 0 and flock(vaultFd, LockEx or LockNb) != 0 and
-                (errno == EWOULDBLOCK or errno == EINTR):
-            if waited >= timeoutMs:
-              nvRaise(&"FATAL: vault is locked by another nimvault call " &
-                      &"(waited {timeoutMs} ms)")
-            sleep(stepMs)
-            waited += stepMs
-          result = VaultLock(fd: fd, dirFd: dirFd, vaultFd: vaultFd,
-                             path: path, owns: true)
-          fd = -1
-          dirFd = -1
-          vaultFd = -1
-          handed = true
-          break
-      closeFd(fd)
-      if waited >= timeoutMs:
-        nvRaise(&"FATAL: vault is locked by another nimvault call " &
-                &"(waited {timeoutMs} ms)")
-      sleep(stepMs)
-      waited += stepMs
+      var waited = 0
+      while true:
+        case lockExclusive(fd)
+        of 1: break
+        of 0:
+          if waited >= timeoutMs:
+            nvRaise(&"FATAL: vault is locked by another nimvault call (waited {timeoutMs} ms)")
+          sleep(50)
+          waited += 50
+        else:
+          nvRaise(&"FATAL: cannot lock {path}")
+      if not heldName(dirFd, fd, name.cstring):
+        nvRaise(&"FATAL: vault lock was replaced: {path}")
+      result = VaultLock(fd: fd, dirFd: dirFd, vaultFd: -1, path: path, owns: true)
+      handed = true
+    else:
+      dirFd = open(dir.cstring, O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
+      if dirFd < 0:
+        nvRaise(&"FATAL: cannot open vault lock directory: {dir}")
+      const stepMs = 50
+      var waited = 0
+      while flock(dirFd, LockEx or LockNb) != 0:
+        if waited >= timeoutMs:
+          nvRaise(&"FATAL: vault is locked by another nimvault call " &
+                  &"(waited {timeoutMs} ms)")
+        sleep(stepMs)
+        waited += stepMs
+      var droppedLink = false
+      while true:
+        fd = openAt(dirFd, name.cstring,
+                    O_RDWR or O_CREAT or O_CLOEXEC or ONoFollow, 0o600.Mode)
+        if fd < 0 and errno == ELOOP and not droppedLink:
+          discard unlinkAt(dirFd, name.cstring, 0)
+          droppedLink = true
+          continue
+        if fd < 0:
+          nvRaise(&"FATAL: cannot open vault lock: {path}")
+        if fchmod(fd, 0o600.Mode) != 0:
+          nvRaise(&"FATAL: cannot restrict vault lock: {path}")
+        if tryFlock(fd):
+          var mine, named: Stat
+          let same = fstat(fd, mine) == 0 and
+                     fstatAt(dirFd, name.cstring, named, AtSymlinkNoFollow) == 0 and
+                     sameFile(mine, named) and mine.st_nlink != 0
+          if same:
+            let vault = repo / ".vault"
+            vaultFd = open(vault.cstring,
+                           O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
+            while vaultFd >= 0 and flock(vaultFd, LockEx or LockNb) != 0 and
+                  (errno == EWOULDBLOCK or errno == EINTR):
+              if waited >= timeoutMs:
+                nvRaise(&"FATAL: vault is locked by another nimvault call " &
+                        &"(waited {timeoutMs} ms)")
+              sleep(stepMs)
+              waited += stepMs
+            result = VaultLock(fd: fd, dirFd: dirFd, vaultFd: vaultFd,
+                               path: path, owns: true)
+            fd = -1
+            dirFd = -1
+            vaultFd = -1
+            handed = true
+            break
+        closeFd(fd)
+        if waited >= timeoutMs:
+          nvRaise(&"FATAL: vault is locked by another nimvault call " &
+                  &"(waited {timeoutMs} ms)")
+        sleep(stepMs)
+        waited += stepMs
   finally:
     if not handed:
       closeFd(fd)

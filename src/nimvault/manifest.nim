@@ -86,28 +86,42 @@ proc storePath*(cfg: GpgConfig, absPath: string, repo: string): string =
   ## When cfg.root is set, stores relative to root.
   ## Otherwise, stores with ~/ prefix if under HOME.
   if cfg.root.len > 0:
-    relativePath(absPath, cfg.root)
+    relativePath(absPath, cfg.root, '/')
   elif absPath.startsWith(getHomeDir()):
-    "~/" & relativePath(absPath, getHomeDir())
+    "~/" & relativePath(absPath, getHomeDir(), '/')
   else:
     absPath
 
 proc isPathSafe*(cfg: GpgConfig, manifestPath: string): bool =
   ## Validate that a manifest path resolves within expected boundaries.
   ## Returns false for directory traversal attempts (e.g. ../../etc/passwd).
-  let resolved = normalizedPath(resolvePath(cfg, manifestPath))
-  if cfg.root.len > 0:
-    let root = normalizedPath(cfg.root)
-    resolved == root or resolved.startsWith(root & "/")
-  elif ".." in manifestPath.split('/'):
-    # No root bounds the result, so nothing short of the raw components can
-    # tell a deliberate absolute path from one that climbs out of it.
-    false
-  elif manifestPath.startsWith("~/"):
-    let home = normalizedPath(getHomeDir()).strip(leading = false, trailing = true, chars = {'/'})
-    resolved.startsWith(home & "/")
+  when defined(windows):
+    # A drive name is valid only on an explicit absolute path. A colon in a
+    # component names a separate stream even if the path looks contained.
+    let name = manifestPath.replace('\\', '/')
+    if name.len == 0 or '\0' in name or ".." in name.split('/'): return false
+    if name.isAbsolute:
+      return cfg.root.len == 0 and name.len >= 3 and
+        name[0].isAlphaAscii and name[1 .. 2] == ":/" and name.find(':', 2) < 0
+    if ':' in name or name.startsWith("/"): return false
+    let base = if cfg.root.len > 0: cfg.root else: getHomeDir()
+    if cfg.root.len == 0 and not name.startsWith("~/"): return false
+    let rel = relativePath(resolvePath(cfg, name), base, '/')
+    rel.len > 0 and not rel.isAbsolute and rel != ".." and not rel.startsWith("../")
   else:
-    true  # absolute paths: user explicitly provided, their responsibility
+    let resolved = normalizedPath(resolvePath(cfg, manifestPath))
+    if cfg.root.len > 0:
+      let root = normalizedPath(cfg.root)
+      resolved == root or resolved.startsWith(root & "/")
+    elif ".." in manifestPath.split('/'):
+      # No root bounds the result, so nothing short of the raw components can
+      # tell a deliberate absolute path from one that climbs out of it.
+      false
+    elif manifestPath.startsWith("~/"):
+      let home = normalizedPath(getHomeDir()).strip(leading = false, trailing = true, chars = {'/'})
+      resolved.startsWith(home & "/")
+    else:
+      true  # absolute paths: user explicitly provided, their responsibility
 
 proc vaultDir*(repo: string): string =
   ## Path to the .vault directory within a repo.
@@ -921,7 +935,7 @@ proc vaultCipherDigests*(repo: string): seq[(string, string)] =
   if not dirExists(dir):
     return
   for path in walkDirRec(dir, yieldFilter = {pcFile}):
-    let rel = relativePath(path, dir)
+    let rel = relativePath(path, dir, '/')
     if rel == "config" or rel.endsWith(".tmp"):
       continue
     result.add((rel, sha256sum(path)))

@@ -6,45 +6,63 @@
 import std/[os, osproc, strformat, strutils, posix, sysrand, tables, sets]
 from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecryptToString,
                   gpgStatusHas, gpgParallelism, sha256sum, gpgVerdict, vaultSigners,
-                  gpgAgentRefused, nvSpawn, prepareOwnedFile, withOwnedFd,
+                  gpgAgentRefused, nvSpawn, prepareOwnedFile, openOwnedOutput, withOwnedFd,
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
 from ./age import ageEncrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
                   sshVerify, ageBinary, ageIdentityPath
-from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString,
-                   writeAll
+from ./fsat import exchangeProcess, shredRegular, burnString, writeAll, replacePath,
+                   userOutput
+when defined(windows):
+  from ./fsat import privateDirFd, openNoFollowWrite, commitFd
+else:
+  from ./fsat import ONoFollow, ODirectory
+
+proc runtimeBase*(): string =
+  ## Keep the process lock and private working directories under one root.
+  let xdg = getEnv("XDG_RUNTIME_DIR")
+  if xdg.len > 0 and dirExists(xdg): return xdg / "nimvault"
+  when defined(windows):
+    getTempDir() / "nimvault"
+  else:
+    getTempDir() / &"nimvault-{getuid()}"
 
 proc openOwnerDir(dir: string, create: bool): cint =
-  ## Directory fd for `dir`, mode 0700, owned by this uid. `O_NOFOLLOW` plus
-  ## `fchmod` on that fd: a path `chmod` after `lstat` can be swung onto a
-  ## symlink in between, and `chmod` follows it.
-  if dir.len == 0 or '\0' in dir:
-    nvRaise("FATAL: invalid directory")
-  if symlinkExists(dir):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  if not dirExists(dir):
-    if not create:
-      nvRaise(&"FATAL: directory does not exist: {dir}")
-    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
-      nvRaise(&"FATAL: cannot create runtime directory: {dir}")
-  if symlinkExists(dir):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  result = posix.open(dir.cstring,
-    posix.O_RDONLY or ODirectory or ONoFollow or posix.O_CLOEXEC)
-  if result < 0:
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  var st: posix.Stat
-  if posix.fstat(result, st) != 0:
-    discard posix.close(result)
-    nvRaise(&"FATAL: cannot stat runtime directory: {dir}")
-  if not posix.S_ISDIR(st.st_mode):
-    discard posix.close(result)
-    nvRaise(&"FATAL: runtime directory is not a directory: {dir}")
-  if st.st_uid != posix.getuid():
-    discard posix.close(result)
-    nvRaise(&"FATAL: runtime directory is not owned by this user: {dir}")
-  if posix.fchmod(result, 0o700.Mode) != 0:
-    discard posix.close(result)
-    nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
+  when defined(windows):
+    result = privateDirFd(dir, create, false)
+    if result < 0:
+      nvRaise(&"FATAL: cannot secure runtime directory: {dir}")
+  else:
+    ## Directory fd for `dir`, mode 0700, owned by this uid. `O_NOFOLLOW` plus
+    ## `fchmod` on that fd: a path `chmod` after `lstat` can be swung onto a
+    ## symlink in between, and `chmod` follows it.
+    if dir.len == 0 or '\0' in dir:
+      nvRaise("FATAL: invalid directory")
+    if symlinkExists(dir):
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    if not dirExists(dir):
+      if not create:
+        nvRaise(&"FATAL: directory does not exist: {dir}")
+      if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
+        nvRaise(&"FATAL: cannot create runtime directory: {dir}")
+    if symlinkExists(dir):
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    result = posix.open(dir.cstring,
+      posix.O_RDONLY or ODirectory or ONoFollow or posix.O_CLOEXEC)
+    if result < 0:
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    var st: posix.Stat
+    if posix.fstat(result, st) != 0:
+      discard posix.close(result)
+      nvRaise(&"FATAL: cannot stat runtime directory: {dir}")
+    if not posix.S_ISDIR(st.st_mode):
+      discard posix.close(result)
+      nvRaise(&"FATAL: runtime directory is not a directory: {dir}")
+    if st.st_uid != posix.getuid():
+      discard posix.close(result)
+      nvRaise(&"FATAL: runtime directory is not owned by this user: {dir}")
+    if posix.fchmod(result, 0o700.Mode) != 0:
+      discard posix.close(result)
+      nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
 
 proc ensureOwnerDir*(dir: string) =
   ## Create `dir` mode 0700, or tighten a directory this user already owns.
@@ -53,14 +71,8 @@ proc ensureOwnerDir*(dir: string) =
   discard posix.close(openOwnerDir(dir, true))
 
 proc privateWorkDir*(): string =
-  ## Owner-only directory for plaintext and data keys that must not land in
-  ## `.vault/` or under a shared `/tmp` name. Prefer `$XDG_RUNTIME_DIR` so
-  ## the bytes die with the login; fall back to a 0700 directory named by
-  ## uid under the process temp area.
-  let xdg = getEnv("XDG_RUNTIME_DIR")
-  let parent =
-    if xdg.len > 0 and dirExists(xdg): xdg / "nimvault"
-    else: getTempDir() / &"nimvault-{getuid()}"
+  ## Keep temporary plaintext and data keys outside the checkout.
+  let parent = runtimeBase()
   ensureOwnerDir(parent)
   var buf: array[8, byte]
   if not urandom(buf):
@@ -69,9 +81,15 @@ proc privateWorkDir*(): string =
   for b in buf:
     id.add(b.toHex(2).toLowerAscii())
   result = parent / id
-  if posix.mkdir(result.cstring, 0o700.Mode) != 0:
-    nvRaise(&"FATAL: cannot create work directory: {result}")
-  discard posix.close(openOwnerDir(result, false))
+  when defined(windows):
+    let fd = privateDirFd(result, true, true)
+    if fd < 0:
+      nvRaise(&"FATAL: cannot create work directory: {result}")
+    discard posix.close(fd)
+  else:
+    if posix.mkdir(result.cstring, 0o700.Mode) != 0:
+      nvRaise(&"FATAL: cannot create work directory: {result}")
+    discard posix.close(openOwnerDir(result, false))
 
 proc shredFile*(path: string) =
   ## Overwrite a regular file, then unlink it. A symlink is unlinked and not
@@ -91,10 +109,6 @@ proc discardPrivate*(dir: string) =
                          followFilter = {}):
     shredFile(path)
   try: removeDir(dir) except CatchableError: discard
-
-proc renameAt(src, dest: cstring): cint {.importc: "rename", header: "<stdio.h>".}
-  ## `rename(2)`. Replaces `dest` when it is a symlink and does not follow it.
-  ## Nim's posix module does not wrap this call.
 
 var written {.threadvar.}: HashSet[string]
   ## The files the running command put in place or removed, by normalized
@@ -121,14 +135,14 @@ proc publishPending*(src, dest: string) =
   ## Replace `dest` with `src`. A failed rename leaves `src` where it is:
   ## the record may already name those bytes, and deleting them would leave
   ## the record pointing at ciphertext that is no longer on disk.
-  if renameAt(src.cstring, dest.cstring) != 0:
+  if replacePath(src, dest) != 0:
     nvRaise(&"FATAL: could not publish blob {dest}")
   noteWritten(dest)
 
 proc renameReplace*(src, dest: string) =
   ## `rename(2)` only. `moveFile` follows a symlink at `dest` when the two
   ## paths are on different devices and it falls back to a copy.
-  if renameAt(src.cstring, dest.cstring) != 0:
+  if replacePath(src, dest) != 0:
     nvRaise(&"FATAL: could not replace {dest}")
   noteWritten(dest)
 
@@ -136,7 +150,7 @@ proc renameOver*(src, dest: string) =
   ## `rename` replaces `dest` even when `dest` is a symlink, and does not
   ## follow it. The copy fallback in `moveFile` does follow, which writes
   ## plaintext through a symlink when the two paths are on different devices.
-  if renameAt(src.cstring, dest.cstring) != 0:
+  if replacePath(src, dest) != 0:
     shredFile(src)
     nvRaise(&"FATAL: could not place plaintext at {dest}")
 
@@ -144,11 +158,15 @@ template withPrivateUmask*(body: untyped) =
   ## Decrypt/encrypt sidecars inherit the process umask. Force 077 so a
   ## typical 022 does not leave a world-readable plaintext next to the
   ## destination for the length of the batch.
-  let old = posix.umask(0o077.Mode)
-  try:
+  when defined(windows):
+    # New files carry the owner ACL at creation.
     body
-  finally:
-    discard posix.umask(old)
+  else:
+    let old = posix.umask(0o077.Mode)
+    try:
+      body
+    finally:
+      discard posix.umask(old)
 
 proc ensureVaultDir*(repo: string) =
   ## `.vault/` holds ciphertext, but a crash can leave a plaintext sidecar
@@ -164,10 +182,14 @@ proc syncFd(fd: cint, path: string) =
   ## to offer is not a reason to fail a command that otherwise succeeded. One
   ## that answers that the bytes did not arrive is: the caller is about to
   ## rename them over a good copy.
-  if fsync(fd) != 0:
-    let why = posix.errno
-    if why == EIO or why == ENOSPC or why == EDQUOT:
-      nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(OSErrorCode(why))}")
+  when defined(windows):
+    if commitFd(fd) != 0:
+      nvRaise(&"FATAL: cannot flush {path}")
+  else:
+    if fsync(fd) != 0:
+      let why = posix.errno
+      if why == EIO or why == ENOSPC or why == EDQUOT:
+        nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(OSErrorCode(why))}")
 
 proc syncPath*(path: string) =
   ## Flush `path` to stable storage.
@@ -179,7 +201,13 @@ proc syncPath*(path: string) =
   ## suggests (Bornholt et al., ASPLOS 2016, doi:10.1145/2872362.2872406;
   ## Chidambaram et al., SOSP 2013, doi:10.1145/2517349.2522726), so the
   ## durability is made explicit rather than assumed.
-  let fd = posix.open(path.cstring, O_RDONLY or ONoFollow or O_CLOEXEC)
+  when defined(windows):
+    if dirExists(path): return
+    let fd = openNoFollowWrite(path)
+    if fd < 0:
+      nvRaise(&"FATAL: cannot open {path} for a flush")
+  else:
+    let fd = posix.open(path.cstring, O_RDONLY or ONoFollow or O_CLOEXEC)
   if fd < 0:
     return
   try:
@@ -199,11 +227,7 @@ proc writePrivateFile*(path, data: string, sync = false) =
   ## `writeFile` buffers, and drops the error of the flush at close: on a full
   ## file system it leaves an empty file and reports nothing. An empty record
   ## would then be encrypted, signed and put over the good one.
-  prepareOwnedFile(path)
-  let fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
-    nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(osLastError())}")
+  let fd = openOwnedOutput(path)
   var payload = data
   var why: cint = 0
   try:
@@ -231,9 +255,7 @@ proc writeAtomic*(path, content: string) =
 proc writeUserFile*(path, data: string) =
   ## Write a file the user named: through a symbolic link and to a device, as
   ## any program would, and raise when not all of `data` arrived.
-  let fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_CREAT or posix.O_TRUNC or posix.O_CLOEXEC,
-    0o666.Mode)
+  let fd = userOutput(path)
   if fd < 0:
     nvRaise(&"FATAL: cannot write {path}: {osErrorMsg(osLastError())}")
   var payload = data
@@ -292,7 +314,7 @@ proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string,
     if not promote:
       return pend
     let dest = blobPath(repo, cfg, id)
-    if renameAt(pend.cstring, dest.cstring) != 0:
+    if replacePath(pend, dest) != 0:
       if matches(dest): return dest
       if matches(live): return live
       return ""
@@ -399,18 +421,25 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
     except CatchableError as err:
       result[i] = ("", err.msg)
 
-type RecordStamp = tuple[dev, ino, size, mtimeSec, mtimeNsec,
-                       ctimeSec, ctimeNsec: int64]
+when defined(windows):
+  type RecordStamp = string
 
-proc recordStamp(path: string): RecordStamp =
-  ## Identity of the inode we decrypted, not just mtime. `utimensat` restores
-  ## mtime and leaves ctime changed; a rename-replace changes the inode.
-  var st: posix.Stat
-  if posix.stat(path.cstring, st) != 0:
-    raiseOSError(osLastError())
-  (st.st_dev.int64, st.st_ino.int64, st.st_size.int64,
-   st.st_mtim.tv_sec.int64, st.st_mtim.tv_nsec.int64,
-   st.st_ctim.tv_sec.int64, st.st_ctim.tv_nsec.int64)
+  proc recordStamp(path: string): RecordStamp =
+    ## A restored modification time cannot stand in for the encrypted bytes.
+    sha256sum(path)
+else:
+  type RecordStamp = tuple[dev, ino, size, mtimeSec, mtimeNsec,
+                         ctimeSec, ctimeNsec: int64]
+
+  proc recordStamp(path: string): RecordStamp =
+    ## Identity of the inode we decrypted, not just mtime. `utimensat` restores
+    ## mtime and leaves ctime changed; a rename-replace changes the inode.
+    var st: posix.Stat
+    if posix.stat(path.cstring, st) != 0:
+      raiseOSError(osLastError())
+    (st.st_dev.int64, st.st_ino.int64, st.st_size.int64,
+     st.st_mtim.tv_sec.int64, st.st_mtim.tv_nsec.int64,
+     st.st_ctim.tv_sec.int64, st.st_ctim.tv_nsec.int64)
 
 var recordCache {.threadvar.}: Table[string, tuple[stamp: RecordStamp, plain: string]]
   ## Plaintext of the split records this process decrypted, with the inode
@@ -483,10 +512,10 @@ proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
   if fileExists(tmpSig):
     syncPath(tmpSig)
     # `moveFile` copies through a symlink when rename returns EXDEV.
-    if renameAt(tmpSig.cstring, (dest & ".sig").cstring) != 0:
+    if replacePath(tmpSig, (dest & ".sig")) != 0:
       nvRaise(&"FATAL: could not publish signature {dest}.sig")
     noteWritten(dest & ".sig")
-  if renameAt(tmp.cstring, dest.cstring) != 0:
+  if replacePath(tmp, dest) != 0:
     nvRaise(&"FATAL: could not publish {dest}")
   noteWritten(dest)
   syncParentDir(dest)

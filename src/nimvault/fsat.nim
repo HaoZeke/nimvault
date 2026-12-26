@@ -82,6 +82,32 @@ else:
   proc sameFile*(a, b: Stat): bool =
     a.st_dev == b.st_dev and a.st_ino == b.st_ino
 
+  proc cRename(src, dest: cstring): cint {.importc: "rename", header: "<stdio.h>".}
+
+  proc replacePath*(src, dest: string): cint =
+    cRename(src.cstring, dest.cstring)
+
+  proc resetFile*(fd: cint): bool =
+    posix.lseek(fd, 0, SEEK_SET) >= 0 and posix.ftruncate(fd, 0) == 0
+
+  proc privateOutput*(path: string): cint =
+    ## A planted FIFO must neither block nor take any bytes. Check the
+    ## descriptor before changing permissions or truncating its contents.
+    let flags = O_WRONLY or O_CLOEXEC or O_NONBLOCK or ONoFollow
+    result = posix.open(path.cstring, flags or O_CREAT or O_EXCL, 0o600.Mode)
+    if result < 0 and errno == EEXIST:
+      result = posix.open(path.cstring, flags)
+    if result < 0: return
+    var st: Stat
+    if fstat(result, st) != 0 or not S_ISREG(st.st_mode) or
+       st.st_uid != getuid() or st.st_nlink != 1 or
+       fchmod(result, 0o600.Mode) != 0 or not resetFile(result):
+      discard posix.close(result)
+      result = -1
+
+  proc userOutput*(path: string): cint =
+    posix.open(path.cstring, O_WRONLY or O_CREAT or O_TRUNC or O_CLOEXEC, 0o666.Mode)
+
   proc overwriteFd*(fd: cint) =
     ## Write random bytes over a regular file through `fd`, then flush. Best
     ## effort: a filesystem that keeps old blocks can still recover them.
