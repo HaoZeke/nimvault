@@ -184,10 +184,45 @@ else:
       jobs[i].code = jobs[i].p.waitForExit()
       jobs[i].p.close()
 
-  proc setNonBlock(fd: cint) =
+  {.emit: """/*INCLUDESECTION*/
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
+
+/* A child can reject the input before the last write. Block SIGPIPE on
+   this thread only and take only the signal this write generated. */
+static int nv_feed_pipe(int fd, const void *data, int count) {
+  sigset_t mask, saved, pending;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGPIPE);
+  int error = pthread_sigmask(SIG_BLOCK, &mask, &saved);
+  if (error) { errno = error; return -1; }
+  int rc = -1;
+  if (sigpending(&pending) == 0) {
+    int queued = sigismember(&pending, SIGPIPE);
+    rc = (int)write(fd, data, (size_t)count);
+    error = errno;
+    if (rc < 0 && error == EPIPE && !queued && sigpending(&pending) == 0 &&
+        sigismember(&pending, SIGPIPE) == 1) {
+      int signo;
+      while (sigwait(&mask, &signo) == EINTR) {}
+    }
+  } else {
+    error = errno;
+  }
+  pthread_sigmask(SIG_SETMASK, &saved, NULL);
+  errno = error;
+  return rc;
+}
+""".}
+
+  proc feedPipe(fd: cint, data: pointer, n: cint): cint
+    {.importc: "nv_feed_pipe", nodecl.}
+
+  proc setNonBlock(fd: cint): bool =
     let flags = fcntl(fd, F_GETFL, 0)
-    if flags >= 0:
-      discard fcntl(fd, F_SETFL, flags or O_NONBLOCK)
+    flags >= 0 and fcntl(fd, F_SETFL, flags or O_NONBLOCK) == 0
 
   proc exchangeProcess*(p: Process, input: var string, outFd: cint = -1):
       tuple[output, err: string, code, writeErr: int] =
@@ -198,9 +233,13 @@ else:
     let inFd = p.inputHandle.cint
     let outPipe = p.outputHandle.cint
     let errPipe = p.errorHandle.cint
-    setNonBlock(inFd)
-    setNonBlock(outPipe)
-    setNonBlock(errPipe)
+    defer: burnString(input)
+    if not setNonBlock(inFd) or not setNonBlock(outPipe) or not setNonBlock(errPipe):
+      result.writeErr = errno
+      p.kill()
+      result.code = p.waitForExit()
+      p.close()
+      return
     var off = 0
     var inOpen = input.len > 0
     var outOpen = true
@@ -236,15 +275,13 @@ else:
             inOpen = false
             continue
           let chunk = min(65536, input.len - off)
-          var piece = input[off ..< off + chunk]
-          let n = posix.write(inFd, addr piece[0], chunk)
-          burnString(piece)
-          if n < 0:
-            if errno == EINTR or errno == EAGAIN:
-              continue
-            streams.close(p.inputStream)
-            inOpen = false
-          elif n == 0:
+          let n = feedPipe(inFd, addr input[off], chunk.cint)
+          let problem = errno
+          if n < 0 and (problem == EINTR or problem == EAGAIN):
+            continue
+          if n <= 0:
+            if result.writeErr == 0:
+              result.writeErr = if n == 0: EPIPE else: problem
             streams.close(p.inputStream)
             inOpen = false
           else:
@@ -269,7 +306,6 @@ else:
             let at = result.output.len
             result.output.setLen(at + n)
             copyMem(addr result.output[at], addr buf[0], n)
-    burnString(input)
     result.code = p.waitForExit()
     p.close()
 

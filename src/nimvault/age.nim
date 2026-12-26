@@ -47,7 +47,7 @@ proc ageRecipientForIdentity*(identity: string): string =
   let p = nvSpawn(ageKeygenBinary(), @["-y"], {poUsePath})
   var secret = identity & "\n"
   let got = exchangeProcess(p, secret, -1)
-  if got.code != 0:
+  if got.code != 0 or got.writeErr != 0:
     var noise = got.output & got.err
     burnString(noise)
     nvRaise(&"FATAL: age-keygen -y failed (exit {got.code})")
@@ -99,10 +99,13 @@ proc ageDecryptBytesToString*(cfg: GpgConfig, cipher: string): string =
   # age copies plaintext out as it reads ciphertext. Writing the whole
   # buffer before reading stdout fills both pipes and the process never exits.
   var pending = cipher
-  let got = exchangeProcess(p, pending, -1)
-  if got.code != 0:
+  var got = exchangeProcess(p, pending, -1)
+  if got.code != 0 or got.writeErr != 0:
+    burnString(got.output)
+    if got.code == 0:
+      nvRaise("FATAL: age closed its input before the ciphertext was sent")
     nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
-  result = got.output
+  result = move(got.output)
 
 proc ageDecryptToString*(cfg: GpgConfig, inPath: string): string =
   ageDecryptBytesToString(cfg, readFile(inPath))
@@ -173,7 +176,7 @@ proc sshVerifyPayload(cfg: GpgConfig, path, payload: string) =
       "-n", "nimvault", "-s", sig], {poUsePath})
   var body = payload
   let got = exchangeProcess(p, body, -1)
-  if got.code != 0:
+  if got.code != 0 or got.writeErr != 0:
     nvRaise(&"FATAL: signature verification failed for {path}:\n{got.output}{got.err}")
 
 proc sshVerify*(cfg: GpgConfig, path, payload: string) =
