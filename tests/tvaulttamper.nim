@@ -1048,14 +1048,25 @@ block stateThatCannotBeWritten:
   writeFile(live, good)
   echo "PASS: get and a keyless check work without a state directory to write"
 
+  let untouched = diskState(repo)
   writeFile(files[0], "an edited value")
   let viaSeal = refusal(proc() = seal(repo, cfg))
   doAssert viaSeal.code == 1 and "writer id" in viaSeal.msg,
     &"seal gave code {viaSeal.code}: {viaSeal.msg}"
   doAssert logBytes(repo) == before, "without a writer id there is no append"
 
-  # A checkout with a state directory signs the files that seal wrote.
+  # A checkout that cannot keep a writer id must stop before its first write.
+  doAssert diskState(repo) == untouched
+  doAssert readFile(live) == good
+  doAssert not fileExists(live & ".pending")
+  doAssert readFile(files[0]) == "an edited value"
+  doAssert get(repo, files[0], cfg) == "value of a.txt"
+  doAssert not logRemembered(repo)
   useCheckout(stateA)
+  doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
+  # A writable checkout can seal. Stop it between the files and the log so
+  # recovery has to sign exactly this record and its payload.
+  stoppedBeforeLogging(repo, stateA, proc() = seal(repo, cfg))
   acceptsExactly(repo, cfg, "changed", [rel, "e/" & rel])
   doAssert get(repo, files[0], cfg) == "an edited value"
   setFilePermissions(locked, {fpUserRead, fpUserWrite, fpUserExec})
