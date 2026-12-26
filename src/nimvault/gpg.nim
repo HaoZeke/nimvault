@@ -85,8 +85,6 @@ proc openOwnedOutput*(path: string): cint =
   ## output again by name between the check and the child's first byte.
   if path.len == 0 or '\0' in path:
     nvRaise("FATAL: invalid output path")
-  if symlinkExists(path):
-    removeFile(path)
   result = privateOutput(path)
   if result < 0:
     nvRaise(&"FATAL: refusing to write {path}")

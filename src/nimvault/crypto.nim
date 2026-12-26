@@ -249,6 +249,8 @@ proc writeAtomic*(path, content: string) =
   ## is there. A symbolic link at either name is replaced and never written
   ## through.
   let tmp = path & ".tmp"
+  if symlinkExists(tmp):
+    removeFile(tmp)
   writePrivateFile(tmp, content, sync = true)
   renameReplace(tmp, path)
   syncParentDir(path)

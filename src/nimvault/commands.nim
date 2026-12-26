@@ -826,7 +826,11 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   assertStoreable(storedPath)
   assertStoreable(absPath)
   # Fail a wrap rule that names nobody before gitignore or ciphertext exist.
-  discard recipientsFor(cfg, storedPath)
+  let recipients = recipientsFor(cfg, storedPath)
+  # A group may have a legacy key file even when new entries use records.
+  let keyTmp = groupKeysPath(repo, cfg, groupId(recipients)) & ".tmp"
+  if symlinkExists(keyTmp):
+    nvRaise(&"FATAL: refusing to write {keyTmp}")
   trackGitignore(repo, absPath, storedPath, cfg, noGitignore)
   let id = genId()
   let pend = crypto.blobPath(repo, cfg, id) & ".pending"

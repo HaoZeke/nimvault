@@ -3164,6 +3164,161 @@ block unsealRecordOnlySwapKeepsOriginalPlaintext:
   removeDir(wrapBin)
   echo "PASS: record-only swaps after verify keep original plaintext"
 
+block plantedKeysTmpSymlinkStaysSafe:
+  ## A planted `.vault/keys.*.tmp` symlink must not be written through.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  ensureVaultDir(r)
+  let gid = groupId(recipientsFor(c, "secret.txt"))
+  let keysTmp = groupKeysPath(r, c, gid) & ".tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim_keys")
+  let victim = victimDir / "victim.txt"
+  let untouched = "keys-tmp-victim"
+  writeFile(victim, untouched)
+  createSymlink(victim, keysTmp)
+
+  let f = r / "secret.txt"
+  writeFile(f, "keys-link-secret")
+  var raised = false
+  try:
+    add(r, f, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "add should refuse a planted keys tmp symlink"
+  doAssert readFile(victim) == untouched,
+    "add must not write through a planted keys tmp symlink"
+  doAssert symlinkExists(keysTmp)
+  let id = genId()
+  var files: DekTable
+  files[id] = newDek(c)
+  raised = false
+  try:
+    saveDeksGrouped(r, c, files, {id: gid}.toTable, {gid: @[keyId]}.toTable)
+  except CatchableError as err:
+    raised = keysTmp in err.msg
+  doAssert raised and symlinkExists(keysTmp)
+  doAssert readFile(victim) == untouched
+  removeFile(keysTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted keys tmp symlinks are refused safely"
+
+block plantedPendingTmpSymlinkStaysSafe:
+  ## A planted `.vault/<id>.gpg.pending.tmp` symlink must not be written
+  ## through while seal stages payload ciphertext.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "pending-link-secret")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let pendingTmp = crypto.blobPath(r, c, entry.id) & ".pending.tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim_pending")
+  let victim = victimDir / "victim.txt"
+  let untouched = "pending-tmp-victim"
+  writeFile(victim, untouched)
+  createSymlink(victim, pendingTmp)
+  writeFile(f, "pending-link-secret-updated")
+  var raised = false
+  try:
+    seal(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "seal should refuse a planted pending tmp symlink"
+  doAssert readFile(victim) == untouched,
+    "seal must not write through a planted pending tmp symlink"
+  if symlinkExists(pendingTmp):
+    removeFile(pendingTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted pending tmp symlinks are refused safely"
+
+block plantedManifestTmpSymlinkStaysSafe:
+  ## A planted `.vault/manifest.gpg.tmp` symlink must not be written through.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  ensureVaultDir(r)
+  let manifestTmp = manifestPath(r, c) & ".tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim_manifest")
+  let victim = victimDir / "victim.txt"
+  let untouched = "manifest-tmp-victim"
+  writeFile(victim, untouched)
+  createSymlink(victim, manifestTmp)
+  let f = r / "secret.txt"
+  writeFile(f, "manifest-link-secret")
+  var raised = false
+  try:
+    add(r, f, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "add should refuse a planted manifest tmp symlink"
+  doAssert readFile(victim) == untouched,
+    "add must not write through a planted manifest tmp symlink"
+  if symlinkExists(manifestTmp):
+    removeFile(manifestTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted manifest tmp symlinks are refused safely"
+
+block plantedRecordTmpSymlinkStaysSafe:
+  ## A planted `.vault/e/<id>.gpg.tmp` symlink must not be written through.
+  ## An add that leaves the record alone may still succeed.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let tracked = r / "secret.txt"
+  writeFile(tracked, "tmp-link-secret")
+  add(r, tracked, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let recTmp = entryFile(r, c, entry.id) & ".tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim")
+  let victim = victimDir / "victim.txt"
+  let untouched = "victim-must-stay-plain"
+  writeFile(victim, untouched)
+  proc plantTmpLink() =
+    if fileExists(recTmp) or symlinkExists(recTmp):
+      removeFile(recTmp)
+    createSymlink(victim, recTmp)
+  proc assertVictimSafe(why: string) =
+    doAssert readFile(victim) == untouched, why
+
+  plantTmpLink()
+  var rotateRaised = false
+  try:
+    rotate(r, c)
+  except CatchableError:
+    rotateRaised = true
+  doAssert rotateRaised, "rotate should refuse a planted record temp symlink"
+  assertVictimSafe("rotate must not write through a planted record temp symlink")
+  if symlinkExists(recTmp): removeFile(recTmp)
+
+  writeFile(r / "later.txt", "tmp-link-later")
+  plantTmpLink()
+  var addRaised = false
+  try:
+    add(r, r / "later.txt", c)
+  except CatchableError:
+    addRaised = true
+  assertVictimSafe("add must not write through a planted record temp symlink")
+  if not addRaised:
+    check(r, c)
+  if symlinkExists(recTmp): removeFile(recTmp)
+
+  writeFile(tracked, "tmp-link-secret-edited")
+  plantTmpLink()
+  var sealRaised = false
+  try:
+    seal(r, c)
+  except CatchableError:
+    sealRaised = true
+  doAssert sealRaised, "seal should refuse a planted record temp symlink"
+  assertVictimSafe("seal must not write through a planted record temp symlink")
+  if symlinkExists(recTmp): removeFile(recTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted record temp symlinks are refused safely"
+
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)
 removeDir(creds.home)
