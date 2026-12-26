@@ -993,8 +993,18 @@ block stateThatCannotBeWritten:
   let good = readFile(live)
   writeFile(live, good & "x")
   let viaGet = refusal(proc() = discard get(repo, files[0], cfg))
-  doAssert viaGet.code == 2 and ("changed " & rel) in viaGet.msg,
+  doAssert viaGet.code == 1 and
+           "The vault blob may have been tampered with." in viaGet.msg,
     &"get gave code {viaGet.code}: {viaGet.msg}"
+  doAssert readFile(live) == good & "x" and logBytes(repo) == before
+  doAssert not logRemembered(repo)
+  ck = checkVault(repo, pub)
+  doAssert ck.keyless and ck.anchor == "log"
+  doAssert ck.problems == @["vault log: changed " & rel], $ck.problems
+  doAssert readFile(live) == good & "x" and logBytes(repo) == before
+  doAssert not logRemembered(repo)
+  for kind, path in walkDir(locked):
+    doAssert false, "a read created " & $kind & " at " & path
   writeFile(live, good)
   echo "PASS: get and a keyless check work without a state directory to write"
 
