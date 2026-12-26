@@ -145,7 +145,7 @@ proc drain*(jobs: var openArray[Drain]) =
             jobs[i].output.setLen(at + n)
             copyMem(addr jobs[i].output[at], addr buf[0], n)
           if jobs[i].outFd >= 0 and jobs[i].writeErr == 0:
-            jobs[i].writeErr = writeAll(jobs[i].outFd, addr buf[0], n)
+            jobs[i].writeErr = writeChunk(jobs[i].outFd, buf, n, jobs[i].hash)
     if not any: break
     if not progress:
       sleepMs(10)
@@ -153,10 +153,11 @@ proc drain*(jobs: var openArray[Drain]) =
     jobs[i].code = jobs[i].p.waitForExit()
     jobs[i].p.close()
 
-proc exchangeProcess*(p: Process, input: var string, outFd: cint = -1):
+proc exchangeProcess*(p: Process, input: var string, outFd: cint = -1,
+                      hash: ptr OutputHash = nil):
     tuple[output, err: string, code, writeErr: int] =
   var writer: pointer
-  var jobs = [Drain(p: p, outFd: outFd, keep: outFd < 0)]
+  var jobs = [Drain(p: p, outFd: outFd, keep: outFd < 0, hash: hash)]
   defer: burnString(input)
   if input.len > 0:
     writer = startInput(cast[int](p.inputHandle), addr input[0], input.len.csize_t)

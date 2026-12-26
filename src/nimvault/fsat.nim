@@ -7,7 +7,8 @@
 ## and is copied into a file this process created, so neither tool is handed
 ## a path to write.
 
-import std/[os, osproc, posix, sysrand, streams]
+import std/[os, osproc, posix, sysrand, streams, strutils]
+import checksums/sha2
 
 proc burnBytes*(p: pointer, n: int) =
   ## Zero `n` bytes at `p`. `volatile` so the C compiler cannot delete the
@@ -44,11 +45,29 @@ proc writeAll*(fd: cint, data: pointer, len: int): cint =
     off += w
   0
 
+type OutputHash* = typeof(initSha_256())
+  ## Optional running hash of the bytes written from a child's stdout.
+
+proc beginOutput*(): OutputHash =
+  initSha_256()
+
+proc finishOutput*(ctx: var OutputHash): string =
+  let bytes = ctx.digest()
+  for b in bytes:
+    result.add(toHex(int(b), 2).toLowerAscii())
+
+proc writeChunk(fd: cint, buf: var openArray[char], n: int,
+                hash: ptr OutputHash): cint =
+  result = writeAll(fd, addr buf[0], n)
+  if result == 0 and hash != nil:
+    hash[].update(buf.toOpenArray(0, n - 1))
+
 type Drain* = object
   ## One child whose stdout goes into `outFd` (-1 for none), and into `output`
   ## with `keep`, and whose stderr is kept in `err`.
   p*: Process
   outFd*: cint
+  hash*: ptr OutputHash
   keep*: bool
   output*: string
   err*: string
@@ -189,7 +208,7 @@ else:
             jobs[i].output.setLen(at + n)
             copyMem(addr jobs[i].output[at], addr buf[0], n)
           if jobs[i].outFd >= 0 and jobs[i].writeErr == 0:
-            jobs[i].writeErr = writeAll(jobs[i].outFd, addr buf[0], n)
+            jobs[i].writeErr = writeChunk(jobs[i].outFd, buf, n, jobs[i].hash)
     for i in 0 .. jobs.high:
       jobs[i].code = jobs[i].p.waitForExit()
       jobs[i].p.close()
@@ -234,7 +253,8 @@ static int nv_feed_pipe(int fd, const void *data, int count) {
     let flags = fcntl(fd, F_GETFL, 0)
     flags >= 0 and fcntl(fd, F_SETFL, flags or O_NONBLOCK) == 0
 
-  proc exchangeProcess*(p: Process, input: var string, outFd: cint = -1):
+  proc exchangeProcess*(p: Process, input: var string, outFd: cint = -1,
+                        hash: ptr OutputHash = nil):
       tuple[output, err: string, code, writeErr: int] =
     ## Feed `input` to the child while reading both of its pipes. age writes
     ## plaintext before it has read the whole ciphertext, so filling stdin
@@ -311,7 +331,7 @@ static int nv_feed_pipe(int fd, const void *data, int count) {
             copyMem(addr result.err[at], addr buf[0], n)
           elif outFd >= 0:
             if result.writeErr == 0:
-              result.writeErr = writeAll(outFd, addr buf[0], n)
+              result.writeErr = writeChunk(outFd, buf, n, hash)
           else:
             let at = result.output.len
             result.output.setLen(at + n)

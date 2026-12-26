@@ -32,6 +32,22 @@ proc checkPipes() =
   doAssert got.output == repeat('a', Chunk)
   doAssert got.err == repeat('b', Chunk)
 
+proc checkOutputHash(dir: string) =
+  let path = dir / "stream"
+  let p = startProcess(getAppFilename(), args = ["pipes"], options = {})
+  var hash = beginOutput()
+  var data = repeat('c', Chunk)
+  withOwnedFd(path, fd):
+    let got = exchangeProcess(p, data, fd, addr hash)
+    doAssert got.code == 0 and got.writeErr == 0
+    doAssert got.err == repeat('b', Chunk) and got.output.len == 0
+  let emitted = finishOutput(hash)
+  doAssert emitted == sha256sumBytes(repeat('a', Chunk))
+  doAssert vaultDigest(path) == emitted
+  writePrivateFile(path, "different")
+  doAssert vaultDigest(path) != emitted
+  echo "PASS: digest covers only the original stdout bytes"
+
 proc checkShortWrite() =
   # The child exits successfully without reading its input. Even a full
   # pipe buffer must not make a truncated request look successful.
@@ -103,6 +119,7 @@ proc exercise() =
   checkChild(repo, false)
   checkFiles(repo)
   checkPipes()
+  checkOutputHash(dir)
   checkShortWrite()
   echo "PASS: private writes, hard links, renames, lock lifecycle and full pipes"
 
