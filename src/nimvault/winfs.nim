@@ -180,6 +180,11 @@ static int nv_unlink(int fd) {
   return st < 0 ? nv_nt_error(st) : 0;
 }
 
+static int nv_user_output(const WCHAR *name) {
+  return _wopen(name, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT,
+                _S_IREAD | _S_IWRITE);
+}
+
 static int nv_try_lock(int fd) {
   OVERLAPPED ol = {0};
   if (LockFileEx((HANDLE)_get_osfhandle(fd),
@@ -204,6 +209,7 @@ proc nvUnlink(fd: cint): cint {.importc: "nv_unlink", nodecl.}
 proc nvOwned(fd, restrictAcl: cint): cint {.importc: "nv_owned", nodecl.}
 proc nvInfo(fd: cint, volume: var uint32, index, length: var uint64): cint
   {.importc: "nv_info", nodecl.}
+proc nvUserOutput(name: WideCString): cint {.importc: "nv_user_output", nodecl.}
 proc nvLock(fd: cint): cint {.importc: "nv_try_lock", nodecl.}
 proc commitFd*(fd: cint): cint {.importc: "_commit", header: "<io.h>", sideEffect.}
 proc seek64(fd: cint, off: int64, origin: cint): int64
@@ -346,10 +352,7 @@ proc privateOutput*(path: string): cint =
 proc userOutput*(path: string): cint =
   ## An explicit output path may be a device or a symbolic link.
   if path.len == 0 or '\0' in path: return invalidName()
-  let w = newWideCString(path)
-  var fd: cint
-  {.emit: "`fd` = _wopen((const wchar_t *)`w`, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);".}
-  fd
+  nvUserOutput(newWideCString(path))
 
 proc openNoFollowWrite*(path: string): cint =
   openPath(path, O_WRONLY)

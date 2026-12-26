@@ -1,6 +1,6 @@
 ## Exercise the file and process contracts on each release target.
 
-import std/[os, osproc, streams, strutils, tempfiles]
+import std/[os, osproc, posix, streams, strutils, tempfiles]
 import nimvault/[crypto, fsat, gpg, lock, manifest]
 
 const Chunk = 256 * 1024
@@ -42,6 +42,12 @@ proc checkFiles(repo: string) =
   doAssert isPathSafe(cfg, name)
   doAssert not isPathSafe(cfg, "../../escape")
   let payload = "one\0two\nthree"
+  let named = nested / "caf\u00e9"
+  let fd = userOutput(named)
+  doAssert fd >= 0
+  let written = writeAll(fd, unsafeAddr payload[0], payload.len)
+  doAssert posix.close(fd) == 0
+  doAssert written == 0 and readFile(named) == payload
   writePrivateFile(dest, payload, sync = true)
   doAssert readFile(dest) == payload
   let alias = nested / "alias"
