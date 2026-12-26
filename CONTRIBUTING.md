@@ -1,4 +1,4 @@
-# Contributing to Nimvault
+# Contributing
 
 ## Check a change
 
@@ -32,5 +32,5 @@ uv run --offline --no-project python3 scripts/prepare_release.py 0.6.0 --check
 ```
 
 Run `cog bump --auto` on the verified tree. The hook updates the package,
-the citation and both changelogs. It checks all five version fields
+the citation, and both changelogs. It checks all five version fields
 before the release commit.

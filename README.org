@@ -1,17 +1,17 @@
-#+TITLE: nimvault
+#+TITLE: Nimvault
 
 #+ATTR_HTML: :width 128 :alt nimvault
 [[file:branding/logo/nimvault.svg]]
 #+OPTIONS: toc:nil num:nil
 
-GPG-encrypted opaque-blob vault with hidden filenames.
+Nimvault encrypts files for storage in Git.
 
 * About
 
-nimvault stores sensitive files with opaque filenames and encrypted contents
-using GPG. Both filenames and contents are hidden from git history. Only random
-hex blob names, GPG-encrypted records and ~.vault/config~ are committed. A file
-that lies inside the repository also has a line with its name in ~.gitignore~.
+The vault stores each file under a random identifier. An encrypted
+record holds its original path and the key for its contents. When
+you add a file inside the repository, Nimvault also writes its path
+to ~.gitignore~. Anyone who reads that file can see the path.
 
 * Install
 
@@ -32,13 +32,13 @@ On Linux or macOS, name the file ~nimvault~ and make it executable.
 Put the executable on your ~PATH~ and run ~nimvault version~.
 This guide uses Git and GnuPG.
 
-You can also install with Nimble.
+Nimble installs the command from source.
 
 #+BEGIN_SRC bash
 nimble install nimvault
 #+END_SRC
 
-To build from source, use the repository root.
+To build a local checkout, run the build in the repository root.
 
 #+BEGIN_SRC bash
 git clone https://github.com/HaoZeke/nimvault.git
@@ -100,25 +100,24 @@ The [[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]] cover
 
 * Documentation
 
-Full docs at [[https://nimvault.rgoswami.me]].
+Start with the [[https://nimvault.rgoswami.me][manual]].
 
-- [[https://nimvault.rgoswami.me/tutorials/directory-support.html][Directory tutorial]] -- encrypt directories recursively
-- [[https://nimvault.rgoswami.me/reference/cli.html][CLI reference]] -- all commands and options
-- [[https://nimvault.rgoswami.me/reference/log.html][Vault log format]] -- leaves, tree, checkpoint and checks
+- [[https://nimvault.rgoswami.me/tutorials/directory-support.html][Encrypt directories recursively]].
+- [[https://nimvault.rgoswami.me/reference/cli.html][Look up commands and options]].
+- [[https://nimvault.rgoswami.me/reference/log.html][Read the vault log format]] for the tree and checkpoint checks.
 
 * License
 
-MIT. See [[file:LICENSE][LICENSE]].
+See the [[file:LICENSE][license terms]].
 
-* MCP server (agents)
+* Model Context Protocol server
 
-Agent-facing MCP wrapper (ookcite-mcp style): [[https://github.com/HaoZeke/nimvault-mcp][HaoZeke/nimvault-mcp]].
+The [[https://github.com/HaoZeke/nimvault-mcp][nimvault-mcp server]] exposes the vault commands to compatible clients.
 
 #+BEGIN_SRC bash
 cargo install --git https://github.com/HaoZeke/nimvault-mcp
 nimvault-mcp setup
-# or: grok plugin install https://github.com/HaoZeke/nimvault-mcp.git
 #+END_SRC
 
-Pass =repo_path= to the git root that owns =.vault/=. Mutating tools require
-=NIMVAULT_MCP_ALLOW_MUTATE=1= and an unlocked GPG agent.
+Set ~repo_path~ to the Git root that contains ~.vault/~. Writes
+require ~NIMVAULT_MCP_ALLOW_MUTATE=1~ and an unlocked GnuPG agent.
