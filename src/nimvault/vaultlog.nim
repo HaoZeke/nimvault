@@ -609,11 +609,17 @@ proc fileState(path: string): string =
     except OSError:
       ""
 
+proc refuseNonFile(repo, rel: string) =
+  let link = symlinkExists(repo / ".vault" / rel)
+  let reason = if link: "is a symbolic link" else: "is not a regular file"
+  nvRaise(&"FATAL: .vault/{shown(rel)} {reason}. The log signs regular " &
+          "files only: remove it or put the file back.")
+
 proc diskState*(repo: string, payloads = true): Table[string, string] =
   ## Every file under `.vault/` the log speaks for, by relative path, with
   ## its `fileState`. The plaintext `config` and `blob-index`, the log itself
   ## and what a write in progress owns (`.tmp`, `.pending`) are not among
-  ## them. Without `payloads` those are left out and not hashed.
+  ## them. A partial scan skips regular payloads but keeps link markers.
   let dir = repo / ".vault"
   for sub in ["", EntryDirName, AppendDirName]:
     let here = if sub.len > 0: dir / sub else: dir
@@ -625,8 +631,9 @@ proc diskState*(repo: string, payloads = true): Table[string, string] =
     for kind, path in walkDir(here):
       let name = path.extractFilename
       let rel = if sub.len > 0: sub & "/" & name else: name
-      if kind == pcDir or not covered(rel) or
-         (not payloads and isPayload(rel)):
+      if kind == pcDir or not covered(rel):
+        continue
+      if not payloads and isPayload(rel) and kind == pcFile and fileExists(path):
         continue
       result[rel] = fileState(path)
 
@@ -646,14 +653,13 @@ proc logDrift*(log: VaultLog, disk: Table[string, string],
   ## `revived` contradict a signed leaf: an old version put back, a file
   ## dropped, a removed entry restored. `stray` and `unlogged` are files no
   ## leaf names. A signed writer logs every file it writes, so such a file
-  ## is one nobody vouched for: a record under `e/` loads whatever its name
-  ## is, and an old record under a new name would bring its entry back. Only
-  ## the files of a writer that cannot sign are let through as `unlogged`,
-  ## and a keyed load does not trust those without being told to adopt them.
+  ## is one nobody vouched for. Only the files of a writer that cannot sign
+  ## are let through as `unlogged`, and a keyed load does not trust those
+  ## without being told to adopt them.
   ##
-  ## `payloads` says whether `disk` holds the payloads.
+  ## A partial scan still reports non-regular files in place of payloads.
   for path, hash in log.state:
-    if not payloads and isPayload(path):
+    if not payloads and isPayload(path) and disk.getOrDefault(path) != LinkMark:
       continue
     if path notin disk:
       result.missing.add(path)
@@ -954,8 +960,7 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
   var list: seq[LogChange] = @[]
   for path, hash in diskState(repo):
     if hash == LinkMark:
-      nvRaise(&"FATAL: .vault/{shown(path)} is not a regular file. The log " &
-              "signs regular files only: remove it or put the file back.")
+      refuseNonFile(repo, path)
     list.add((path, hash))
   # Leaves of the old epoch cannot come back, so the clock starts at 1.
   var log = VaultLog(enabled: true, epoch: genId())
@@ -1005,8 +1010,7 @@ proc acceptChanges*(repo: string, cfg: GpgConfig,
     if only.len > 0 and p notin only:
       continue
     if disk[p] == LinkMark:
-      nvRaise(&"FATAL: .vault/{shown(p)} is not a regular file. The log " &
-              "signs regular files only: remove it or put the file back.")
+      refuseNonFile(repo, p)
     if not loggable(p):
       nvRaise(&"FATAL: {shown(p)} cannot be logged: a leaf is one line, and " &
               "this name holds a control character or is over 4096 bytes.")

@@ -526,6 +526,11 @@ block eachWayToDifferHasItsList:
     "missing e/" & nameOf("4"), "removed and back e/" & nameOf("5"),
     "not in the log e/" & nameOf("6")], $driftLines(part)
   doAssert part.contradicts == 5, $part.contradicts
+  disk[nameOf("3")] = LinkMark
+  let linked = logDrift(log, disk, payloads = false)
+  doAssert linked.changed == @[nameOf("3"), "e/" & nameOf("2"),
+                              "e/" & nameOf("3")], $linked
+  doAssert linked.missing == part.missing and linked.contradicts == 6, $linked
   echo "PASS: changed, missing, returned and unknown files are told apart"
 
 # --- Part 2: the vault log on real vaults ---
