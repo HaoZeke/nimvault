@@ -23,6 +23,8 @@ jobs:
             os: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - uses: iffy/install-nim@5140e889e4be4eb366504640ea3699e073153efb # v5
         with:
@@ -30,8 +32,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Install cligen
-        run: nimble install cligen -y
+      - name: Install package dependencies
+        run: nimble install cligen checksums -y
 
       - name: Install age (Linux)
         if: runner.os == 'Linux'
