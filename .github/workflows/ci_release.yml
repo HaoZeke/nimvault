@@ -1,6 +1,13 @@
 name: Release
 on:
   push:
+    branches: ["feat/**", develop, main]
+    paths:
+      - src/**
+      - nimvault.nimble
+      - tests/tplatform.nim
+      - .github/workflows/ci_release.yml
+      - scripts/*release*.py
     tags:
       - "v*"
 
@@ -16,19 +23,25 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the tagged commit
+      - name: Verify the release inputs
         run: |
-          git merge-base --is-ancestor HEAD origin/main
           python3 scripts/check_workflow_pins.py
           python3 scripts/check_release_hygiene.py
           version=$(awk '/^version/{gsub(/"/, "", $3); print $3; exit}' nimvault.nimble)
           test -n "$version"
-          test "$GITHUB_REF_NAME" = "v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            git merge-base --is-ancestor HEAD origin/main
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
 
   build:
     needs: check-tag
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -40,6 +53,12 @@ jobs:
             nim: "binary:2.2.2"
           - os: macos-latest
             artifact: nimvault-macos-arm64
+            nim: "binary:2.2.2"
+          - os: macos-15-intel
+            artifact: nimvault-macos-amd64
+            nim: "2.2.2"
+          - os: windows-latest
+            artifact: nimvault-windows-amd64
             nim: "2.2.2"
     runs-on: ${{ matrix.os }}
     steps:
@@ -53,12 +72,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Check tag matches package version
+      - name: Install MinGW (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          TAG=$(git describe --tags --exact-match)
+          $url = "https://github.com/brechtsanders/winlibs_mingw/releases/download/11.1.0-12.0.0-8.0.2-r1/winlibs-x86_64-posix-seh-gcc-11.1.0-mingw-w64-8.0.2-r1.7z"
+          $expected = "04a535d1e0880364ca9609713744f1a9a36835c4ced834cf435c4dc4eca2159a"
+          Invoke-WebRequest -Uri $url -OutFile mingw64.7z
+          $actual = (Get-FileHash -Algorithm SHA256 -Path mingw64.7z).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "mingw64.7z sha256 mismatch: $actual" }
+          7z x mingw64.7z -oC:\nim-mingw | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "MinGW extraction failed" }
+          $gcc = Get-ChildItem -Path C:\nim-mingw -Filter gcc.exe -Recurse | Select-Object -First 1
+          if (-not $gcc) { throw "gcc.exe not found in the Nim MinGW archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $gcc.DirectoryName
+          Write-Host "mingw $($gcc.FullName)"
+
+      - name: Check package version
+        run: |
           VER=$(awk '/^version/{gsub(/"/, "", $3); print $3; exit}' nimvault.nimble)
-          test "$TAG" = "v$VER"
-          grep -q "const Version\\* = \"$VER\"" src/nimvault/version.nim
+          test -n "$VER"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$VER"; fi
+          grep -F "const Version* = \"$VER\"" src/nimvault/version.nim
+          echo "NV_VERSION=$VER" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: nimble install cligen checksums -y
@@ -69,9 +105,11 @@ jobs:
 
       - name: Build release binary
         run: |
-          if [ "$(uname -s)" = "Linux" ]; then
+          if [ "$RUNNER_OS" = Linux ]; then
             # Fully static musl: no libpcre, glibc, libssl, or other .so.
             nimble build -y -d:release --gcc.exe:musl-gcc --gcc.linkerexe:musl-gcc --passL:-static
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            nimble build -y -d:release --passL:-static-libgcc
           else
             nimble build -y -d:release
           fi
@@ -80,25 +118,84 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           file bin/nimvault | grep -E 'statically linked|static-pie linked'
-          if ldd bin/nimvault 2>&1 | grep -E 'libpcre|libssl|libcrypto|=>'; then
+          case "${{ matrix.artifact }}" in
+            *arm64*) file bin/nimvault | grep -E 'aarch64|ARM aarch64' ;;
+            *amd64*) file bin/nimvault | grep -E 'x86-64|x86_64' ;;
+          esac
+          readelf -d bin/nimvault > dependencies
+          if grep -F '(NEEDED)' dependencies; then
             echo "unexpected dynamic dependency"
             exit 1
           fi
-          if strings bin/nimvault | grep -E 'libpcre\.so|libssl\.so|libcrypto\.so'; then
+          strings bin/nimvault > binary-strings
+          if grep -E 'libpcre\.so|libssl\.so|libcrypto\.so' binary-strings; then
             echo "binary still names a shared library"
             exit 1
           fi
 
-      - name: Rename binary with platform suffix
-        run: mv bin/nimvault bin/${{ matrix.artifact }}
+      - name: Confirm the macOS binary architecture
+        if: runner.os == 'macOS'
+        run: |
+          case "${{ matrix.artifact }}" in
+            *arm64*)
+              test "$(uname -m)" = "arm64"
+              file bin/nimvault | grep -E 'arm64|aarch64'
+              ;;
+            *amd64*)
+              test "$(uname -m)" = "x86_64"
+              file bin/nimvault | grep x86_64
+              ;;
+          esac
+
+      - name: Exercise the native binary and file operations
+        run: |
+          bin/nimvault version | tr -d '\r' | grep -Fx "nimvault $NV_VERSION"
+          nim c -r --hints:off -p:src -d:nimvaultTest tests/tplatform.nim
+
+      - name: Package release asset
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            test -f bin/nimvault.exe
+            test "$RUNNER_ARCH" = X64
+            python - "${{ matrix.artifact }}" <<'PY'
+          import sys, zipfile, struct
+          name = sys.argv[1]
+          src = "bin/nimvault.exe"
+          dst = f"bin/{name}.zip"
+          with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as z:
+              z.write(src, "nimvault.exe")
+          with zipfile.ZipFile(dst) as z:
+              names = z.namelist()
+              if names != ["nimvault.exe"]:
+                  raise SystemExit(f"zip entries {names}")
+              data = z.read("nimvault.exe")
+          if len(data) < 64:
+              raise SystemExit("short executable")
+          if data[:2] != b"MZ":
+              raise SystemExit("not a PE")
+          pe = struct.unpack_from("<I", data, 0x3C)[0]
+          if data[pe:pe+4] != b"PE\0\0":
+              raise SystemExit("bad PE signature")
+          machine = struct.unpack_from("<H", data, pe+4)[0]
+          if machine != 0x8664:
+              raise SystemExit(f"expected x86_64, got {machine:#x}")
+          print(f"packed {dst} machine={machine:#x} bytes={len(data)}")
+          PY
+          else
+            test -f bin/nimvault
+            mv bin/nimvault "bin/${{ matrix.artifact }}"
+          fi
 
       - name: Upload artifact
+        if: github.ref_type == 'tag'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}
-          path: bin/${{ matrix.artifact }}
+          path: ${{ runner.os == 'Windows' && format('bin/{0}.zip', matrix.artifact) || format('bin/{0}', matrix.artifact) }}
+          if-no-files-found: error
 
   release:
+    if: github.ref_type == 'tag'
     needs: build
     timeout-minutes: 10
     permissions:
@@ -110,14 +207,19 @@ jobs:
       - name: Check the complete set of binaries
         run: |
           mkdir dist
-          for name in nimvault-linux-amd64 nimvault-linux-arm64 nimvault-macos-arm64; do
-            test -s "$name/$name"
-            test -f "$name/$name"
-            test ! -L "$name/$name"
-            install -m 0755 "$name/$name" "dist/$name"
+          names=(nimvault-linux-amd64 nimvault-linux-arm64 nimvault-macos-amd64
+                 nimvault-macos-arm64 nimvault-windows-amd64.zip)
+          for name in "${names[@]}"; do
+            dir="${name%.zip}"
+            test -s "$dir/$name"
+            test -f "$dir/$name"
+            test ! -L "$dir/$name"
+            install -m 0755 "$dir/$name" "dist/$name"
           done
           cd dist
-          sha256sum nimvault-linux-amd64 nimvault-linux-arm64 nimvault-macos-arm64 > SHA256SUMS
+          unzip -tq nimvault-windows-amd64.zip
+          test "$(unzip -Z1 nimvault-windows-amd64.zip)" = nimvault.exe
+          sha256sum "${names[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
 
       - name: Create GitHub Release
@@ -126,7 +228,9 @@ jobs:
           files: |
             dist/nimvault-linux-amd64
             dist/nimvault-linux-arm64
+            dist/nimvault-macos-amd64
             dist/nimvault-macos-arm64
+            dist/nimvault-windows-amd64.zip
             dist/SHA256SUMS
           fail_on_unmatched_files: true
           generate_release_notes: true

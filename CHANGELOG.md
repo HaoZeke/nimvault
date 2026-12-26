@@ -6,6 +6,9 @@ The [release history](CHANGELOG.rst) lists changes by version.
 
 ### Added
 
+- Run the command on Windows x64 and Intel Macs. The Windows archive
+  contains one executable. Check each download against `SHA256SUMS`.
+
 - Use `nimvault log init` to start a signed history of the vault. A
   checkout remembers the checkpoints it verifies. Resetting the log
   starts a new epoch with the clock at one.

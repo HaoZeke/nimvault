@@ -1,0 +1,2 @@
+Releases include Windows x64 and Intel macOS. Each platform checks its
+binary, file permissions, lock and pipe operations before upload.
