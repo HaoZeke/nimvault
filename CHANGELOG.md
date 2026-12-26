@@ -19,6 +19,8 @@ The [release history](CHANGELOG.rst) lists changes by version.
 
 ### Fixed
 
+- The API reference links back to the manual. Its pages share the
+  guide's reader controls and project reports.
 - A copied record under a different name cannot restore an old entry.
   An add that fails to write a record removes its new payload.
 
