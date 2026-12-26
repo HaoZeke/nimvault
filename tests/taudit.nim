@@ -3595,6 +3595,66 @@ block sealChecksPendingOutputBeforePublishing:
   doAssert readFile(f) == "revised"
   echo "PASS: seal refuses a replaced staging file and preserves the last version"
 
+proc exerciseStaleGroup(directory: bool) =
+  ## Leave a complete staged key file for the exact id being added. Only
+  ## the in-memory data key that encrypted the payload belongs in its record.
+  let r = setupRepo()
+  defer: removeDir(r)
+  let c = GpgConfig(recipient: keyId, root: r)
+  let dir = if directory: r / "incoming" else: r
+  createDir(dir)
+  let f = dir / "later.txt"
+  let content = if directory: "add-dir-real-secret" else: "add-real-secret"
+  let badDek = repeat(if directory: 'c' else: 'd', 64)
+  writeFile(f, content)
+  let wrapperDir = createTempDir("nimvault_audit_", "_stale_group")
+  defer: removeDir(wrapperDir)
+  let wrapper = wrapperDir / "gpg"
+  let wroteGroup = wrapperDir / "wrote-group"
+  let marker = wrapperDir / "staged"
+  let path = if directory: "incoming/later.txt" else: "later.txt"
+  let tmp = groupKeysPath(r, c, groupId(recipientsFor(c, path))) & ".tmp"
+  let real = findExe("gpg")
+  doAssert real.len > 0
+  writeFile(wrapper, "#!/bin/sh\nset -eu\n" &
+    "for arg in \"$@\"; do last=$arg; done\ncase \"$last\" in\n" &
+    "  */keys.plain) : >" & wroteGroup.quoteShell & " ;;\n" &
+    "  */entry.plain)\n" &
+    "    { echo '# vault-keys-v6'; awk -F '\\t' '!/^#/ && NF>=6 {print $1 \"\\t" &
+    badDek & "\"}' \"$last\"; } | " & real.quoteShell &
+    " --batch --yes --trust-model always --no-encrypt-to -r " & keyId.quoteShell &
+    " -o " & tmp.quoteShell & " -e\n" &
+    "    : >" & marker.quoteShell & " ;;\nesac\n" &
+    "exec " & real.quoteShell & " \"$@\"\n")
+  doAssert execCmdEx("sh -n " & wrapper.quoteShell).exitCode == 0
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapperDir & ":" & oldPath)
+  try:
+    if directory: addDir(r, dir, c)
+    else: add(r, f, c)
+  finally:
+    putEnv("PATH", oldPath)
+  doAssert not fileExists(wroteGroup)
+  doAssert fileExists(marker)
+  let entry = entryByPath(loadManifest(r, cfg = c), path)
+  let stale = decryptToString(c, tmp)
+  doAssert stale == "# vault-keys-v6\n" & entry.id & "\t" & badDek & "\n"
+  doAssert loadDeksFromKeys(r, c).len == 0
+  let signedKey = signedRecordDek(r, c, entry.id)
+  doAssert signedKey.len > 0 and signedKey != badDek
+  let blob = crypto.blobPath(r, c, entry.id)
+  doAssert decryptWithDekToString(c, signedKey, blob) == content
+  doAssert get(r, f, c) == content
+
+block addDoesNotSignDekSwappedInKeysTmp:
+  exerciseStaleGroup(false)
+  echo "PASS: add keeps the data key that wrote the payload"
+
+block addDirDoesNotSignDekSwappedInKeysTmp:
+  exerciseStaleGroup(true)
+  echo "PASS: directory add ignores a staged group key for the same id"
+
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)
 removeDir(creds.home)
