@@ -32,6 +32,17 @@ proc checkPipes() =
   doAssert got.output == repeat('a', Chunk)
   doAssert got.err == repeat('b', Chunk)
 
+proc checkShortWrite() =
+  # The child exits successfully without reading its input. Even a full
+  # pipe buffer must not make a truncated request look successful.
+  let p = startProcess(getAppFilename(), args = ["close-input"], options = {})
+  var pending = repeat('s', 8 * Chunk)
+  let got = exchangeProcess(p, pending)
+  doAssert pending.len == 0
+  doAssert got.code == 0 and got.writeErr != 0
+  doAssert got.output.strip() == "reader closed"
+  echo "PASS: an early reader exit reports incomplete input"
+
 proc checkFiles(repo: string) =
   let cfg = GpgConfig(root: repo)
   let nested = repo / "two words" / "part"
@@ -81,12 +92,17 @@ proc exercise() =
   checkChild(repo, false)
   checkFiles(repo)
   checkPipes()
+  checkShortWrite()
   echo "PASS: private writes, hard links, renames, lock lifecycle and full pipes"
 
 case paramCount()
 of 0:
   exercise()
 of 1:
+  if paramStr(1) == "close-input":
+    stdin.close()
+    echo "reader closed"
+    quit(0)
   doAssert paramStr(1) == "pipes"
   stdout.write(repeat('a', Chunk))
   stdout.flushFile()
