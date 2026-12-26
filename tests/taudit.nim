@@ -2757,6 +2757,13 @@ block subkeyRecipientOpensTheVault:
     removeDir(r)
   echo "PASS: a recipient that names the encryption subkey opens the vault"
 
+proc plantUnsignedDekFile(r: string, c: GpgConfig, id, dek: string) =
+  let work = createTempDir("nimvault_audit_", "_keys")
+  let plain = work / "keys.plain"
+  writeFile(plain, "# vault-keys-v6\n" & id & "\t" & dek & "\n")
+  encryptFileTo(c, @[keyId], plain, r / ".vault" / "keys.evil.gpg", sign = false)
+  removeDir(work)
+
 proc signedRecordDek(r: string, c: GpgConfig, id: string): string =
   loadManifestMeta(r, verifySig = true, cfg = c).deks.getOrDefault(id)
 
@@ -3011,6 +3018,151 @@ block recordIdMustMatchItsFilename:
   doAssert raised, "check must fail when a record id does not match its filename"
   removeDir(r)
   echo "PASS: record ids must match their filenames"
+
+block rmDoesNotResignUnsignedLegacyDek:
+  ## rm may rewrite the manifest but must not sign a DEK from keys.evil.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let legacy = r / "legacy.txt"
+  let victim = r / "victim.txt"
+  writeFile(legacy, "legacy")
+  writeFile(victim, "victim")
+  add(r, legacy, c)
+  add(r, victim, c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  var legacyEntry = entries[0]
+  for e in entries:
+    if e.path == "legacy.txt":
+      legacyEntry = e
+  saveEntryRecord(r, c, legacyEntry, "")
+  plantUnsignedDekFile(r, c, legacyEntry.id, repeat('e', 64))
+  remove(r, victim, c)
+  doAssert signedRecordDek(r, c, legacyEntry.id).len == 0,
+    "rm must not sign a DEK loaded only from unsigned keys.*"
+  removeDir(r)
+  echo "PASS: rm does not re-sign unsigned legacy DEKs"
+
+block moveRefusesUnsignedLegacyDek:
+  ## Moving a legacy record whose only DEK is in keys.evil must be refused.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let legacy = r / "legacy.txt"
+  let renamed = r / "renamed.txt"
+  writeFile(legacy, "legacy")
+  add(r, legacy, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  saveEntryRecord(r, c, entry, "")
+  plantUnsignedDekFile(r, c, entry.id, repeat('e', 64))
+  writeFile(r / ".vault" / "config", &"recipient = {keyId}\nroot = repo\n")
+  let original = readFile(entryFile(r, c, entry.id))
+  let oldRecipient = getEnv("NIMVAULT_GPG_RECIPIENT")
+  putEnv("NIMVAULT_GPG_RECIPIENT", keyId)
+  var got: tuple[outp: string, code: int]
+  var checked: tuple[outp: string, code: int]
+  try:
+    got = runCli(r, @["mv", "legacy.txt", "renamed.txt"])
+    checked = runCli(r, @["check"])
+  finally:
+    if oldRecipient.len > 0:
+      putEnv("NIMVAULT_GPG_RECIPIENT", oldRecipient)
+    else:
+      delEnv("NIMVAULT_GPG_RECIPIENT")
+  doAssert got.code != 0, "move must refuse key-file-only legacy DEKs"
+  doAssert "nimvault seal --force" in got.outp, got.outp
+  doAssert fileExists(legacy), "a refused move must keep plaintext at old path"
+  doAssert not fileExists(renamed), "a refused move must not create new path"
+  doAssert loadManifest(r, cfg = c)[0].path == "legacy.txt",
+    "a refused move must not rewrite the record path"
+  doAssert readFile(entryFile(r, c, entry.id)) == original
+  doAssert checked.code == 0,
+    "a refused move should leave the vault consistent"
+  doAssert signedRecordDek(r, c, entry.id).len == 0,
+    "move must not sign an unsigned legacy DEK"
+  putEnv("NIMVAULT_GPG_RECIPIENT", keyId)
+  let recovered = runCli(r, @["seal", "--force"])
+  if oldRecipient.len > 0:
+    putEnv("NIMVAULT_GPG_RECIPIENT", oldRecipient)
+  else:
+    delEnv("NIMVAULT_GPG_RECIPIENT")
+  doAssert recovered.code == 0, recovered.outp
+  doAssert get(r, legacy, c) == "legacy"
+  doAssert signedRecordDek(r, c, entry.id) != repeat('e', 64)
+  removeDir(r)
+  echo "PASS: move refuses unsigned legacy DEKs"
+
+block rotateRefusesUnsignedLegacyDek:
+  ## rotate must refuse key-file-only DEKs unless the caller rekeys explicitly.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "legacy.txt"
+  writeFile(f, "legacy")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  saveEntryRecord(r, c, entry, "")
+  plantUnsignedDekFile(r, c, entry.id, repeat('e', 64))
+  var raised = false
+  try:
+    rotate(r, c)
+  except CatchableError as e:
+    raised = true
+    doAssert "seal --force" in e.msg, e.msg
+  doAssert raised, "rotate must refuse key-file-only legacy DEKs"
+  doAssert signedRecordDek(r, c, entry.id).len == 0,
+    "rotate must not sign an unsigned legacy DEK"
+  removeDir(r)
+  echo "PASS: rotate refuses unsigned legacy DEKs"
+
+block unsealRecordOnlySwapKeepsOriginalPlaintext:
+  ## Swapping only the record after verify must not redirect plaintext writes.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "ORIGINAL-PLAINTEXT")
+  add(r, f, c)
+  seal(r, c)
+  removeFile(f)
+  let entry = loadManifest(r, cfg = c)[0]
+  let dek = loadDeks(r, c)[entry.id]
+  let forged = createTempDir("nimvault_audit_", "_record_only_forged")
+  let badPath = "evil.txt"
+  let plain = forged / "record.plain"
+  writeFile(plain, EntryHeader & "\n" &
+    &"{entry.id}\t{badPath}\t{entry.hash}\tfile\t{entry.contentHash}\t{dek}\n")
+  let badRec = forged / "record.gpg"
+  encryptFileTo(c, @[c.recipient], plain, badRec, sign = false)
+  writeFile(r / ".vault" / "config", &"recipient = {keyId}\nroot = repo\n")
+
+  let wrapBin = createTempDir("nimvault_audit_", "_gpgwrap_record_only")
+  let marker = wrapBin / "swapped"
+  writeFile(wrapBin / "gpg", payloadDecryptHook(findExe("gpg")))
+  setFilePermissions(wrapBin / "gpg", {fpUserRead, fpUserWrite, fpUserExec})
+  let swapCmd = "cat " & badRec.quoteShell & " > " & entryFile(r, c, entry.id).quoteShell
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapBin & ":" & oldPath)
+  putEnv("NIMVAULT_SWAP_CMD", swapCmd)
+  putEnv("NIMVAULT_SWAP_MARKER", marker)
+  let got = runCli(r, @["unseal"])
+  putEnv("PATH", oldPath)
+  delEnv("NIMVAULT_SWAP_CMD")
+  delEnv("NIMVAULT_SWAP_MARKER")
+  doAssert fileExists(marker), "test wrapper did not swap the split record:\n" & got.outp
+  let planted = r / badPath
+  if got.code == 0:
+    doAssert fileExists(f), got.outp
+    doAssert readFile(f) == "ORIGINAL-PLAINTEXT",
+      "a post-verify record swap must keep the original plaintext:\n" & got.outp
+    doAssert not fileExists(planted),
+      "record-only swap must not redirect plaintext writes:\n" & got.outp
+  else:
+    doAssert not fileExists(f), "a refused unseal must not write the original path"
+    doAssert not fileExists(planted), "a refused unseal must not write the swapped path"
+  removeDir(r)
+  removeDir(forged)
+  removeDir(wrapBin)
+  echo "PASS: record-only swaps after verify keep original plaintext"
 
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)

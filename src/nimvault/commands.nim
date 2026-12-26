@@ -645,6 +645,22 @@ proc selectSealEntries(cfg: GpgConfig, entries: seq[VaultEntry],
     if not result.anyIt(it.id == entry.id):
       result.add(entry)
 
+proc deksForEntries(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
+                    verified: DekTable): DekTable =
+  ## Data keys from verified records, with keys.* only as a fallback.
+  result = verified
+  var missing = false
+  for e in entries:
+    if e.id notin result:
+      missing = true
+      break
+  if not missing:
+    return
+  let fromKeys = loadDeksFromKeys(repo, cfg)
+  for e in entries:
+    if e.id notin result and e.id in fromKeys:
+      result[e.id] = fromKeys[e.id]
+
 proc persistDeks(repo: string, cfg: GpgConfig, deks: DekTable,
                  entries: seq[VaultEntry]) =
   ## Settle where the data keys live once the records are written.
@@ -660,12 +676,15 @@ proc persistDeks(repo: string, cfg: GpgConfig, deks: DekTable,
   if hasSplitEntries(repo):
     discard retireKeyFiles(repo, cfg)
     return
+  # No record receives these legacy keys. Preserve the only copy for
+  # entries still named in a combined manifest.
+  let remaining = deksForEntries(repo, cfg, entries, deks)
   var live: DekTable
   var groupOf = initTable[string, string]()
   var recipsOf = initTable[string, seq[string]]()
   for e in entries:
-    if deks.hasKey(e.id):
-      live[e.id] = deks[e.id]
+    if remaining.hasKey(e.id):
+      live[e.id] = remaining[e.id]
     let recips = recipientsFor(cfg, e.path)
     let gid = groupId(recips)
     groupOf[e.id] = gid
@@ -817,12 +836,34 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   entries.add((id, storedPath, vaultDigest(pend), ekFile, sha256sum(absPath)))
   nvEcho(&"  {storedPath}")
 
-proc allDeks(repo: string, cfg: GpgConfig, verified: DekTable): DekTable =
-  ## Every data key this machine can open. The ones a verified load took from
-  ## the records come before what is on disk by now.
-  result = loadDeks(repo, cfg)
-  for id, key in verified:
-    result[id] = key
+proc keysForWrite(repo: string, cfg: GpgConfig, verified: DekTable): DekTable =
+  ## A record can authorize a new signature. A key file can only help read
+  ## old ciphertext. Never reload either source over a verified snapshot.
+  result = verified
+  if not recordsNeedSig(cfg):
+    for id, key in loadDeksFromKeys(repo, cfg):
+      if id notin result:
+        result[id] = key
+
+proc legacyKeys(repo: string, cfg: GpgConfig, entries: openArray[VaultEntry],
+                known: DekTable): HashSet[string] =
+  ## Identify legacy rows without letting their unsigned keys reach a writer.
+  if not recordsNeedSig(cfg): return
+  var loaded = false
+  var keys: DekTable
+  for entry in entries:
+    if entry.id notin known:
+      if not loaded:
+        keys = loadDeksFromKeys(repo, cfg)
+        loaded = true
+      if entry.id in keys:
+        result.incl(entry.id)
+
+proc requireRecordKeys(ids: HashSet[string]) =
+  if ids.len > 0:
+    nvRaise("FATAL: an entry depends on a data key from an unsigned key file.\n" &
+            "  Run 'nimvault seal --force' on the complete vault to create " &
+            "signed data keys first.")
 
 proc addFiles(repo: string, cfg: GpgConfig, vlog: VaultLog,
               files: seq[string], noGitignore: bool): seq[VaultEntry] =
@@ -830,7 +871,7 @@ proc addFiles(repo: string, cfg: GpgConfig, vlog: VaultLog,
   ## the new entries. A failure leaves nothing behind that no record names.
   let meta = loadManifestMeta(repo, verifySig = recordsNeedSig(cfg), cfg = cfg)
   var entries = meta.entries
-  var deks = allDeks(repo, cfg, meta.deks)
+  var deks = keysForWrite(repo, cfg, meta.deks)
   let known = entries.len
   readyToWrite(repo, cfg, vlog)
   try:
@@ -941,22 +982,6 @@ proc snapshotBlob(repo: string, cfg: GpgConfig, e: VaultEntry,
   except CatchableError:
     discardSnapshot(result)
     raise
-
-proc deksForEntries(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
-                    verified: DekTable): DekTable =
-  ## Data keys from verified records, with keys.* only as a fallback.
-  result = verified
-  var missing = false
-  for e in entries:
-    if e.id notin result:
-      missing = true
-      break
-  if not missing:
-    return
-  let fromKeys = loadDeksFromKeys(repo, cfg)
-  for e in entries:
-    if e.id notin result and e.id in fromKeys:
-      result[e.id] = fromKeys[e.id]
 
 proc misnamedLine(m: tuple[name, id: string]): string =
   &"the record {EntryDirName}/{shown(m.name)} holds the entry {m.id}. A " &
@@ -1300,8 +1325,11 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   #
   # A fresh key per re-encryption rather than a reused one: a key that never
   # outlives the bytes it protects is the cheaper thing to reason about.
-  var deks = allDeks(repo, cfg, meta.deks)
+  var deks = keysForWrite(repo, cfg, meta.deks)
 
+  let legacy = legacyKeys(repo, cfg, selected, meta.deks)
+  if selective and not split:
+    requireRecordKeys(legacy)
   var plainHashes = initTable[string, string]()
   var todo: seq[VaultEntry] = @[]
   var waiting, edited: seq[string] = @[]
@@ -1319,7 +1347,7 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
       waiting.add(e.id)
     if e.contentHash.len > 0 and e.contentHash != ph:
       edited.add(e.path)
-    if force or e.contentHash.len == 0 or e.contentHash != ph:
+    if force or e.id in legacy or e.contentHash.len == 0 or e.contentHash != ph:
       todo.add(e)
     elif blob.len == 0 or e.hash.len == 0 or not fileExists(blob):
       # The plaintext matches and no intact payload is there: one that was
@@ -1567,7 +1595,7 @@ proc remove*(repo, path: string, cfg: GpgConfig) =
       rest.add(e)
   if doomed.len == 0:
     nvRaise(&"Not in vault: {path}")
-  var deks = allDeks(repo, cfg, meta.deks)
+  var deks = keysForWrite(repo, cfg, meta.deks)
 
   readyToWrite(repo, cfg, vlog)
   for e in doomed:
@@ -1708,7 +1736,8 @@ proc move*(repo, oldPath, newPath: string, cfg: GpgConfig) =
     nvRaise(&"FATAL: refusing to overwrite {newAbs}")
   if not moving and not fileExists(newAbs):
     nvRaise(&"FATAL: file not found at {oldAbs} or {newAbs}")
-  let deks = allDeks(repo, cfg, meta.deks)
+  requireRecordKeys(legacyKeys(repo, cfg, [entries[source]], meta.deks))
+  let deks = keysForWrite(repo, cfg, meta.deks)
   # The line `add` wrote names the old path.
   trackGitignore(repo, newAbs, newStored, cfg, noGitignore = false)
 
@@ -2299,7 +2328,8 @@ proc rotate*(repo: string, cfg: GpgConfig, rekey = false, adopt = false) =
               "duplicate a signed entry.")
     nvEcho("vault is empty")
     return
-  let deks = deksForEntries(repo, cfg, entries, meta.deks)
+  requireRecordKeys(legacyKeys(repo, cfg, entries, meta.deks))
+  let deks = keysForWrite(repo, cfg, meta.deks)
   if deks.len == 0:
     nvRaise("FATAL: no data keys to rewrap; this vault predates v6.\n" &
             "  Run 'nimvault seal --force' once to move it to v6.")
