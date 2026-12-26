@@ -56,10 +56,10 @@ jobs:
             nim: "binary:2.2.2"
           - os: macos-15-intel
             artifact: nimvault-macos-amd64
-            nim: "2.2.2"
+            nim: "binary:2.2.2"
           - os: windows-latest
             artifact: nimvault-windows-amd64
-            nim: "2.2.2"
+            nim: "binary:2.2.2"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -90,6 +90,7 @@ jobs:
 
       - name: Check package version
         run: |
+          nim --version | grep -F 'Nim Compiler Version 2.2.2 '
           VER=$(awk '/^version/{gsub(/"/, "", $3); print $3; exit}' nimvault.nimble)
           test -n "$VER"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$VER"; fi
