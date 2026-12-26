@@ -658,7 +658,7 @@ if [ -n "$decrypt" ] && [ -n "${NIMVAULT_SWAP_CMD:-}" ] &&
     *)
       case "$base" in
         [0-9a-f]*.gpg)
-          sh -c "$NIMVAULT_SWAP_CMD"
+          NIMVAULT_DECRYPT_TARGET="$last" sh -c "$NIMVAULT_SWAP_CMD"
           : >"$NIMVAULT_SWAP_MARKER"
           ;;
       esac
@@ -2756,6 +2756,261 @@ block subkeyRecipientOpensTheVault:
     doAssert get(r, r / "s.txt", c) == "subkey-secret"
     removeDir(r)
   echo "PASS: a recipient that names the encryption subkey opens the vault"
+
+proc signedRecordDek(r: string, c: GpgConfig, id: string): string =
+  loadManifestMeta(r, verifySig = true, cfg = c).deks.getOrDefault(id)
+
+proc entryByPath(entries: seq[VaultEntry], path: string): VaultEntry =
+  for e in entries:
+    if e.path == path:
+      return e
+  doAssert false, "missing entry for " & path
+
+proc assertKeysPreserved(before, after: DekTable, why: string) =
+  for id, key in before:
+    doAssert after.getOrDefault(id) == key, why & " for " & id
+
+block unsealVerifiesAllDirectSignaturesBeforePlacement:
+  ## For direct gpg blobs, every in-band signature must pass before any file
+  ## is restored.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let aPath = r / "a.txt"
+  let bPath = r / "b.txt"
+  writeFile(aPath, "first")
+  writeFile(bPath, "second")
+  createDir(r / ".vault")
+  let aId = "1111111111111111"
+  let bId = "2222222222222222"
+  let aBlob = crypto.blobPath(r, c, aId)
+  let bBlob = crypto.blobPath(r, c, bId)
+  encryptFile(c, aPath, aBlob)
+  encryptFileTo(c, @[c.recipient], bPath, bBlob, sign = false)
+  saveManifest(r, @[
+    (aId, "a.txt", sha256sum(aBlob), ekFile, sha256sum(aPath)),
+    (bId, "b.txt", sha256sum(bBlob), ekFile, sha256sum(bPath)),
+  ], c, sealKey(c))
+  removeFile(aPath)
+  removeFile(bPath)
+  var raised = false
+  try:
+    unseal(r, c)
+  except NimvaultError as failure:
+    doAssert "missing signature" in failure.msg and "b.txt" in failure.msg, failure.msg
+    raised = true
+  doAssert raised, "unseal must fail when one direct blob signature is missing"
+  doAssert not fileExists(aPath),
+    "unseal must not place any file when a later direct signature fails"
+  doAssert not fileExists(bPath),
+    "unseal must not place an entry whose signature fails"
+  removeDir(r)
+  echo "PASS: direct unseal verifies every signature before placement"
+
+block loadDeksRefusesUnsignedRecordAfterUnverifiedRead:
+  ## A prior unverified read must not let loadDeks skip signature checks.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "unsigned-record-cache")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let forged = createTempDir("nimvault_audit_", "_unsigned_record")
+  let plain = forged / "record.plain"
+  let badDek = repeat('a', 64)
+  writeFile(plain, EntryHeader & "\n" &
+    &"{entry.id}\t{entry.path}\t{entry.hash}\tfile\t{entry.contentHash}\t{badDek}\n")
+  encryptFileTo(c, @[c.recipient], plain, entryFile(r, c, entry.id), sign = false)
+  let unverified = loadManifestMeta(r, verifySig = false, cfg = c)
+  doAssert unverified.deks[entry.id] == badDek
+  var raised = false
+  try:
+    discard loadDeks(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised,
+    "loadDeks must reject unsigned records after unverified reads"
+  removeDir(forged)
+  removeDir(r)
+  echo "PASS: loadDeks rejects unsigned records after an unverified read"
+
+block payloadDecryptRequiresSymmetricCiphertext:
+  ## A literal packet whose hash is signed into the record must not decrypt on
+  ## the DEK path.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "real-secret")
+  add(r, f, c)
+  seal(r, c)
+  let original = loadManifest(r, cfg = c)[0]
+  let dek = signedRecordDek(r, c, original.id)
+  doAssert dek.len > 0
+
+  let forged = createTempDir("nimvault_audit_", "_literal_payload")
+  let plain = forged / "payload.txt"
+  writeFile(plain, "attacker-literal")
+  let blob = crypto.blobPath(r, c, original.id)
+  let (storeOut, storeCode) = execCmdEx("gpg --batch --yes --quiet --store " &
+    "-o " & blob.quoteShell & " -- " & plain.quoteShell)
+  doAssert storeCode == 0, storeOut
+  var forgedEntry = original
+  forgedEntry.hash = sha256sum(blob)
+  saveEntryRecord(r, c, forgedEntry, dek)
+
+  check(r, c)
+
+  var raised = false
+  try:
+    discard get(r, f, c)
+  except CatchableError as e:
+    raised = true
+    doAssert "symmetric data key" in e.msg, e.msg
+  doAssert raised, "get must reject a literal packet on the DEK path"
+
+  removeFile(f)
+  raised = false
+  try:
+    unseal(r, c)
+  except CatchableError as e:
+    raised = true
+    doAssert "symmetric data key" in e.msg, e.msg
+  doAssert raised, "unseal must reject a literal packet on the DEK path"
+  doAssert not fileExists(f),
+    "a refused unseal must not restore literal-packet plaintext"
+
+  removeDir(forged)
+  removeDir(r)
+  echo "PASS: DEK payload decrypt rejects literal packets"
+
+block getDecryptsVerifiedSnapshotBytes:
+  ## A blob swap hook can only target a path argument. `get` must decrypt the
+  ## bytes it already hashed, not reopen a path the hook can replace.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  let plain = "ORIGINAL-PLAINTEXT"
+  writeFile(f, plain)
+  add(r, f, c)
+  seal(r, c)
+  removeFile(f)
+  let entry = loadManifest(r, cfg = c)[0]
+  let dek = loadDeks(r, c)[entry.id]
+  let forged = createTempDir("nimvault_audit_", "_forged")
+  let payload = forged / "payload.txt"
+  writeFile(payload, "unverified replacement")
+  let badBlob = forged / "blob.gpg"
+  encryptWithDek(c, dek, payload, badBlob)
+  writeFile(r / ".vault" / "config", &"recipient = {keyId}\nroot = repo\n")
+
+  let wrapBin = createTempDir("nimvault_audit_", "_gpgwrap")
+  let marker = wrapBin / "swapped"
+  writeFile(wrapBin / "gpg", payloadDecryptHook(findExe("gpg")))
+  setFilePermissions(wrapBin / "gpg", {fpUserRead, fpUserWrite, fpUserExec})
+  let swapCmd = "cat " & badBlob.quoteShell & " > \"$NIMVAULT_DECRYPT_TARGET\""
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapBin & ":" & oldPath)
+  putEnv("NIMVAULT_SWAP_CMD", swapCmd)
+  putEnv("NIMVAULT_SWAP_MARKER", marker)
+  let got = runCli(r, @["get", "secret.txt"])
+  putEnv("PATH", oldPath)
+  delEnv("NIMVAULT_SWAP_CMD")
+  delEnv("NIMVAULT_SWAP_MARKER")
+  doAssert got.code == 0, got.outp
+  doAssert got.outp == plain,
+    "get must return the original plaintext after a swap attempt:\n" & got.outp
+  doAssert not fileExists(marker),
+    "the decrypt hook should see no blob path reopen during get"
+  removeDir(r)
+  removeDir(forged)
+  removeDir(wrapBin)
+  echo "PASS: get decrypts the verified snapshot bytes"
+
+block checkFailsFastOnFifoRecord:
+  ## A FIFO in place of a record must fail quickly, not block on a reader.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "fifo-record-secret")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let recPath = entryFile(r, c, entry.id)
+  removeFile(recPath)
+  let (mkOut, mkCode) = execCmdEx("mkfifo " & recPath.quoteShell)
+  doAssert mkCode == 0, mkOut
+  let oldRecipient = getEnv("NIMVAULT_GPG_RECIPIENT")
+  putEnv("NIMVAULT_GPG_RECIPIENT", keyId)
+  let p = startProcess(cliExe(), workingDir = r, args = @["check"],
+                       options = {poUsePath, poStdErrToStdOut})
+  let deadline = epochTime() + 3.0
+  while p.running and epochTime() < deadline:
+    sleep(50)
+  if p.running:
+    p.kill()
+    doAssert false, "check hung on a FIFO record path"
+  let outp = p.outputStream.readAll()
+  let code = p.waitForExit()
+  p.close()
+  if oldRecipient.len > 0:
+    putEnv("NIMVAULT_GPG_RECIPIENT", oldRecipient)
+  else:
+    delEnv("NIMVAULT_GPG_RECIPIENT")
+  doAssert code in [1, 2], "check must fail on a FIFO record path"
+  doAssert "non-regular record file" in outp or "non-regular vault file" in outp,
+    "check must report a non-regular record file:\n" & outp
+  removeFile(recPath)
+  removeDir(r)
+  echo "PASS: check fails fast on FIFO record files"
+
+block symlinkedRecordCannotBeSkipped:
+  ## Replacing a record with a symlink must fail loudly, not silently skip it.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  writeFile(r / "a.txt", "alpha")
+  writeFile(r / "b.txt", "beta")
+  add(r, r / "a.txt", c)
+  add(r, r / "b.txt", c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  doAssert entries.len == 2
+  let keepRec = entryFile(r, c, entries[0].id)
+  let victimRec = entryFile(r, c, entries[1].id)
+  removeFile(victimRec)
+  createSymlink(keepRec, victimRec)
+  var raised = false
+  try:
+    check(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "check must fail on a symlinked record path"
+  if symlinkExists(victimRec):
+    removeFile(victimRec)
+  removeDir(r)
+  echo "PASS: symlinked records are never skipped"
+
+block recordIdMustMatchItsFilename:
+  ## Copying one signed record over another id must fail at load/check.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  writeFile(r / "a.txt", "alpha")
+  writeFile(r / "b.txt", "beta")
+  add(r, r / "a.txt", c)
+  add(r, r / "b.txt", c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  doAssert entries.len == 2
+  let first = entryFile(r, c, entries[0].id)
+  let second = entryFile(r, c, entries[1].id)
+  writeFile(second, readFile(first))
+  var raised = false
+  try:
+    check(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "check must fail when a record id does not match its filename"
+  removeDir(r)
+  echo "PASS: record ids must match their filenames"
 
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)
