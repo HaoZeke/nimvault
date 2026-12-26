@@ -86,8 +86,7 @@ copyKey(bothHome, newHome, newKey, secret = true)
 let newHomeKeys = gpgIn(newHome, "--with-colons --list-keys")
 doAssert newKey.fpr in newHomeKeys and oldKey.fpr notin newHomeKeys, newHomeKeys
 
-# The config before the steps, in step 1, and from step 2 on. In step 1 both
-# keys count and the new one is named first, because gpg signs with the first
+# Name the new key first while both keys count. Gpg signs with the first
 # key whose secret part the machine holds.
 let
   oldSettings = &"recipient = {oldKey.fpr}\n"
@@ -118,12 +117,14 @@ proc configure(repo, settings: string): GpgConfig =
   initGpgConfig("", repo)
 
 proc filesToLog(repo: string): int =
-  ## How many files `log init` signs: every one under `.vault/` but the
-  ## plaintext config, the blob-index and the log.
+  ## Count the encrypted files and signatures in this fixture independently
+  ## of the log reader. Git's attributes file keeps the signed bytes intact.
   let dir = vaultDir(repo)
+  doAssert "* -text" in readFile(dir / ".gitattributes").splitLines()
   for path in walkDirRec(dir):
     let rel = relativePath(path, dir)
-    if rel != "config" and rel != "blob-index" and not rel.startsWith("log/"):
+    if rel notin ["config", "blob-index", ".gitattributes"] and
+       not rel.startsWith("log/"):
       inc result
 
 proc newVault(settings: string): Vault =
@@ -258,6 +259,25 @@ proc assertWorks(v: Vault, cfg: GpgConfig, label: string) =
   let d = drift(v.repo, cfg)
   doAssert clean(d), label & ": " & $d
 
+proc acceptSettings(repo: string, cfg: GpgConfig) =
+  ## A change to the keys needs a decision even with the old checkpoint pinned.
+  let got = refusal(proc() = discard loadVaultLog(repo, cfg))
+  let changed = ".vault/config is not what this checkout last verified"
+  doAssert got.code == 2 and changed in got.msg, got.msg
+  logRepin(repo, cfg)
+
+proc restartLog(repo: string, cfg: GpgConfig) =
+  ## Keep both keys until every checkpoint is signed with a key that stays.
+  let before = loadVaultLog(repo, cfg)
+  let mine = localWriter(repo, create = false)
+  let signed = logInit(repo, cfg, reset = true)
+  doAssert signed == filesToLog(repo), &"the reset signed {signed} file(s)"
+  doAssert writerIdsOf(repo) == @[mine], $writerIdsOf(repo)
+  let fresh = loadVaultLog(repo, cfg)
+  doAssert isId(fresh.epoch) and fresh.epoch != before.epoch, fresh.epoch
+  doAssert fresh.clock == 1 and fresh.gap == 0, $fresh.clock
+  doAssert clean(logDrift(fresh, diskState(repo)))
+
 proc refusedUntilRepin(v: Vault, cfg: GpgConfig, label: string) =
   ## The checkout in use remembers logs the reset replaced. It refuses the
   ## vault with exit code 2, says how to accept the change, and works once
@@ -265,13 +285,16 @@ proc refusedUntilRepin(v: Vault, cfg: GpgConfig, label: string) =
   let repo = v.repo
   let path = v.entries[0].path
   let viaGet = refusal(proc() = discard get(repo, path, cfg))
-  doAssert viaGet.code == 2, &"{label}: get gave {viaGet.code} {viaGet.msg}"
+  let changed = ".vault/config is not what this checkout last verified"
+  doAssert viaGet.code == 2 and changed in viaGet.msg,
+    &"{label}: get gave {viaGet.code} {viaGet.msg}"
   doAssert "`nimvault log repin` accepts" in viaGet.msg,
     label & ": " & viaGet.msg
   let viaSeal = refusal(proc() = seal(repo, cfg))
-  doAssert viaSeal.code == 2, &"{label}: seal gave {viaSeal.code} {viaSeal.msg}"
+  doAssert viaSeal.code == 2 and changed in viaSeal.msg,
+    &"{label}: seal gave {viaSeal.code} {viaSeal.msg}"
   let ck = checkVault(repo, cfg)
-  doAssert ck.problems.len == 1 and ck.problems[0].startsWith("vault log "),
+  doAssert ck.problems.len == 1 and ck.problems[0].startsWith(changed),
     label & ": " & $ck.problems
   logRepin(repo, cfg)
   assertWorks(v, cfg, label & " after log repin")
@@ -300,9 +323,10 @@ block theStepsReplaceAGpgSigner:
     let signers = checkpointSigners(bothHome, repo, writer)
     doAssert signers == @[oldKey.fpr], &"log {writer} is signed by " & $signers
 
-  # Step 1: rotate while the config still names the old key.
+  # Accept the reviewed settings before rotating with both keys.
   useCheckout(bothHome, here)
   let bothCfg = configure(repo, bothSettings)
+  acceptSettings(repo, bothCfg)
   rotate(repo, bothCfg)
   assertSigned(repo, bothCfg, bothHome, newKey, "step 1")
   let mineThen = checkpointSigners(bothHome, repo, mine)
@@ -311,23 +335,15 @@ block theStepsReplaceAGpgSigner:
   doAssert theirsThen == @[oldKey.fpr],
     "rotate leaves the log of another writer alone, signed by " & $theirsThen
 
-  # Steps 2 and 3: the old key leaves the config, and the records follow.
-  let newCfg = configure(repo, newSettings)
-  rotate(repo, newCfg)
-  assertSigned(repo, newCfg, bothHome, newKey, "step 3")
-  assertReadBy(repo, newCfg, newKey, "step 3")
-
-  # Step 4: one log of this checkout is left. It goes on from the clock of the
-  # logs it replaces, so an older log put back beside it does not win.
-  let clock = loadVaultLog(repo, newCfg).clock
-  let signed = logInit(repo, newCfg, reset = true)
-  doAssert signed == filesToLog(repo), &"the reset signed {signed} file(s)"
-  doAssert writerIdsOf(repo) == @[mine],
-    "the reset left the logs " & $writerIdsOf(repo)
+  # The checkpoint of the other writer still needs the old key.
+  restartLog(repo, bothCfg)
   doAssert not dirExists(logDir(repo) / theirs),
     "the reset left the directory " & logDir(repo) / theirs
-  let resetClock = loadVaultLog(repo, newCfg).clock
-  doAssert resetClock == clock + 1, &"the clock went from {clock} to {resetClock}"
+  let newCfg = configure(repo, newSettings)
+  acceptSettings(repo, newCfg)
+  rotate(repo, newCfg)
+  assertSigned(repo, newCfg, bothHome, newKey, "after retiring the old key")
+  assertReadBy(repo, newCfg, newKey, "after retiring the old key")
   assertWorks(v, newCfg, "the checkout that ran the steps")
 
   # A new clone on a machine that has never seen the old key.
@@ -362,16 +378,17 @@ block otherCheckoutsRefuseTheResetUntilRepin:
   let theirs = localWriter(repo, create = false)
   assertWorks(v, oldCfg, "a checkout that writes")
 
-  # The steps, with a full seal as step 3: it finds the settings changed and
-  # does what rotate does.
+  # A full seal also rewraps the records when the recipients change.
   useCheckout(bothHome, here)
-  rotate(repo, configure(repo, bothSettings))
+  let bothCfg = configure(repo, bothSettings)
+  acceptSettings(repo, bothCfg)
+  rotate(repo, bothCfg)
+  restartLog(repo, bothCfg)
   let newCfg = configure(repo, newSettings)
+  acceptSettings(repo, newCfg)
   seal(repo, newCfg)
-  assertSigned(repo, newCfg, newHome, newKey, "a seal as step 3")
-  assertReadBy(repo, newCfg, newKey, "a seal as step 3")
-  let signed = logInit(repo, newCfg, reset = true)
-  doAssert signed == filesToLog(repo), &"the reset signed {signed} file(s)"
+  assertSigned(repo, newCfg, newHome, newKey, "a full seal")
+  assertReadBy(repo, newCfg, newKey, "a full seal")
   doAssert writerIdsOf(repo) == @[mine], $writerIdsOf(repo)
 
   useCheckout(bothHome, reader)
@@ -407,8 +424,20 @@ block droppingTheOldKeyFirstIsRefused:
                ".vault/config.")
   doAssert quoted.len == v.entries.len, $quoted.len
 
-  # Step 2 without step 1.
+  # Changing the settings cannot silently invalidate the old signature.
   let newCfg = configure(repo, newSettings)
+  let before = bytesUnder(here)
+  let blocked = refusal(proc() = rotate(repo, newCfg))
+  doAssert blocked.code == 2 and ".vault/config is not what this checkout" in blocked.msg,
+    blocked.msg
+  let refused = refusal(proc() = logRepin(repo, newCfg))
+  doAssert refused.code == 2 and "no signature line is from a signer" in refused.msg,
+    refused.msg
+  doAssert bytesUnder(here) == before
+
+  # Give the test a valid new checkpoint over the old records. Their
+  # signatures still have to pass the separate record check.
+  doAssert logInit(repo, newCfg, reset = true) == filesToLog(repo)
   let files = bytesUnder(repo)
   let remembered = bytesUnder(here)
   let viaRotate = refusal(proc() = rotate(repo, newCfg))
@@ -423,18 +452,25 @@ block droppingTheOldKeyFirstIsRefused:
   doAssert rememberedAfter == remembered,
     "a refused command left the checkout with " & $rememberedAfter
 
-  # Step 1 with the old key named first. This machine holds both, so the old
-  # one signs again and nothing is gained.
-  rotate(repo, configure(repo, &"recipient = {oldKey.fpr}\n" &
-                               &"wrap = **:{oldKey.fpr},{newKey.fpr}\n"))
+  # With the old key first, it signs again and nothing is gained.
+  let oldFirst = configure(repo, &"recipient = {oldKey.fpr}\n" &
+                                &"wrap = **:{oldKey.fpr},{newKey.fpr}\n")
+  acceptSettings(repo, oldFirst)
+  rotate(repo, oldFirst)
   discard configure(repo, newSettings)
+  doAssert logInit(repo, newCfg, reset = true) == filesToLog(repo)
   let viaOldFirst = refusal(proc() = rotate(repo, newCfg))
   doAssert viaOldFirst.code > 0, "the first key in the config signs"
   doAssert viaOldFirst.msg in quoted, viaOldFirst.msg
 
   # The documented order goes through on the same vault.
-  rotate(repo, configure(repo, bothSettings))
-  rotate(repo, configure(repo, newSettings))
+  let bothCfg = configure(repo, bothSettings)
+  acceptSettings(repo, bothCfg)
+  rotate(repo, bothCfg)
+  restartLog(repo, bothCfg)
+  discard configure(repo, newSettings)
+  acceptSettings(repo, newCfg)
+  rotate(repo, newCfg)
   assertWorks(v, newCfg, "the documented order")
 
   removeDir(repo)
@@ -452,19 +488,24 @@ block aNewCloneRefusesALogTheOldKeySigned:
   seal(repo, configure(repo, oldSettings))
   let theirs = localWriter(repo, create = false)
 
-  # Steps 1 to 3 and no reset. The log of the other checkout is as the old key
-  # signed it. This checkout verified that checkpoint in step 1 and does not
-  # check its signature again.
+  # Forgetting the old key too soon leaves a checkpoint that no longer
+  # verifies. Even the checkout that remembers it stops at the settings.
   useCheckout(bothHome, here)
-  rotate(repo, configure(repo, bothSettings))
+  let bothCfg = configure(repo, bothSettings)
+  acceptSettings(repo, bothCfg)
+  rotate(repo, bothCfg)
+  assertWorks(v, bothCfg, "both keys still count")
   let newCfg = configure(repo, newSettings)
-  rotate(repo, newCfg)
-  assertWorks(v, newCfg, "a checkout that remembers the checkpoint")
+  let blocked = refusal(proc() = rotate(repo, newCfg))
+  doAssert blocked.code == 2 and ".vault/config is not what this checkout" in blocked.msg,
+    blocked.msg
 
   # A new clone does check it. Whether its keyring knows the old key makes no
   # difference: the config does not name that key.
   let expected = &"FATAL: signature verification failed for vault log {theirs}:\n" &
                  "  no signature line is from a signer in .vault/config"
+  let viaPinned = refusal(proc() = logRepin(repo, newCfg))
+  doAssert viaPinned.code == 2 and viaPinned.msg == expected, viaPinned.msg
   let path = v.entries[0].path
   for home in [bothHome, newHome]:
     let clone = newState()
@@ -496,6 +537,7 @@ block aNewCloneRefusesALogTheOldKeySigned:
   doAssert signed == filesToLog(repo), &"the reset signed {signed} file(s)"
   doAssert writerIdsOf(repo) == @[localWriter(repo, create = false)],
     $writerIdsOf(repo)
+  rotate(repo, newCfg)
   assertWorks(v, newCfg, "a new clone that ran the reset")
 
   for dir in [repo, here, other, clone]:
@@ -552,7 +594,7 @@ proc stepsReplaceAnSshSigner(base, label: string) =
   let theirs = localWriter(repo, create = false)
   doAssert writerIdsOf(repo) == sorted(@[mine, theirs]), $writerIdsOf(repo)
 
-  # Before step 1 sign_key names the new key, and allowed_signers lists both.
+  # Sign with the new key while both public keys still count.
   writeFile(allowed, oldLine & newLine)
   useCheckout(newHome, here)
   let bothCfg = configure(repo, settings("new"))
@@ -562,16 +604,18 @@ proc stepsReplaceAnSshSigner(base, label: string) =
     doAssert "signature verification failed" in sshProblem(strictCfg, path),
       &"{label}: the old key did not sign {path}"
 
-  # Step 1.
+  acceptSettings(repo, bothCfg)
   rotate(repo, bothCfg)
   for path in signedFiles(repo, bothCfg):
     let problem = sshProblem(strictCfg, path)
-    doAssert problem.len == 0, &"{label}: step 1: {problem}"
+    doAssert problem.len == 0, &"{label}: after rotation: {problem}"
 
-  # Step 2 removes the old public key. The log of the other checkout is as the
-  # old key signed it, which stops a new clone and not this checkout.
+  # Model an early removal of the old public key. Both the pinned
+  # checkout and a fresh clone must stop.
   writeFile(allowed, newLine)
-  removeFile(keys / "old")
+  let blocked = refusal(proc() = rotate(repo, bothCfg))
+  doAssert blocked.code == 2 and "allowed_signers changed" in blocked.msg,
+    blocked.msg
   let newCfg = configure(repo, settings("new"))
   useCheckout(newHome, clone)
   let early = refusal(proc() = discard loadVaultLog(repo, newCfg))
@@ -579,11 +623,14 @@ proc stepsReplaceAnSshSigner(base, label: string) =
   doAssert early.msg.startsWith("FATAL: signature verification failed for " &
                                 "vault log " & theirs & ":\n"), early.msg
 
-  # Steps 3 and 4.
+  # Restore both public keys to check the old log before replacing it.
   useCheckout(newHome, here)
+  writeFile(allowed, oldLine & newLine)
+  restartLog(repo, bothCfg)
+  writeFile(allowed, newLine)
+  removeFile(keys / "old")
+  acceptSettings(repo, newCfg)
   rotate(repo, newCfg)
-  let signed = logInit(repo, newCfg, reset = true)
-  doAssert signed == filesToLog(repo), &"{label}: the reset signed {signed} file(s)"
   doAssert writerIdsOf(repo) == @[mine], label & ": " & $writerIdsOf(repo)
   assertWorks(v, newCfg, label & ": the checkout that ran the steps")
 
@@ -631,8 +678,8 @@ block theStepsReplaceTheSshSignerOfAnAgeVault:
 block theStepsRetireAMachine:
   ## The case the document calls typical: each machine holds one secret key,
   ## the config names both, and the machine that leaves was the last to seal.
-  ## The machine that stays never has the old secret key, so step 1 is the
-  ## config as it is.
+  ## The machine that stays never has the old secret key. Both keys already
+  ## count, so it can rotate under the existing settings.
   let stayHome = gpgHome("stay")
   copyKey(bothHome, stayHome, newKey, secret = true)
   copyKey(bothHome, stayHome, oldKey, secret = false)
@@ -660,19 +707,17 @@ block theStepsRetireAMachine:
     sealers.add(sealedBy(bothHome, path).signers)
   doAssert oldKey.fpr in sealers, "the files are signed by " & $sealers
 
-  # Step 1.
+  # The first rotation signs with the only secret key on this machine.
   useCheckout(stayHome, here)
   let first = refusal(proc() = rotate(repo, bothCfg))
-  doAssert first.code == 0, "step 1: " & first.msg
-  # Steps 2 and 3. Step 1 is there so that no file the old key signed stops
-  # this one.
+  doAssert first.code == 0, "first rotation: " & first.msg
+  restartLog(repo, bothCfg)
   let newCfg = configure(repo, newSettings)
-  let third = refusal(proc() = rotate(repo, newCfg))
-  doAssert third.code == 0, "step 3: " & third.msg
-  assertReadBy(repo, newCfg, newKey, "step 3")
-  # Step 4.
-  let signed = logInit(repo, newCfg, reset = true)
-  doAssert signed == filesToLog(repo), &"the reset signed {signed} file(s)"
+  acceptSettings(repo, newCfg)
+  let last = refusal(proc() = rotate(repo, newCfg))
+  doAssert last.code == 0, "final rotation: " & last.msg
+  assertReadBy(repo, newCfg, newKey, "final rotation")
+  assertSigned(repo, newCfg, newHome, newKey, "after retiring a machine")
   doAssert writerIdsOf(repo) == @[mine], $writerIdsOf(repo)
   assertWorks(v, newCfg, "the machine that stays")
 
@@ -686,15 +731,14 @@ block theStepsRetireAMachine:
 
 block theStepsLeaveAWrapGroupToItsMachine:
   ## This machine cannot open the record of a `wrap` group and does not write
-  ## it again. A machine of that group runs step 1 for it, and this one runs
-  ## every step for the rest of the vault.
+  ## it again. The group's machine rewraps that record.
   let groupHome = gpgHome("grp")
   let groupKey = genKey(groupHome, "group@nimvault.local")
   copyKey(groupHome, bothHome, groupKey, secret = false)
   copyKey(bothHome, groupHome, oldKey, secret = false)
   copyKey(bothHome, groupHome, newKey, secret = false)
   # The first rule that matches a path decides, so this one precedes the
-  # general rule of step 1.
+  # general rule while both keys count.
   let groupRule = &"wrap = secrets/b.txt:{groupKey.fpr}\n"
   let here = newState()
   let there = newState()
@@ -704,8 +748,9 @@ block theStepsLeaveAWrapGroupToItsMachine:
   let repo = v.repo
   let mine = localWriter(repo, create = false)
 
-  # Step 1, here and on the machine of the group.
+  # Rotate here and on the group's machine.
   let bothCfg = configure(repo, groupRule & bothSettings)
+  acceptSettings(repo, bothCfg)
   rotate(repo, bothCfg)
   useCheckout(groupHome, there)
   rotate(repo, bothCfg)
@@ -717,13 +762,14 @@ block theStepsLeaveAWrapGroupToItsMachine:
   doAssert sealed.readers.len == 1 and sealed.readers[0] in groupKey.ids,
     "the record of the group is encrypted to " & $sealed.readers
 
-  # Steps 2 to 4.
+  # The group machine has rewrapped the record only it can open.
   useCheckout(bothHome, here)
+  restartLog(repo, bothCfg)
   let newCfg = configure(repo, groupRule & newSettings)
-  let third = refusal(proc() = rotate(repo, newCfg))
-  doAssert third.code == 0, "step 3: " & third.msg
-  let signed = logInit(repo, newCfg, reset = true)
-  doAssert signed == filesToLog(repo), &"the reset signed {signed} file(s)"
+  acceptSettings(repo, newCfg)
+  let last = refusal(proc() = rotate(repo, newCfg))
+  doAssert last.code == 0, "final rotation: " & last.msg
+  doAssert clean(logDrift(loadVaultLog(repo, newCfg), diskState(repo)))
   doAssert writerIdsOf(repo) == @[mine], $writerIdsOf(repo)
 
   # Each machine reads the entry that is meant for it.

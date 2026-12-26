@@ -554,14 +554,12 @@ block linksAreNotTakenForFiles:
 
 # --- logs that are started again, cut or broken ---
 
-block olderLogDoesNotWinOverANewOne:
-  # Two checkouts write, the first one starts the log again, and the attacker
-  # puts the log of the second one back with the files it signed. That log
-  # verifies, so the clock decides which leaf is the latest.
+block aRestoredWriterCannotJoinANewEpoch:
+  # Both checkouts write before the reset. The second writer's old files
+  # contradict the new log. Restoring its checkpoint as well must stop the
+  # read, even on a clone that has never pinned a checkpoint.
   #
-  # In the second round the log of the second writer does not verify when the
-  # first one starts again, so its clock cannot be read there. What the first
-  # checkout has seen before keeps the new log above it.
+  # Exercise both a readable log and one the reset cannot verify.
   for broken in [false, true]:
     let (repo, cfg, files) = newVault(["a.txt"])
     let vdir = vaultDir(repo)
@@ -584,34 +582,54 @@ block olderLogDoesNotWinOverANewOne:
     writeFile(files[0], "from the first checkout")
     seal(repo, cfg)
     doAssert writerIdsOf(repo) == sorted([first, second]), $writerIdsOf(repo)
+    let oldEpoch = loadVaultLog(repo, cfg).epoch
     if broken:
       writeFile(logDir(repo) / second / CheckpointName, "not a signed note\n")
       let got = refusal(proc() = discard loadVaultLog(repo, cfg))
       doAssert got.code == 2, &"code {got.code}: {got.msg}"
     discard logInit(repo, cfg, reset = true)
     doAssert writerIdsOf(repo) == @[first], $writerIdsOf(repo)
+    let fresh = loadVaultLog(repo, cfg)
+    doAssert fresh.epoch != oldEpoch and fresh.clock == 1 and fresh.gap == 0
     doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
 
-    copyDir(aside / "log", logDir(repo) / second)
     writeFile(vdir / rel, oldPayload)
     writeFile(vdir / "e" / rel, oldRecord)
-    # A checkout with an empty state directory is a new clone: it has seen
-    # nothing and has the leaves alone to go by.
+    # First restore just the old bytes. Both readers can identify the drift.
     let stateC = createTempDir("nvt_", "_state")
     for state in [stateA, stateC]:
       useCheckout(state)
       let log = loadVaultLog(repo, cfg)
-      doAssert log.writers.len == 2, "the log that was put back verifies"
+      doAssert log.writers.len == 1 and log.epoch == fresh.epoch
       let d = logDrift(log, diskState(repo))
       doAssert d.changed == sorted([rel, "e/" & rel]) and d.contradicts == 2,
         &"broken = {broken}: the old files must be changed ones: " & $d
       let viaGet = refusal(proc() = discard get(repo, files[0], cfg))
       doAssert viaGet.code == 2 and ("changed " & rel) in viaGet.msg,
         &"broken = {broken}: get gave code {viaGet.code}: {viaGet.msg}"
+    # Start the clone with empty pins again. Restore the second writer's
+    # original, intact checkpoint even in the damaged-log case.
+    forgetLog(repo)
+    doAssert not logRemembered(repo)
+    copyDir(aside / "log", logDir(repo) / second)
+    doAssert writerIdsOf(repo) == sorted([first, second])
+    for state in [stateA, stateC]:
+      useCheckout(state)
+      let pinned = state == stateA
+      let expected = if pinned: "is not from the vault log this checkout verified"
+                     else: "belongs to another epoch"
+      let viaLoad = refusal(proc() = discard loadVaultLog(repo, cfg))
+      doAssert viaLoad.code == 2 and expected in viaLoad.msg, viaLoad.msg
+      let viaGet = refusal(proc() = discard get(repo, files[0], cfg))
+      doAssert viaGet.code == 2 and expected in viaGet.msg, viaGet.msg
+      let viaRepin = refusal(proc() = logRepin(repo, cfg))
+      doAssert viaRepin.code == 2 and "belongs to another epoch" in viaRepin.msg,
+        viaRepin.msg
+      doAssert logRemembered(repo) == pinned, "a failed repin must leave pins alone"
     useCheckout(stateA)
     for dir in [stateB, stateC, aside, repo]:
       removeDir(dir)
-  echo "PASS: a log from before a reset does not win over the new one"
+  echo "PASS: both readers refuse a restored log from an old epoch"
 
 block gapInTheSegments:
   let dir = dummyVault(800)
@@ -645,7 +663,7 @@ block gapInTheSegments:
     "a reset must not write through a link: " & readFile(outside)
   doAssert clean(drift(dir, cfg)), $drift(dir, cfg)
   # Without its pins the checkout verifies the signature as well.
-  forgetPins(dir)
+  forgetLog(dir)
   doAssert loadVaultLog(dir, cfg).writers[0].leaves.len == 800
   echo "PASS: a log with a missing segment does not load and a reset repairs it"
 

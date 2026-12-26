@@ -1626,7 +1626,7 @@ block corruptedLogFilesAreRefused:
   let at = goodNote.len - 12
   doAssert at > goodNote.rfind(' ') + 8, "the signature line is too short to edit"
   writeFile(cpPath, otherBase64Char(goodNote, at))
-  forgetPins(repo)
+  forgetLog(repo)
   let viaSig = refusal(proc() = discard loadVaultLog(repo, cfg))
   doAssert viaSig.code == 2 and "signature verification failed" in viaSig.msg,
     viaSig.msg
@@ -1778,12 +1778,13 @@ block twoWritersKeepSeparateLogs:
   removeDir(repo)
   echo "PASS: two checkouts append to separate logs and agree on the state"
 
-block resetContinuesTheClock:
+block resetStartsANewEpoch:
   let dir = dummyVault(3)
   let cfg = GpgConfig(recipient: keyId, root: dir)
   let vdir = dir / ".vault"
   doAssert initLog(dir, cfg) == 3
   let first = localWriter(dir, create = false)
+  let oldEpoch = loadVaultLog(dir, cfg).epoch
   writeFile(vdir / dummyName(0), "edited by the first checkout")
   doAssert acceptLog(dir, cfg) == 1
   let stateB = createTempDir("nimvault_log_", "_state")
@@ -1803,26 +1804,27 @@ block resetContinuesTheClock:
       highest = max(highest, p.leaf.clock)
   doAssert highest == 3, "three writes stamp 1, 2 and 3, not " & $highest
 
-  # The reset is the first time the first checkout reads the log of the second
-  # one, so the highest clock comes from a log that it replaces.
+  # The first checkout has never read the other writer's log. The new
+  # epoch starts at one regardless of which clocks this checkout has seen.
   doAssert logInit(dir, cfg, reset = true) == 3
   doAssert writerIdsOf(dir) == @[first], "a reset leaves one log, its own"
   let leaves = leavesOnDisk(dir, first)
   doAssert leaves.len == 3, $leaves
   for line in leaves:
     let p = parseLeaf(line)
-    doAssert p.ok and p.leaf.put and p.leaf.clock == highest + 1,
-      "a leaf of the new log comes after clock " & $highest & ": " & line
+    doAssert p.ok and p.leaf.put and p.leaf.clock == 1, line
   let log = loadVaultLog(dir, cfg)
-  doAssert log.clock == highest + 1, $log.clock
+  doAssert isId(log.epoch) and log.epoch != oldEpoch, log.epoch
+  doAssert log.clock == 1 and log.gap == 0, $log.clock
   doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
 
   writeFile(vdir / dummyName(2), "edited after the reset")
   doAssert acceptLog(dir, cfg) == 1
-  doAssert loadVaultLog(dir, cfg).clock == highest + 2
+  let edited = loadVaultLog(dir, cfg)
+  doAssert edited.epoch == log.epoch and edited.clock == 2 and edited.gap == 0
   removeDir(stateB)
   removeDir(dir)
-  echo "PASS: a log that is started again continues the clock of the logs it replaces"
+  echo "PASS: a reset starts a new epoch at clock one after two writers"
 
 block clockStopsAtItsLimit:
   # With `signer = none` the test can write any leaf into a log and sign it.
@@ -1832,24 +1834,27 @@ block clockStopsAtItsLimit:
   let w = localWriter(dir, create = false)
   let cpPath = logDir(dir) / w / CheckpointName
   let leaves = leavesOnDisk(dir, w)
-  let lineId = checkpointOf(cpPath).sigs[0].keyId
+  let epoch = loadVaultLog(dir, cfg).epoch
 
-  # A leaf past the limit is in the tree and says nothing: it neither
-  # contradicts the file it names nor moves the clock.
+  # Even a signed tree is unreadable if one of its leaves is out of range.
   let past = leafLine(LogLeaf(clock: int(MaxClock) + 1, time: 1700000000,
     put: true, hash: sha256sumBytes("no file holds this"), path: dummyName(0)))
-  writeDigestLog(dir, leaves & @[past], lineId)
-  forgetPins(dir)
-  var log = loadVaultLog(dir, cfg)
-  doAssert log.writers[0].leaves.len == 3 and log.clock == 1, $log.clock
-  doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
+  writeDigestLog(dir, epoch, w, leaves & @[past])
+  forgetLog(dir)
+  let bad = readFile(cpPath)
+  let unreadable = refusal(proc() = discard loadVaultLog(dir, cfg))
+  doAssert unreadable.code == 2 and "cannot read leaf 2" in unreadable.msg,
+    unreadable.msg
+  doAssert not logRemembered(dir), "a failed load must not pin the checkpoint"
+  doAssert readFile(cpPath) == bad and leavesOnDisk(dir, w) == leaves & @[past]
 
   # A leaf at the limit counts, and nothing can come after it.
   let atLimit = leafLine(LogLeaf(clock: int(MaxClock), time: 1700000000,
     put: true, hash: sha256sumBytes(dummyBody(0)), path: dummyName(0)))
-  writeDigestLog(dir, leaves & @[atLimit], lineId)
-  forgetPins(dir)
-  log = loadVaultLog(dir, cfg)
+  writeDigestLog(dir, epoch, w, leaves & @[atLimit])
+  forgetLog(dir)
+  let log = loadVaultLog(dir, cfg)
+  doAssert log.writers[0].leaves == leaves & @[atLimit]
   doAssert log.clock == int(MaxClock), $log.clock
   doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
   let cpBytes = readFile(cpPath)
@@ -1859,7 +1864,7 @@ block clockStopsAtItsLimit:
     "code " & $full.code & ": " & full.msg
   doAssert readFile(cpPath) == cpBytes, "a refused append must sign nothing"
   removeDir(dir)
-  echo "PASS: a leaf past the clock limit says nothing and no append goes past it"
+  echo "PASS: a leaf past the clock limit is refused and no append exceeds it"
 
 block acceptReturnsWhatItSigned:
   let dir = dummyVault(4)
@@ -2019,7 +2024,7 @@ block segmentsHoldFullRuns:
 
   # Forgetting the pins makes the load check the signature as well as the
   # root.
-  forgetPins(dir)
+  forgetLog(dir)
   var log = loadVaultLog(dir, cfg)
   doAssert log.writers.len == 1 and log.writers[0].leaves == lines
   doAssert log.writers[0].root == naiveRoot(hashesOf(lines), 0, 300)
@@ -2046,7 +2051,7 @@ block segmentsHoldFullRuns:
   for i, line in lines:
     let p = parseLeaf(line)
     doAssert p.ok and p.leaf.path == dummyName(i), line
-  forgetPins(dir)
+  forgetLog(dir)
   log = loadVaultLog(dir, cfg)
   doAssert log.writers[0].leaves == lines and log.clock == 3
   doAssert log.writers[0].root == naiveRoot(hashesOf(lines), 0, 601)
@@ -2076,7 +2081,7 @@ block exportWritesATilesTree:
   doAssert readFile(dest / w / "checkpoint") ==
            readFile(logDir(dir) / w / CheckpointName)
   let (cp, sigs, _) = checkpointOf(dest / w / "checkpoint")
-  doAssert cp.origin == originFor(w), cp.origin
+  doAssert cp.origin == originFor(loadVaultLog(dir, cfg).epoch, w), cp.origin
   doAssert cp.size == 300
   doAssert cp.root == treeRoot(hashes), "the exported root is the root over the leaves"
   doAssert cp.root == naiveRoot(hashes, 0, 300)
@@ -2116,11 +2121,12 @@ block signerNoneSignsWithADigest:
   let cpPath = logDir(repo) / w / CheckpointName
   let (cp, sigs, text) = checkpointOf(cpPath)
   doAssert sigs.len == 1, "a checkpoint carries one signature line"
-  doAssert sigs[0].name == originFor(w)
+  let origin = originFor(loadVaultLog(repo, cfg).epoch, w)
+  doAssert cp.origin == origin and sigs[0].name == origin
   doAssert sigs[0].sig == sha256Raw(text),
     "with signer none the line carries the SHA-256 of the text"
 
-  forgetPins(repo)
+  forgetLog(repo)
   let log = loadVaultLog(repo, cfg)
   doAssert log.writers.len == 1 and log.writers[0].leaves.len == cp.size
   doAssert clean(logDrift(log, diskState(repo))), $logDrift(log, diskState(repo))
@@ -2129,7 +2135,7 @@ block signerNoneSignsWithADigest:
 
   let good = readFile(cpPath)
   writeFile(cpPath, otherBase64Char(good, good.len - 12))
-  forgetPins(repo)
+  forgetLog(repo)
   let viaDigest = refusal(proc() = discard loadVaultLog(repo, cfg))
   doAssert viaDigest.code == 2, viaDigest.msg
   writeFile(cpPath, good)
@@ -2217,7 +2223,7 @@ signer_identity = nimvault-log-test
   seal(work, cfg)
 
   # Without pins the load verifies the ssh signature of the checkpoint.
-  forgetPins(work)
+  forgetLog(work)
   let log = loadVaultLog(work, cfg)
   doAssert log.enabled and log.writers.len == 1
   doAssert log.state[rel] == sha256sum(vaultDir(work) / rel)

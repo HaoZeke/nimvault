@@ -3,10 +3,10 @@
 
 * Overview
 
-The vault log is an optional, signed, append-only record of every ciphertext
-file under ~.vault/~. ~nimvault log init~ creates it. A vault without
-~.vault/log/~ has no log and behaves as the
-[[file:manifest.org][manifest reference]] describes. The
+The vault log is an optional, signed, append-only record of the encrypted
+files the vault uses. ~nimvault log init~ creates it. A checkout that has
+never seen a log behaves as the [[file:manifest.org][manifest reference]] describes.
+A missing log after a verified load stops the checkout. The
 [[file:../howto/vault-log.org][vault log how-to]] covers the tasks.
 
 A record signs one entry. Nothing in the record format signs the set of
@@ -15,12 +15,12 @@ one. A copy of the repository that puts an older payload and its older record
 back, drops an entry whole, or restores an entry that was removed still
 verifies.
 
-The log closes that. Each command that changes a file under ~.vault/~ appends
-one leaf per changed file and signs a checkpoint over the Merkle tree root of
-all leaves. The latest leaf of a path says what the file must hash to. Each
-checkout remembers the last checkpoint it verified, so a log that got shorter
-or changed an old leaf is refused. A file that no leaf names is refused as
-well, unless it is what a writer with no secret key leaves.
+Each writer appends leaves for its own changes and signs a checkpoint
+over their Merkle tree root. The latest leaf for a path describes a
+deletion or the hash of a file. Each checkout remembers the epoch,
+the settings and the last verified checkpoint of each writer. A shorter
+log or a changed prefix stops a load. A public-key writer can leave
+unsigned append fragments and their payloads.
 
 The leaves name files and hashes and nothing else: no entry path and no
 plaintext digest.
@@ -83,11 +83,11 @@ The fields are separated by single spaces.
 - ~path~ :: The file, relative to ~.vault/~. It is the last field, so it may
   contain spaces. It holds 1 to 4096 bytes and no control byte.
 
-A leaf is at most 65535 bytes. A line that does not parse, whose version
-this reader does not know, or whose clock is above 2^53 stays in the tree and
-says nothing about any file. So no leaf can push the clock to where the next
-one would overflow. An append that finds the clock at 2^53 writes nothing to
-the log and fails with exit code 1:
+A leaf is at most 65535 bytes. An invalid line, an unknown version or a
+clock above 2^53 stops the read with exit code 2. The diagnostic gives the
+writer and the zero-based index of the leaf. The checkout keeps its pins.
+A clock of 2^53 is valid, but the next append writes nothing to the log
+and exits with code 1.
 
 #+begin_src text
 FATAL: the vault log clock is at its limit
@@ -95,16 +95,17 @@ FATAL: the vault log clock is at its limit
 
 ** Files the log covers
 
-Every file under ~.vault/~ except:
+The log covers the encrypted files the vault reads, with extension
+~.gpg~ or ~.age~, and the corresponding ~.sig~ files.
 
-- ~config~, which is plaintext and edited by hand
-- ~blob-index~, which a vault with a log does not use
-- everything under ~log/~
-- names ending in ~.tmp~, ~.tmp.sig~ or ~.pending~, which belong to a write in
-  progress
+- Directly under ~.vault/~ it covers payloads named by an id, ~manifest~,
+  ~keys~ and ~keys.<group>~.
+- Directly under ~e/~ and ~a/~ it covers records and append fragments.
+  A name here can bring an entry back even when it is not an id.
 
-That covers payloads, ~e/~ records and their ~.sig~ files, ~a/~ fragments, the
-manifest stub, any ~keys.<group>~ file, and any other file that lies there.
+The plaintext ~config~, ~blob-index~, ~.gitattributes~, the log files,
+editor backups and temporary writes are outside this set. Changes to
+trust settings are checked separately.
 
 A covered file whose name cannot be a leaf path, because it holds a control
 character or is over 4096 bytes, gets no leaf from any command. It is not in
@@ -122,8 +123,8 @@ log does not take one for an absent file:
 - at any other path, it counts as not in the log, also where an unsigned
   fragment or its payload would pass
 
-A link to a directory is not followed and not listed. Files the log vouches
-for behind one count as missing, and other files behind one are not seen.
+A link in place of ~e/~ or ~a/~ is reported without walking through it.
+A record behind the link cannot satisfy a leaf that names it.
 
 No command signs a link. ~log init~ and ~log accept~ fail with exit code 1
 while a link is among the files they would sign, and sign nothing:
@@ -155,8 +156,10 @@ FATAL: <dir> is a symbolic link; a vault log is written to real directories only
 
 The clock is a Lamport clock (Lamport, CACM 1978,
 [[https://doi.org/10.1145/359545.359563][doi:10.1145/359545.359563]]). A
-command stamps all its leaves with one more than the highest clock in any log
-it loaded, and appends them sorted by path.
+command stamps all its leaves with one more than the highest clock it
+loaded in this epoch and appends them sorted by path. The first write
+in an epoch has clock 1. A missing clock below the maximum can indicate a
+missing writer. A guarded command warns and ~check~ reports the gap.
 
 For each path the latest leaf decides. Leaves are compared by clock, then by
 writer id, then by position in the writer's log. If the latest leaf is a
@@ -189,14 +192,15 @@ signed note ([[https://c2sp.org/signed-note][c2sp.org/signed-note]]). The
 checkpoint text is three lines:
 
 #+begin_src text
-nimvault.invalid/log/<writer>
+nimvault.invalid/log/<epoch>/<writer>
 <size>
 <root>
 #+end_src
 
-- origin :: ~nimvault.invalid/log/~ and the writer id. ~.invalid~ is a
-  reserved name (RFC 2606), so no log on a real host shares the origin. The
-  origin must name the directory the checkpoint lies in.
+- origin :: ~nimvault.invalid/log/~ followed by the epoch and the writer
+  id, separated by a slash. Both are 16 lowercase hex digits. The writer
+  must name the directory containing the checkpoint. Every writer must
+  name the same epoch. The domain ~.invalid~ is reserved (RFC 2606).
 - size :: The number of leaves the checkpoint signs, in decimal with no
   leading zero.
 - root :: The 32-byte root in base64 with padding. Another spelling of the
@@ -208,7 +212,7 @@ The signed note is the text, an empty line, and the signature lines. nimvault
 writes one:
 
 #+begin_src text
-<U+2014> nimvault.invalid/log/<writer> <base64(key id || signature)>
+<U+2014> nimvault.invalid/log/<epoch>/<writer> <base64(key id || signature)>
 #+end_src
 
 The line opens with the character U+2014 and a space, as the signed-note
@@ -286,13 +290,12 @@ sign the checkpoint of any writer directory.
 
 * Local state
 
-Each checkout keeps three files outside the repository, in a directory of mode
-0700:
+Each checkout keeps two files outside the repository in a directory of
+mode 0700.
 
 #+begin_src text
 <state>/<checkout>/writer     # this checkout's writer id
-<state>/<checkout>/pins       # <writer> <size> <base64 root>, one line per log
-<state>/<checkout>/clock      # the highest clock in a log that verified
+<state>/<checkout>/pins       # epoch, settings and verified checkpoints
 #+end_src
 
 - ~<state>~ :: ~$NIMVAULT_STATE_DIR~, else ~$XDG_STATE_HOME/nimvault~, else
@@ -302,21 +305,31 @@ Each checkout keeps three files outside the repository, in a directory of mode
   keyed the same way.
 - ~writer~ :: 16 hex digits from 8 random bytes, written when the checkout
   first appends.
-- ~pins~ :: The size and root of each log as this checkout last verified it.
-- ~clock~ :: The highest clock this checkout has seen in a log that verified.
-  It only rises. ~log init~ continues from it.
+- ~pins~ :: The verified epoch, the settings that affect trust, and the
+  size and root of each writer's log. A successful load or append updates
+  the file. A failed load leaves it alone.
 
-The writer id is local and random, so two checkouts of one vault, on one
-machine or on two, never append to the same log. The pins are what makes a
-rollback visible. The pins and the clock are brought up to date after each
-load that verifies and after each append. A load that fails changes neither.
+The file has these lines, one per setting and one per verified writer.
 
-~nimvault log repin~ removes the pins and loads the logs again, which sets
-new ones when all of them verify. ~log init --reset~ replaces the pins with
-the one pin of the log it wrote. ~nimvault init~ on a vault with no
-ciphertext and no log removes the pins of that path, so a vault started again
-in the same place does not inherit them. All three leave the writer id, and
-none lowers the clock.
+#+begin_src text
+epoch <id>
+config <name> <digest>
+<writer> <size> <base64 root>
+#+end_src
+
+A setting digest is the first 32 hex digits of the SHA-256 of the value.
+The settings include the backend, recipient, wrap rules, identity, signer,
+allowed signers, signer identity and root. For SSH the allowed signers
+include the file contents through their digest, or the fact that the file
+is missing. The private signing key path stays local.
+
+~nimvault log repin~ checks the logs with the current settings before
+taking them as its baseline. It can accept a removed log. Within the same
+epoch, if this writer's history is missing or has a different prefix, its
+next append uses a new writer id. Otherwise it keeps the id.
+
+~log init --reset~ replaces the pins with those of its new epoch.
+~nimvault init~ clears stale pins at a path with no ciphertext or log.
 
 ** A state directory that cannot be written
 
@@ -344,10 +357,14 @@ the files with ~nimvault log accept~.
 
 ** What is checked
 
-A command that reads the log checks every writer directory:
+The checkout compares trust settings with its pins before it loads the
+writers. A changed setting stops the load. For each writer it checks the
+following.
 
-1. ~checkpoint~ exists, is a signed note, and its text is a checkpoint whose
-   origin names this directory.
+1. The checkpoint is a signed note. Its origin names the directory and
+   matches the pinned epoch, if any. Even with no pins, all the logs must
+   agree on the epoch. A new writer directory with no checkpoint and no
+   pin can be an interrupted first append. It contributes no leaves.
 2. The leaf files have the layout above, and at least as many leaves are on
    disk as the checkpoint signs.
 3. Those leaves hash to the signed root.
@@ -356,6 +373,8 @@ A command that reads the log checks every writer directory:
 5. The signature verifies. This step is skipped when the checkpoint equals
    the pin: the root commits to every leaf, so it is the text whose signature
    this checkout has already checked, or has made itself.
+6. Each signed leaf parses. A malformed leaf might hide a removal, so a
+   reader cannot silently pass over it.
 
 Across the directory, every log this checkout has a pin for must still be
 there. A checkout that holds pins refuses a vault whose ~.vault/log/~ is
@@ -436,11 +455,14 @@ the problems of ~nimvault check~:
 | ~get~, ~unseal~, ~lock~ | yes, unless ~--allow-unsigned~ with ~signer = gpg~ or ~ssh~ | stops |
 | ~check~, ~doctor~ | yes | reports it and exits 2 |
 | ~log~, ~log accept~, ~log export~, ~log repin~ | yes | goes on |
-| ~log init~ | no, and with ~--reset~ only for the clock | signs it |
+| ~log init~ | checks for a remembered log, warns on drift with ~--reset~ | signs the covered files on disk |
 | ~who PATH~, ~scan~, ~init~, ~hook~ | no | goes on |
 
-The commands of the first three rows are the guarded commands. A log that
-does not verify stops them, and it stops ~log~, ~log accept~, ~log export~
+The commands of the first three rows are the guarded commands. They
+compare records and key files before trusting them. They check a payload
+against its signed record when they read it. ~check~ compares all the
+payloads with the log. A log that cannot be verified stops the guarded
+commands, ~log~, ~log accept~, ~log export~
 and ~log repin~ as well.
 
 ~check~ and ~doctor~ turn a log that does not verify into a reported problem
@@ -480,8 +502,8 @@ log vouches for. What it takes to verify a checkpoint may not be on that
 machine either. The other guarded commands have to open the records, and end
 with exit code 3 once the vault has any.
 
-One case still stops all of them with exit code 2: ~.vault/log/~ is gone and
-the checkout holds pins, for example from ~check --public-only~.
+A missing log directory after a verified load, or a change to remembered
+trust settings, still stops a public-only write with exit code 2.
 
 ~check --public-only~, ~log~, ~log export~ and ~log repin~ need public keys
 only. They verify every log on such a machine as on any other. ~check~
@@ -492,19 +514,11 @@ without the flag fails there before it reads the log, unless
 
 ** What a command signs
 
-A guarded command notes the hash of every covered file when it starts. When
-it ends, it appends:
-
-- a ~put~ for each file whose hash differs from the one it had at the start
-  and from the one the log holds
-- a ~del~ for each file that was there at the start, is gone, and that the
-  log vouches for
-
-It starts only when no file of the first four groups is there, so this is
-what changed under ~.vault/~ while it ran. The vault lock keeps other
-nimvault commands out for that time and nothing else. A file that another
-program writes or replaces there meanwhile is signed with the command's own
-writes.
+A guarded command records the paths it writes or removes. When it ends,
+it appends a ~put~ for each new or changed covered file and a ~del~ for
+each removed file the log vouched for. A change by another program to
+a different path gets no signature from this command. The vault lock
+serializes writers that use the lock.
 
 A symbolic link, and a file whose name cannot be a leaf path, are left out.
 An unsigned fragment that was there before stays unsigned. A command that
@@ -593,12 +607,10 @@ checkout. It signs the checkpoint before it writes or removes anything under
 ~.vault/blob-index~ in place. A file whose name cannot be a leaf path is left
 out.
 
-All those leaves have one clock, one more than the highest this checkout has
-seen in this vault. In a checkout that has seen no log that is 1.
-
-~log init~ leaves the pins of other logs in place. Where a log that this
-checkout remembers was removed on purpose, the next command still says that it
-is gone, and ~nimvault log repin~ accepts that.
+The first checkpoint names a new epoch. All its leaves have clock 1.
+~log init~ refuses an existing log and checks for a log this checkout
+remembers. Removing the log directory cannot silently start a new one.
+For an intentional removal, review the vault before ~log repin~.
 
 The plaintext ~.vault/blob-index~ is outside the log. ~log init~ removes it
 once the log is on disk, and in a vault with a log no command writes it or
@@ -610,12 +622,13 @@ back gets no leaf, is not a difference from the log, and is not signed by
 checkout's log anew from the files on disk, and only then removes the
 directories of the other writers and the pins this checkout holds for them.
 
-The new log continues the clock of the logs it replaces. Its leaves have one
-more than the highest clock in those logs and in the ~clock~ file of this
-checkout. Started again at 1, they would lose to any older log that is put
-back beside the new one. When the old logs do not load, because one does not
-verify, went back or is gone, the ~clock~ file alone decides, so ~--reset~
-also runs then.
+A reset starts another epoch. The initial leaves have clock 1, regardless
+of the old clocks. Putting back an old writer beside the new log yields
+mixed epochs. Both a load and ~log repin~ refuse that combination. A
+checkout with pins also refuses a wholesale change of epoch until repin.
+
+A reset does not need the old log to verify. It warns about drift or a
+failed comparison and signs the current files. Check them first.
 
 The new log can have fewer full segments than the one before it. The other
 segment files are removed, so ~--reset~ also repairs a log whose segments
@@ -658,7 +671,7 @@ removed.
 |------+---------|
 | 0 | Success. ~nimvault log~ exits 0 when it lists files that differ. |
 | 1 | Operational error: ~log init~ on a vault that has a log; ~log accept~ or ~log export~ on a vault that has none; ~log accept~ with a path that does not differ from the log or cannot be a leaf path; a symbolic link among the files to sign, or in place of a directory an append writes to; ~log export~ without ~--dir~ or with an unknown writer; an unknown action; no signing key, or a signer that fails; a writer id that cannot be kept; a clock at its limit; with ~check~ or ~doctor~ and a secret key, a record that does not verify or decrypt |
-| 2 | A log does not verify, got shorter, changed a pinned leaf or is gone; a file that is changed, missing, removed and back, or not in the log stopped a command; ~check~ or ~doctor~ found a file that differs from the log |
+| 2 | Invalid log or leaf, missing writer, different epoch, changed trust settings, rollback, or a file that disagrees with the log |
 | 3 | With ~--noninteractive~, the gpg signer would have prompted; a guarded command that opens records ran with no secret key |
 
 See the [[file:cli.org][CLI reference]] for the codes of the other commands.
@@ -683,15 +696,16 @@ See the [[file:cli.org][CLI reference]] for the codes of the other commands.
   histories. Merging them conflicts in ~log/<writer>/tail~ and
   ~log/<writer>/checkpoint~, and no signature covers both. The
   [[file:../howto/vault-log.org][vault log how-to]] has the steps.
-- ~.vault/config~ is not in the log, and it names the keys that may sign a
-  checkpoint. Whoever can change it can name a key of their own and sign
-  leaves with it. See the [[file:../explanation/threat-model.org][threat model]].
+- The config names the keys that can sign a checkpoint. A checkout
+  compares the trust settings with its pins. A new clone has no such
+  baseline. Verify the keys and the epoch independently before the first
+  load or a repin. See the [[file:../explanation/threat-model.org][threat model]].
 - ~.vault/blob-index~ is not in the log either. In a vault with a log no
   command compares a payload with it.
 - ~--allow-unsigned~ on ~get~, ~unseal~ and ~lock~ skips the log when the
   signer is ~gpg~ or ~ssh~. A vault with ~signer = none~ is always checked.
-- A file that another program writes or replaces under ~.vault/~ while a
-  command runs is signed with that command's own writes.
+- A command only signs paths it wrote. A process with write access to
+  the same path can still race that write.
 - A process that is stopped in the middle of a command appends nothing. The
   files it wrote stop the next guarded command until ~nimvault log accept~
   signs them after review.

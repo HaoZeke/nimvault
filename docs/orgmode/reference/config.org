@@ -164,6 +164,15 @@ A key that is no longer in the config opens no record written from then on. It
 keeps the data keys it has seen, so it still opens every payload that was there
 before. ~rotate --rekey~ encrypts the payloads again under new data keys.
 
+If the vault has a [[file:log.org][vault log]], follow the
+[[file:../howto/vault-log.org][signer rotation procedure]] before dropping a verification key.
+Keep both keys through the first rotation, check the records and reset
+the log under the key that stays. Only then remove the old key, review
+the settings and repin. Use ~rotate --rekey~ for the final rotation
+when the old recipient must lose access to new ciphertext.
+
+Without a log, the order is
+
 1. Pull, and run ~nimvault unseal~. ~--rekey~ needs every file on disk as the
    vault holds it, and stops when one was edited.
 2. In ~.vault/config~, take the key out of ~recipient~ and the ~wrap~ rules, and
@@ -191,10 +200,8 @@ public key stays in ~allowed_signers~ until step 3.
 ~rotate~ says when records do not open on this machine. Commit and push then,
 and run the same command on a machine that opens them before you go on.
 
-A vault with a [[file:log.org][vault log]] refuses a changed config until
-~nimvault log repin~, so run that after each edit. When the old key has signed a
-log, the second one is ~nimvault log init --reset~, see
-[[file:../howto/vault-log.org][the vault log how-to]].
+A new epoch prevents an old writer's checkpoint from rejoining the
+current logs. It does not change any payload key.
 
 The old payloads stay in git history, and the key has read them. Replace the
 secrets themselves as well.
