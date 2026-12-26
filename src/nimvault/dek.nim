@@ -268,12 +268,8 @@ proc loadRecordKeys(repo: string, cfg: GpgConfig): Table[string, RecordKey] =
     return
   let signed = cfg.effectiveSigner != "none"
   for sub in (if signed: @["e"] else: @["a", "e"]):
-    # A seal verifies the manifest, then calls this. A cache miss on `e/` must
-    # check the signature: otherwise a record swapped in between those calls
-    # is the data key the next signed record stores, and the old blob cannot
-    # be opened. A decrypt failure that is not a signature failure is another
-    # wrap group and is skipped.
-    let verify = signed
+    # Signature checks use the current verifier and keyring. The record
+    # cache also holds unverified reads, so it cannot authorize a key.
     let edir = dir / sub
     if symlinkExists(edir):
       nvRaise(&"FATAL: {edir} is a symbolic link; it has to be a directory", 2)
@@ -282,35 +278,26 @@ proc loadRecordKeys(repo: string, cfg: GpgConfig): Table[string, RecordKey] =
     var paths: seq[string] = @[]
     for path in recordPaths(edir):
       paths.add(path)
-    # A hit is plaintext already read for this inode (dev, ino, size, mtime
-    # and ctime). A miss is decrypted below.
-    var plains = newSeq[string](paths.len)
-    var missing: seq[int] = @[]
+    let got = decryptManyToString(cfg, paths, verifySig = signed)
     for i, path in paths:
-      plains[i] = recalledRecord(cfg, path)
-      if plains[i].len == 0:
-        missing.add(i)
-    if missing.len > 0:
-      var batch: seq[string] = @[]
-      for i in missing:
-        batch.add(paths[i])
-      let got = decryptManyToString(cfg, batch, verify)
-      for k, i in missing:
-        if got[k].err.len == 0:
-          plains[i] = got[k].plain
-          rememberRecord(cfg, paths[i], plains[i])
-        elif verify and ("signature verification failed" in got[k].err or
-                         "missing signature" in got[k].err or
-                         "signature required" in got[k].err):
-          nvRaise(got[k].err)
-    for plain in plains:
-      for line in plain.splitLines:
-        let s = line.strip()
-        if s.len == 0 or s.startsWith("#"):
+      let err = got[i].err
+      if err.len > 0:
+        # Another wrap group's record does not authorize a key here.
+        if signed and ("signature verification failed" in err or
+                       "missing signature" in err or
+                       "signature required" in err):
+          nvRaise(err, gpgFailureCode(err))
+        continue
+      for line in got[i].plain.splitLines:
+        let row = line.strip(chars = Whitespace - {'\t'})
+        if row.len == 0 or row.startsWith("#"):
           continue
-        let parts = s.split('\t')
-        if parts.len >= 6 and parts[5].len > 0:
+        let parts = row.split('\t')
+        # Only the first row of a record can name a key, and the file
+        # name must agree with the entry in the authenticated row.
+        if parts.len >= 6 and parts[0] == path.splitFile.name and parts[5].len > 0:
           result[parts[0]] = (parts[2], parts[5])
+        break
 
 proc loadRecordDeks*(repo: string, cfg: GpgConfig): DekTable =
   ## The data keys the per-entry records carry, and nothing from a key file.

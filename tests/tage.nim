@@ -500,6 +500,14 @@ block ageGetDecryptsVerifiedSnapshotBytes:
   removeDir(wrapBin)
   echo "PASS: age get decrypts verified snapshot bytes"
 
+proc legacyKeyFile(dir: string, cfg: GpgConfig, entry: VaultEntry, dek: string) =
+  ## A combined manifest keeps its data key in a separate recipient group.
+  let readers = recipientsFor(cfg, entry.path)
+  let group = groupId(readers)
+  saveDeksGrouped(dir, cfg, {entry.id: dek}.toTable,
+                  {entry.id: group}.toTable, {group: readers}.toTable)
+  doAssert loadDeksFromKeys(dir, cfg)[entry.id] == dek
+
 block legacyAgeGetDecryptsVerifiedSnapshotBytes:
   ## A legacy combined manifest plus unsigned keys file must still decrypt the
   ## bytes that were hashed, not a swapped decrypt path.
@@ -514,6 +522,8 @@ block legacyAgeGetDecryptsVerifiedSnapshotBytes:
   if dirExists(entryDir(dir)):
     removeDir(entryDir(dir))
   saveManifest(dir, @[entry], c)
+  legacyKeyFile(dir, c, entry, dek)
+  doAssert get(dir, f, c) == plain
   doAssert not hasSplitEntries(dir), "test setup must use the legacy read path"
   removeFile(f)
 
@@ -597,6 +607,8 @@ block ageLargeCipherDecryptsWithoutDeadlock:
   if dirExists(entryDir(addDir)):
     removeDir(entryDir(addDir))
   saveManifest(addDir, @[keepEntry], ac)
+  legacyKeyFile(addDir, ac, keepEntry, keepDek)
+  doAssert get(addDir, keep, ac) == "keep"
   let keys = keyFiles(addDir, ac)
   doAssert keys.len > 0
   let keyWork = createTempDir("nimvault_age_", "_keys")
@@ -612,6 +624,8 @@ block ageLargeCipherDecryptsWithoutDeadlock:
   got = runCliTimeout(addDir, 20, @["add", "later.txt"])
   doAssert got.code == 0, got.outp
   doAssert "later.txt" in got.outp
+  doAssert get(addDir, keep, ac) == "keep"
+  doAssert get(addDir, later, ac) == "later"
 
   removeDir(dir)
   removeDir(listDir)
