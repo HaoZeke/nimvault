@@ -1,0 +1,1 @@
+A recipient given by the ID of a subkey that several keys in the keyring carry is refused, and an ID that is a primary key names that key alone. Anybody can bind the public half of a subkey to a key of their own, and each of those keys could sign records.

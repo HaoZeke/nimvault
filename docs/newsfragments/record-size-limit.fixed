@@ -1,0 +1,1 @@
+A record or fragment that decrypts to more than 64 KiB is not read. A fragment is not signed, so anybody with the recipient's public key could have each command unpack a small file of any size into memory.

@@ -2,10 +2,10 @@
 #+OPTIONS: toc:t num:nil
 
 Every command that reads the vault needs the secret key that opens the
-records, because paths and blob digests live inside them. ~status~ and
-~check~ decrypt only the records. ~seal~, ~unseal~, ~get~ and ~rotate~ also
-decrypt or encrypt payloads. This page is how to unlock GPG when there is no
-pinentry.
+records, because paths and blob digests live inside them. ~status~, ~check~ and
+~rotate~ open only the records. ~seal~, ~add~, ~unseal~, ~get~, ~lock~, ~rotate
+--rekey~ and ~rotate --adopt~ also encrypt or decrypt payloads. This page is how
+to unlock GPG when there is no pinentry.
 
 The service-vault howto is a different problem: a dedicated empty-passphrase
 key for one machine. Do not unlock a personal passphrase-protected key in CI

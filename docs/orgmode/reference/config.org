@@ -48,7 +48,15 @@ recipient = 9CCCE36402CB49A6
 root = repo
 #+end_src
 
-Whitespace around the ~=~ is ignored. Recognized keys:
+Whitespace around the ~=~ is ignored, and so is a key nimvault does not know.
+Each key but ~wrap~ takes one value. Two lines that give it different ones are
+refused, because a reader sees the first and the program would use the last:
+
+#+begin_src text
+FATAL: .vault/config has more than one signer line
+#+end_src
+
+Recognized keys:
 
 - ~recipient~ :: GPG key ID for encryption (required).
 - ~root~ :: Base directory for path resolution. When set to ~repo~, paths are
@@ -63,8 +71,8 @@ Whitespace around the ~=~ is ignored. Recognized keys:
 - ~signer~ :: ~gpg~ (default for the GPG backend), ~ssh~ (default for age),
   or ~none~. Any other value is refused, and so is ~gpg~ with ~backend = age~:
   gpg signs only what it encrypts, so it would sign and verify nothing. With
-  ~none~, ~unseal~ and ~get~ need ~--allow-unsigned~. The same signer signs
-  the checkpoints of the [[file:log.org][vault log]].
+  ~none~, ~unseal~, ~get~ and ~lock~ need ~--allow-unsigned~. The same signer
+  signs the checkpoints of the [[file:log.org][vault log]].
 - ~sign_key~ :: SSH private key used to sign the manifest when ~signer = ssh~.
 - ~allowed_signers~ :: SSH allowed-signers file used to verify that signature.
 - ~signer_identity~ :: Principal to match inside ~allowed_signers~.
@@ -75,10 +83,19 @@ Whitespace around the ~=~ is ignored. Recognized keys:
 ~wrap~ lines decide who may sign records and who the next ~seal~ encrypts to;
 ~allowed_signers~ and ~signer_identity~ decide whose ssh signature verifies.
 Whoever can change the file can change who may sign and who can read. Review
-a diff to it as you would review code, before the next ~unseal~ or ~seal~.
-The [[file:log.org][vault log]] does not cover the file, so no command reports
-a change to it. See the
-[[file:../explanation/threat-model.org][threat model]].
+a diff to it as you would review code, before the next ~unseal~ or ~seal~. See
+the [[file:../explanation/threat-model.org][threat model]].
+
+In a vault with a [[file:log.org][vault log]] a checkout remembers what
+~backend~, ~recipient~, ~wrap~, ~identity~, ~signer~, ~allowed_signers~,
+~signer_identity~ and ~root~ were when it last verified the log. After a change
+to one, a command stops with exit code 2 and names it:
+
+#+begin_src text
+FATAL: .vault/config is not what this checkout last verified the vault log with: wrap changed.
+#+end_src
+
+~nimvault log repin~ accepts the change. Without a log no command reports one.
 
 * Per-path recipients
 
@@ -137,10 +154,50 @@ both ends, so ~~/x/*~ does not match ~~/x/deep/one~.
 
 ** Changing the rules
 
-Editing ~wrap~ rules does not move anything by itself. Run ~nimvault rotate~:
-it writes each record again, encrypted to the recipients its rule names, and
-leaves the payloads untouched. A full ~nimvault seal~ does the same when it
-finds the seal key changed.
+Editing ~wrap~ rules does not move anything by itself. A full ~nimvault seal~
+writes again the records whose recipients the edit changed, and ~nimvault
+rotate~ writes every record. Neither touches a payload that has a data key.
+
+** Taking a recipient out
+
+A key that is no longer in the config opens no record written from then on. It
+keeps the data keys it has seen, so it still opens every payload that was there
+before. ~rotate --rekey~ encrypts the payloads again under new data keys.
+
+1. Pull, and run ~nimvault unseal~. ~--rekey~ needs every file on disk as the
+   vault holds it, and stops when one was edited.
+2. In ~.vault/config~, take the key out of ~recipient~ and the ~wrap~ rules, and
+   name it in one last rule that matches no file. Run ~nimvault rotate~: it signs
+   every record and the stub with a key that stays.
+3. Remove that rule. Run ~nimvault rotate --rekey~ and ~nimvault check~, and
+   commit ~.vault/~.
+
+#+begin_src bash
+git pull
+nimvault unseal
+# edit .vault/config: the last line is `wrap = leaving:OLDKEY`
+nimvault rotate
+# edit .vault/config: remove that line
+nimvault rotate --rekey
+nimvault check
+git add .vault/
+git commit -m "vault: new data keys"
+#+end_src
+
+The rule in step 2 is there for the signatures: a record the old key signed is
+refused once the config no longer names that key. With ~signer = ssh~ the old
+public key stays in ~allowed_signers~ until step 3.
+
+~rotate~ says when records do not open on this machine. Commit and push then,
+and run the same command on a machine that opens them before you go on.
+
+A vault with a [[file:log.org][vault log]] refuses a changed config until
+~nimvault log repin~, so run that after each edit. When the old key has signed a
+log, the second one is ~nimvault log init --reset~, see
+[[file:../howto/vault-log.org][the vault log how-to]].
+
+The old payloads stay in git history, and the key has read them. Replace the
+secrets themselves as well.
 
 ** A prerequisite worth stating
 
@@ -165,7 +222,9 @@ exactly:
 - Fingerprint: ~ABCD1234...~
 - Email: ~user@example.com~ or ~<user@example.com>~
 - Subkey ID or fingerprint, optionally with gpg's trailing ~!~. The key it
-  belongs to is the one allowed to sign.
+  belongs to is the one allowed to sign. A subkey that several keys in the
+  keyring carry is refused, since anybody can bind the public half of a subkey
+  to a key of their own: name the fingerprint of the primary key.
 - 8-hex short key IDs are refused.
 
 Any other string, such as a name, is refused when the config loads, whether
@@ -174,6 +233,9 @@ matches such a string anywhere in a user ID, so ~Alice~ also names
 ~Malice <malice@example.com>~, and that key could then sign records.
 
 Use a 16-hex key ID or a full fingerprint when naming keys by hex.
+
+The public key has to be in the keyring. gpg does not look it up on the
+network, and the trust you gave it does not matter.
 
 ** Who may sign
 
@@ -210,10 +272,11 @@ imported.
 A gpg home with no secret key, or an age config whose identity file is not
 on this machine, takes that lane without the switch.
 
-- ~NIMVAULT_STATE_DIR~ :: where a checkout keeps its writer id, the verified
-  checkpoints and the clock of the [[file:log.org][vault log]]. Default:
-  ~$XDG_STATE_HOME/nimvault~, else =~/.local/state/nimvault=. A CI job that
-  keeps this directory between runs keeps its rollback check. When the
+- ~NIMVAULT_STATE_DIR~ :: where a checkout keeps its writer id, and the
+  checkpoints and settings it last verified the [[file:log.org][vault log]]
+  with. An absolute path, or one that starts with =~/=; any other is refused.
+  Default: ~$XDG_STATE_HOME/nimvault~, else =~/.local/state/nimvault=. A CI job
+  that keeps this directory between runs keeps its rollback check. When the
   directory cannot be written, a command prints a warning and still verifies
   the log. The checkout then keeps no new checkpoint, and a log that goes back
   later can pass.

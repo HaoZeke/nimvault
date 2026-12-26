@@ -36,28 +36,47 @@ Each entry record at ~.vault/e/<id>.gpg~ (or ~.age~) decrypts to:
 
 #+begin_src text
 # vault-entry-v7
+# vault-wrap <16 hex digits>
 <id>	<path>	<blob-sha256>	<kind>	<plaintext-sha256>	<dek>
 #+end_src
 
 - First line: record version header
+- ~# vault-wrap~: a digest of the settings the record was sealed under, see
+  Seal key below. An entry with no data key has none, and neither does a record
+  that an older version wrote
 - Entry line: one row per file entry
 - ~dek~: per-entry data key: 64 lower-case hex digits for gpg, an
   ~AGE-SECRET-KEY-1...~ identity for age, empty for pre-v6 entries. The record
   is the only place the key is stored (see Envelope keys below)
 - A record that opens but holds no entry line is counted, not dropped:
   ~check~ reports it and ~unseal~ refuses to run
+- A record is named after its entry. One that holds another id is a copy and
+  does not count: ~check~ reports it, and ~unseal~ refuses to run when that id
+  has no record of its own
+
+Two machines that add different files write different records, and git merges
+them. When both add the same file, the merge keeps two entries for one path,
+and only somebody who looks can tell which one is right. ~seal~, ~unseal~, ~get~
+and ~mv~ then refuse (~ambiguous vault path~), and ~check~ reports it. With the
+right file on disk, ~nimvault rm~ takes both out and ~nimvault add~ puts it
+back.
 
 ** v5 combined manifest (compatibility stub)
 
 #+begin_src text
 # vault-manifest-v5
-# vault-seal-key 9f2b...  (sha256 over the encryption and signing settings)
+# vault-seal-key 9f2b...
+# vault-envelope 1
 a1b2c3d4e5f67890	~/.secret/api_key.txt	e3b0c442...	file	7d865e95...
 fedcba9876543210	~/.config/app/credentials.json	a7ffc6f8...	file	2c26b46b...
 #+end_src
 
 - First line: version header
 - ~# vault-seal-key <sha256>~ records the settings the vault is sealed under
+- ~# vault-envelope 1~: payloads sit under data keys of their own
+- ~# vault-unwrapped 1~: the machine that last changed the settings could not
+  open every record, so one without a ~# vault-wrap~ line may be older than the
+  seal key
 - Entry lines: ~<id>\t<path>\t<blob-sha256>\t<kind>\t<plaintext-sha256>~
 - Blank lines and lines starting with ~#~ are ignored
 
@@ -66,43 +85,49 @@ entry lines.
 
 *** Seal key
 
-The seal key is a SHA-256 over everything that decides who can open a record
+The seal key is a SHA-256 over everything that decides who can open the vault
 and who signs it: the backend, ~recipient~, ~identity~, the signer, ~sign_key~,
 ~allowed_signers~, ~signer_identity~ and the ~wrap~ rules in file order.
-~seal~ compares the recorded key with the one the configuration gives.
 Comparing plaintext alone would be wrong the moment one of those settings
 moves: an unchanged file is still sealed to the old recipients and under the
 old signer.
 
-When the two differ, a full ~seal~ writes every record this machine can open
-again, encrypted to the recipients and signed by the signer the configuration
-names. What happens to a payload depends on what it holds:
+The seal key speaks for the vault as a whole. What one record was sealed under
+is in its ~# vault-wrap~ line: the first 16 hex digits of a SHA-256 over the
+backend, the recipient group of the entry's path, the signer and ~sign_key~. A
+record without that line goes by the seal key.
 
-| Payload | On a changed seal key |
-|---------+-----------------------|
-| has a data key and the current backend's extension | left byte for byte |
-| has no data key | encrypted again under a fresh data key |
-| written by the other backend | encrypted again under a fresh data key |
+A changed setting rewrites records and no payloads. A full ~seal~ writes again
+each record it opens whose line is not what the configuration gives, and the
+stub when the seal key differs, so a rule for one path costs one record and
+the stub. A payload under its own data key names no recipient and carries no
+signature, so nothing in it depends on the settings. A payload with no data
+key has the old recipient inside the blob, and is encrypted again under a
+fresh data key.
 
-A payload under its own data key names no recipient and carries no signature,
-so nothing in it depends on the settings. A payload with no data key has the
-old recipient inside the blob, and a payload of the other backend is one this
-backend cannot open.
-
-A manifest with no recorded key (v4 and earlier), a stub that is gone, and a
-stub this machine cannot open all count as a changed key. The stub is
-encrypted to ~recipient~ alone, so on a machine that only a ~wrap~ rule names
-each full ~seal~ writes the records and the stub again. A selected ~seal~
-refuses to run while the key differs. ~seal --force~ and ~rotate --rekey~
+The first ~add~ of a vault records the seal key. A manifest with no recorded
+key (v4 and earlier) and a stub that is gone count as a changed key. The stub is
+encrypted to ~recipient~ alone: a machine that only a ~wrap~ rule names cannot
+open it, leaves it as it is, and goes by what each record states. A selected
+~seal~ refuses to run while the key differs. ~seal --force~ and ~rotate --rekey~
 encrypt every payload again whatever the key says.
 
-~rotate~ without ~--rekey~ writes every record this machine can open again
-and then records the current seal key in the stub, so the ~seal~ after it has
-nothing to wrap. It leaves the recorded key alone while an entry has no data
-key, or while a record did not open on this machine: the next ~seal~ has to
-see the difference to encrypt that payload again. A stub that this machine
-opens and that records the current key is not written again by any command,
-so it keeps the signature it has.
+~rotate~ without ~--rekey~ writes the stub, with the current seal key, and every
+record this machine can open. It leaves the recorded key alone while an entry
+has no data key: the next ~seal~ has to see the difference to encrypt that
+payload again.
+
+The backend cannot be changed in place. A vault the other one sealed is
+refused:
+
+#+begin_src text
+FATAL: this vault was sealed with the gpg backend.
+  Found: <repository>/.vault/manifest.gpg
+  Set `backend = gpg` in .vault/config (and its identity or recipient).
+#+end_src
+
+To move to the other backend, ~unseal~ with the one the vault has, start an
+empty vault with the new one, and ~add~ the files there.
 
 ** Earlier combined-manifest versions
 
@@ -113,8 +138,20 @@ so it keeps the signature it has.
 | v4 | ~+ contentHash~ | plaintext digest, so ~status~ needs no decryption |
 | v5 | ~+ seal-key header~ | incremental seal that survives key rotation |
 
-All are still readable. ~unseal~ rejects v1 by default because it carries no
-blob hashes; pass ~--allow-unsigned~, then ~seal~ to upgrade.
+All are still readable. A full ~seal~ moves a v2 to v4 vault to records, ~seal
+--force~ a v5 one, and ~rotate~ one that keeps data keys in key files.
+
+A v1 manifest has no signature. ~unseal~ and ~get~ read it with
+~--allow-unsigned~; ~seal~ has no such flag and refuses it. To bring such a
+vault up:
+
+1. Run ~nimvault unseal --allow-unsigned~ and look at what it wrote. Nothing
+   vouches for these files yet.
+2. Add the line ~signer = none~ to ~.vault/config~ and run ~nimvault seal~.
+   Every entry is encrypted again under a data key and gets a record.
+3. Take the line out and run ~nimvault seal~ again. The signer is part of what a
+   record states, so this writes the records once more.
+4. Run ~nimvault check~.
 
 ** Fields
 
@@ -134,11 +171,12 @@ blob hashes; pass ~--allow-unsigned~, then ~seal~ to upgrade.
 
 Each manifest entry has a corresponding ~.vault/<id>.gpg~ (or ~.age~) file
 holding the encrypted contents. ~--set-filename ""~ keeps the original filename
-out of GPG metadata. ~seal~ writes ~<id>.gpg.pending~ first. The pending file
-is the blob the record names until it is renamed over the live path. A read
-promotes a pending file whose hash matches the record. A command that reads
-the [[file:log.org][vault log]] checks it first, and promotes nothing while
-the log refuses the vault.
+out of GPG metadata. ~add~ and ~seal~ write ~<id>.gpg.pending~ first. The pending
+file is the blob the record names until it is renamed over the live path. A
+command that reads renames a pending file whose hash matches the record, when
+the one that wrote it stopped before that. In a vault with a
+[[file:log.org][vault log]] it reads the pending file and renames nothing: the next
+~seal~ does that and logs it.
 
 ** Envelope keys (v6)
 
@@ -176,8 +214,9 @@ Once ~.vault/e/~ holds records, ~add~, ~add-dir~, ~rm~, ~mv~, ~rotate~ and a
 full ~seal~ remove each key file whose keys the records hold. A file stays
 while it holds the only copy of a key that a payload on disk needs. A file
 this machine cannot decrypt belongs to another wrap group and is left for a
-machine in that group. A selected ~seal~ and a public-key writer write no key
-file and remove none.
+machine in that group. A selected ~seal~ looks only at the files of the recipient
+groups it wrote to, and puts the new keys into one that has to stay. A
+public-key writer leaves them all.
 
 While both exist, the key in a record wins over the same id in a key file.
 An older binary writes the key file again, so update every machine that
@@ -193,10 +232,11 @@ The signed records are the integrity anchor. On ~unseal~:
 
 1. The entry records are decrypted and their signatures are verified
 2. Each blob's SHA-256 hash is compared against the record
-3. Blobs are decrypted to temporary files
-4. Each blob's GPG signature is verified, where one exists in band: v5 gpg
-   blobs carry one, age blobs and v6 enveloped blobs do not
-5. Only after all checks pass are files moved to their final paths
+3. Each blob's GPG signature is verified, where one exists in band, by
+   decrypting the blob with the output discarded: v5 gpg blobs carry one, age
+   blobs and v6 enveloped blobs do not
+4. Once these checks have passed for every entry, each one is decrypted to a
+   temporary file beside its destination and renamed over it
 
 With a secret key, ~nimvault check~ decrypts the records this identity can
 open, reads their digests, and compares each payload blob to its digest.
@@ -207,14 +247,12 @@ vault unless ~--public-only~ is set. That mode compares payload ids to
 only. ~--digests~ diffs a previous snapshot of the ciphertext and is the
 tamper signal. See [[file:../howto/machine-writers.org][machine writers]].
 
-A record signs one entry. It does not sign the set of entries, and it does
-not say which of two signed versions of an entry is the later one. It does
-not sign its own file name either: every ~.gpg~ and ~.age~ file under
-~.vault/e/~ is read as a record, whatever its name is. The optional
-[[file:log.org][vault log]] signs all three. In a vault that has one, a
-record that no line of the log names stops every command that checks the
-files against the log, and ~check --public-only~ compares the files under
-~.vault/~ with the signed log and not with the blob-index.
+A record signs one entry, and its id is the name of its file. It does not sign
+the set of entries, and it does not say which of two signed versions of an
+entry is the later one. The optional [[file:log.org][vault log]] signs both. In a
+vault that has one, a record that is not the one the log names stops every
+command that checks the files against the log, and ~check --public-only~
+compares the files with the signed log and not with the blob-index.
 
 For the signed records this prevents forgery (attacker encrypts a malicious
 blob to your public key), ciphertext swapping (attacker renames blobs), and
@@ -226,6 +264,7 @@ unsigned ~.vault/a/~ fragment is not that anchor.
 #+begin_src text
 .vault/
   config                 # recipient, wrap rules (plaintext)
+  .gitattributes         # keeps git from converting line ends
   manifest.gpg           # signed stub: seal key and envelope header
   e/<id>.gpg             # signed record: path, hashes, data key
   a/<id>.gpg             # unsigned fragment, same line, public-key append
@@ -236,7 +275,8 @@ unsigned ~.vault/a/~ fragment is not that anchor.
 #+end_src
 
 Only ~.vault/~ is committed to git. The plaintext files live at their target
-paths outside the repository.
+paths. One inside the repository has a line in ~.gitignore~, and ~seal~ and
+~unseal~ refuse to run while git tracks it.
 
 ~blob-index~ and ~log/~ are not used together: a vault with a
 [[file:log.org][vault log]] does not use the blob-index, and
@@ -263,7 +303,8 @@ the writer could sign what it had just written.
 A signed record wins when both exist for one id or one path. A keyed load
 does not trust an unsigned fragment while signing is required. ~rotate
 --adopt~ rewrites a fragment that does not duplicate a signed entry as a
-signed ~e/~ record and deletes the fragment. ~seal~ does not. ~check~ fails
+signed ~e/~ record and deletes the fragment, once its payload has given the
+plaintext the fragment states the hash of. ~seal~ does not. ~check~ fails
 while an unadopted fragment or a duplicate remains. ~get~ and ~unseal~ skip
 it and warn.
 
@@ -285,10 +326,11 @@ with the signing key. Such a pair stops no command.
 #+end_src
 
 No paths. ~add~ and ~seal~ upsert the id they wrote and leave every other
-line. ~rm~ drops its line. A writer who cannot read the other entries must
-not drop them. The file is unsigned. Keyless ~check --public-only~ diffs
-top-level 16-hex payloads against it (added, changed, missing) and that
-detects accidental drift only. ~--digests~ is the tamper signal.
+line. ~rm~ drops its line, and ~gc~ that of a payload it removes. A writer who
+cannot read the other entries must not drop them. The file is unsigned.
+Keyless ~check --public-only~ diffs top-level 16-hex payloads against it
+(added, changed, missing) and that detects accidental drift only. ~--digests~
+is the tamper signal.
 
 A vault with a [[file:log.org][vault log]] does not use the blob-index.
 ~nimvault log init~ removes the file, and while ~.vault/log/~ exists no

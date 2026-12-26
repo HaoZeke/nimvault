@@ -1,0 +1,1 @@
+``rotate --adopt`` decrypts the payload of each unsigned fragment, and signs the fragment only when that gives the plaintext it states the hash of. One whose payload is missing or differs is left out with a warning: signed, it would stop every later ``unseal``. A record that already names the current recipients and signer is not written again.

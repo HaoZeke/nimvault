@@ -1,0 +1,1 @@
+``nv_last_error`` of the shared library returns the error of the last call on the same thread.

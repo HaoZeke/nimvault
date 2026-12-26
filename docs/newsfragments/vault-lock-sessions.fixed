@@ -1,0 +1,1 @@
+The vault lock holds between sessions with different runtime directories, such as a login shell and a system timer. It also takes a ``flock`` on ``.vault``.

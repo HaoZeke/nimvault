@@ -10,7 +10,8 @@ GPG-encrypted opaque-blob vault with hidden filenames.
 
 nimvault stores sensitive files with opaque filenames and encrypted contents
 using GPG. Both filenames and contents are hidden from git history. Only random
-hex blob names and a GPG-encrypted manifest are committed.
+hex blob names, GPG-encrypted records and ~.vault/config~ are committed. A file
+that lies inside the repository also has a line with its name in ~.gitignore~.
 
 * Install
 
@@ -39,12 +40,16 @@ nimvault add ~/.secret/api_key.txt
 # Add a directory recursively (e.g., .beads, .env)
 nimvault add-dir .secrets
 
-# Seal, commit. Only files whose plaintext changed are re-encrypted, so the
-# diff names what you edited. --force re-encrypts every blob.
-nimvault seal
-git add .vault/ && git commit -m "vault: add secrets"
+# add has encrypted the files. Commit them, and the names in .gitignore.
+git add .vault/ .gitignore && git commit -m "vault: add secrets"
 
-# Restore on another machine
+# After an edit, seal takes the files on disk. Only those whose plaintext
+# changed are re-encrypted, so the diff names what you edited. --force
+# re-encrypts every blob.
+nimvault seal
+
+# Restore on another machine, and after each pull before you edit: unseal
+# writes what the vault holds over the files on disk.
 nimvault unseal
 nimvault status
 nimvault who           # which wrap-rule recipients can open each entry
@@ -63,14 +68,16 @@ nimvault rotate
 
 * Vault log
 
-~nimvault log init~ starts a signed, append-only log of every ciphertext file
-under ~.vault/~. From then on each write appends one line per changed file and
-signs a checkpoint with the vault's signer. A checkout refuses an older copy of
-an entry, a dropped entry, a removed entry that is back, a file that no signer
-logged, and a rolled-back vault. ~nimvault check --public-only~ compares the
-files with the signed log using public keys only. The
-[[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]] also covers commands that were stopped, branch switches and
-merges.
+~nimvault log init~ starts a signed log of the vault's records and payloads.
+A write adds a line for each file it changes and signs a checkpoint.
+~nimvault check --public-only~ compares the files with the log using public
+keys. A public-key writer can also leave an unsigned fragment and its payload
+for a signer to adopt.
+
+Each checkout remembers the checkpoints and settings it has verified. On
+first use, even an old copy can verify. Check the configuration and compare
+the checkpoint with a trusted copy before relying on rollback detection.
+The [[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]] covers interrupted writes, branch switches and merges.
 
 * Documentation
 

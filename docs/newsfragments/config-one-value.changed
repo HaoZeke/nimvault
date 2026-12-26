@@ -1,0 +1,1 @@
+``.vault/config`` with two different lines for ``signer``, ``sign_key``, ``allowed_signers``, ``signer_identity`` or ``identity`` is refused, as it is for ``recipient``, ``root`` and ``backend``. The last line counted, so a ``signer = none`` at the end switched the signatures off below a ``signer = gpg`` at the top.

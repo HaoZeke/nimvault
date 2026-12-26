@@ -1,0 +1,1 @@
+``mv`` refuses a new path that is in the vault, or that a file on disk has; it replaced that file. It writes the ``.gitignore`` line for the new path, as ``add`` does.

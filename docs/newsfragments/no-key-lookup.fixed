@@ -1,0 +1,1 @@
+gpg does not look for keys on the network. For a recipient address with no key in the keyring it asked the address's own domain, and encrypted to the key it found there.

@@ -1,0 +1,1 @@
+A move from one combined manifest to records that was interrupted loses no entry. Those without a record yet were left out once the first record existed; they are read from the manifest, and the next write gives them their record.

@@ -26,7 +26,8 @@ digraph G {
 
 * Initial setup
 
-This example encrypts a Claude Code settings file using chezmoi and nimvault.
+This example encrypts the environment file of a program using chezmoi and
+nimvault.
 
 #+begin_src bash
 # Navigate to the chezmoi source directory
@@ -43,19 +44,15 @@ echo "recipient = 9CCCE36402CB49A6" > .vault/config
 #+begin_src bash
 cd ~/.local/share/chezmoi
 
-# Add a sensitive file to the vault
-nimvault add ~/.claude/settings.json
-# Added:
+# Encrypt a sensitive file into the vault
+nimvault add ~/.config/myapp/secrets.env
 #   id:   e4a1f7c9b2d30856
-#   path: ~/.claude/settings.json
+#   path: ~/.config/myapp/secrets.env
 #   blob: .vault/e4a1f7c9b2d30856.gpg
 
-# Seal all entries (encrypts to .vault/*.gpg)
-nimvault seal
-
-# Commit the encrypted blobs
+# Commit the encrypted files
 git add .vault/
-git commit -m "vault: add claude settings"
+git commit -m "vault: add myapp secrets"
 git push
 #+end_src
 
@@ -68,18 +65,31 @@ dotfiles. This runs every time you call ~chezmoi apply~.
 cat > ~/.local/share/chezmoi/.chezmoiscripts/run_before_unseal_vault.sh.tmpl << 'TMPL'
 #!/bin/bash --norc
 {{ if and (eq .setup_vault "yes") (eq .encrypted "yes") -}}
-cd "{{ .chezmoi.sourceDir }}"
+cd "{{ .chezmoi.sourceDir }}" || exit 1
 if command -v nimvault &>/dev/null && command -v gpg &>/dev/null; then
-    nimvault unseal 2>/dev/null || true
+    nimvault unseal
 fi
 {{ end -}}
 TMPL
 #+end_src
 
-Add the template data to your chezmoi config. For ~.chezmoidata.toml~:
+The script ends with the exit code of ~nimvault unseal~. When the vault is
+refused, for a blob that was changed or a record with a bad signature,
+~chezmoi apply~ stops there with the message on the terminal. Do not end the line
+with ~2>/dev/null || true~: a vault that somebody tampered with then passes
+unseen. To go on with the other dotfiles, keep the message:
+
+#+begin_src bash
+    nimvault unseal || echo "nimvault: the vault was not unsealed" >&2
+#+end_src
+
+~unseal~ writes what the vault holds over each file on disk. Run ~nimvault seal~
+after you edit a vaulted file, or the next ~chezmoi apply~ undoes the edit.
+
+Add the template data to your chezmoi source directory. For
+~.chezmoidata.toml~:
 
 #+begin_src toml
-[data]
 setup_vault = "yes"
 encrypted   = "yes"
 #+end_src
@@ -95,8 +105,9 @@ encrypted   = {{ promptString "Encrypted? (yes/no)" | quote }}
 * Workflow on a new machine
 
 #+begin_src bash
-# 1. Install nimvault
+# 1. Install nimvault, and import the GPG secret key the vault is sealed to
 nimble install nimvault
+gpg --import secret-key.asc
 
 # 2. Initialize chezmoi (pulls your dotfiles repo)
 chezmoi init https://github.com/YOU/dotfiles.git
@@ -113,12 +124,12 @@ cd ~/.local/share/chezmoi
 
 # Check what changed
 nimvault status
-# [modified]   ~/.claude/settings.json
+#   [modified]  ~/.config/myapp/secrets.env
 
 # Re-encrypt with updated content
 nimvault seal
 git add .vault/
-git commit -m "vault: update claude settings"
+git commit -m "vault: update myapp secrets"
 git push
 #+end_src
 
@@ -127,12 +138,13 @@ git push
 #+begin_src bash
 cd ~/.local/share/chezmoi
 
-nimvault rm ~/.claude/settings.json
-# Removed e4a1f7c9b2d30856 (~/.claude/settings.json)
-# The local plaintext file is NOT deleted
+nimvault rm ~/.config/myapp/secrets.env
+#   Removed .vault/e4a1f7c9b2d30856.gpg
+#   Removed manifest entry: ~/.config/myapp/secrets.env
+#   (local plaintext file NOT deleted)
 
 git add .vault/
-git commit -m "vault: remove claude settings"
+git commit -m "vault: remove myapp secrets"
 #+end_src
 
 * Migration from embedded vault.nim
@@ -144,4 +156,6 @@ If you previously used an inline ~scripts/vault.nim~ in your chezmoi repo:
 3. Update the run-before script to call ~nimvault unseal~ instead of
    ~nim r scripts/vault.nim unseal~
 4. Remove ~scripts/vault.nim~ from the chezmoi repo
-5. The ~.vault/~ directory and blobs are unchanged: no re-encryption needed
+5. The ~.vault/~ directory and blobs are unchanged. When ~nimvault unseal~ says
+   ~missing signature~, follow the steps for a v1 manifest in the
+   [[file:../reference/manifest.org][manifest reference]]

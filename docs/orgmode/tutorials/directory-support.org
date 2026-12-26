@@ -12,7 +12,8 @@ files.
 * Prerequisites
 
 - nimvault installed (~nimble install nimvault~)
-- A git repository with ~.vault/config~ configured
+- A git repository with ~.vault/config~ configured. With the line ~root = repo~ in
+  it, paths are stored and shown relative to the repository, as below
 - GPG key set up
 
 * Create a test directory
@@ -68,27 +69,14 @@ What happened:
 - All files were added to ~.gitignore~ automatically
 - The manifest was updated with all 4 entries
 
-* Seal and commit
+* Commit
 
 #+begin_src bash
-nimvault seal
 git add .vault/ .gitignore
 git commit -m "vault: add secrets directory"
 #+end_src
 
-Output:
-
-#+begin_src text
-------------------------------------------------------------------------
-  Sealing vault ...
-------------------------------------------------------------------------
-
-Sealed 0 file(s), 4 unchanged.
-Encryption settings changed: 4 record(s) wrapped again, their payloads left as they were.
-#+end_src
-
-~add-dir~ has encrypted the files. The first ~seal~ of a new vault records its
-encryption settings and writes the records again.
+~add-dir~ has encrypted the files. ~nimvault seal~ is for the ones you edit later.
 
 * Verify the status
 
@@ -153,9 +141,11 @@ The directory structure is fully restored.
 
 * Modify and re-seal
 
-Add a new file to the directory:
+Edit one file, and put a new one in the directory:
 
 #+begin_src bash
+echo "DB_PORT=5432" >> .secrets/database.conf
+
 cat > .secrets/tokens/access_token.txt << EOF
 access-token-xyz789
 EOF
@@ -170,17 +160,18 @@ Output:
   Vault status
 ------------------------------------------------------------------------
   [in-sync]   .secrets/api_key.txt
-  [in-sync]   .secrets/database.conf
+  [modified]  .secrets/database.conf
   [in-sync]   .secrets/tokens/jwt_secret.txt
   [in-sync]   .secrets/tokens/refresh_token.txt
-  [missing]   .secrets/tokens/access_token.txt
 #+end_src
 
-The new file shows as ~[missing]~ because it's not in the vault yet. Add it:
+~status~ goes through the entries of the vault, so it does not list the new file.
+~[missing]~ would be the opposite: an entry whose file is not on disk. Seal the
+edit and add the new file:
 
 #+begin_src bash
-nimvault add .secrets/tokens/access_token.txt
 nimvault seal
+nimvault add .secrets/tokens/access_token.txt
 git add .vault/ .gitignore
 git commit -m "vault: add access_token"
 #+end_src
@@ -206,9 +197,9 @@ nimvault rm .secrets/tokens/refresh_token.txt
 
 You have successfully:
 1. Added a directory with nested structure to the vault
-2. Sealed and committed the encrypted blobs
+2. Committed the encrypted blobs
 3. Tested the unseal round-trip (directory structure restored)
-4. Modified files and re-sealed
+4. Edited a file, sealed it, and added a new one
 5. Removed files from the vault
 
 * Key points

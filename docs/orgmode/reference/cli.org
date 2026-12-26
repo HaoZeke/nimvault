@@ -13,6 +13,8 @@ flag.
 
 The CLI is built on [[https://github.com/c-blake/cligen][cligen]] with ~dispatchMulti~ for subcommand routing. Each
 subcommand is a thin wrapper around the corresponding ~commands~ module proc.
+A subcommand can be cut to any prefix that fits it alone: ~st~ is ~status~. ~lo~
+fits ~lock~ and ~log~, so neither can be cut to it.
 
 * Commands
 
@@ -23,6 +25,9 @@ nimvault seal [PATH...] [--recipient KEY] [--force] [--public-only] [--nonintera
 #+end_src
 
 Encrypt tracked entries whose plaintext changed, and write their metadata.
+~seal~ takes the file on disk for the new content. After a pull, run ~unseal~
+before you edit, or the next ~seal~ puts your older copy over what the pull
+brought.
 
 With no paths, seal processes every entry. Supply the exact paths of tracked
 files. Paths use the same root and home
@@ -35,9 +40,11 @@ For example, =nimvault seal ~/.config/example/settings.ini= updates that entry
 without sealing other edited files. =--force= applies only to selected entries.
 Every unselected payload and per-entry encrypted record (including its signature)
 is retained. In a vault with per-entry records the new data key of a selected
-entry goes into that entry's record. A selected seal writes no data-key file
-and removes none.
-Legacy combined manifests retain every unselected row and remain combined.
+entry goes into that entry's record. A ~keys.<group>~ file an older version
+left for a recipient group it wrote to is removed when the records hold all its
+keys, and gets the new keys when it has to stay.
+Legacy combined manifests retain every unselected row and remain combined;
+~seal~ then names the command that gives every entry a record.
 
 A selected seal requires the configured encryption settings to match the recorded
 seal-key marker. A vault-wide migration or key rotation requires an explicit
@@ -55,16 +62,24 @@ deleted or corrupted blob is rebuilt rather than skipped.
 A seal that changed nothing does not rewrite the manifest either. The manifest is
 encrypted and signed, so writing it is a change in its own right.
 
-A change to the seal key does not re-encrypt a payload that sits under its
-own data key. The seal key covers the backend, the recipient, the age
-identity, the signer settings and the ~wrap~ rules. When it differs from the
-recorded one, a full seal writes every record this machine can open again,
-encrypted to the recipients and signed by the signer the configuration names.
-A payload that has a data key and the current backend's extension stays byte
-for byte: it names no recipient and carries no signature. A payload with no
-data key, and a payload the other backend wrote, is encrypted again. ~seal~
-then prints how many records it wrapped again with their payloads left as
-they were. See the [[file:manifest.org][manifest reference]].
+A change of recipient, ~wrap~ rule or signer does not re-encrypt a payload that
+sits under its own data key: such a payload names no recipient and carries no
+signature. A full seal writes again only the records that were sealed under
+other settings, encrypted to the recipients and signed by the signer the
+configuration names, and the manifest stub. A payload with no data key names
+its recipient and is encrypted again. When three records were written again and
+their payloads were not, ~seal~ prints
+
+#+begin_src text
+Encryption settings changed: 3 record(s) wrapped again, their payloads left as they were.
+A recipient that was removed keeps the data keys it has seen and still opens those payloads.
+`nimvault rotate --rekey` encrypts every payload again. Secrets it has read have to be replaced.
+#+end_src
+
+A record that does not open with this machine's secret keys stays as it is, and
+~seal~ says how many there are. The [[file:manifest.org][manifest reference]] says how a
+record states its settings, and [[file:config.org][configuration]] how to take a
+recipient out.
 
 In a vault with per-entry records a full seal also removes each
 ~keys.<group>~ file whose data keys the records hold.
@@ -73,19 +88,29 @@ New ciphertext is written to ~<id>.gpg.pending~ (or ~.age.pending~). The record
 is updated to name that file, and only then is it renamed over the live blob.
 A crash before the record is durable leaves the previous blob in place. A
 crash after the record is written leaves ~.pending~, which the next read
-promotes when its hash matches. In a vault with a [[file:log.org][vault log]]
-the new record is not in the log after such a crash, and the next read refuses
-it as changed. ~nimvault log accept~ signs it, and the read after that
-promotes the payload.
+renames when its hash matches. In a vault with a [[file:log.org][vault log]]
+a command that reads renames nothing. It reads the payload under its
+~.pending~ name, and the next ~seal~ renames and logs it. The new record is not
+in the log after such a crash, and that stops every command until
+~nimvault log accept~ signs it.
 
-Exits non-zero if any selected plaintext file is missing, or if a plaintext path, or a
-directory symlink above it, resolves outside ~$HOME~ or ~root~. ~rotate
---rekey~ seals, so it refuses the same paths.
+Exits non-zero, before it writes a payload, if:
+- A selected plaintext file is missing
+- A plaintext path, or a directory symlink above it, resolves outside ~$HOME~
+  or ~root~
+- Two entries name one file, as after two machines added it. ~nimvault rm~ takes
+  both out and ~nimvault add~ puts the file back
+- Git tracks a selected file, in the vault's repository or in the one ~root~ is
+  in. A pull may have put it over the plaintext, and the next commit would
+  publish what is there. Look at what it holds, then untrack it with
+  ~git rm --cached~. A file tracked in another repository is a warning
+
+~rotate --rekey~ seals, so it refuses the same.
 
 A public-key writer (~--public-only~, ~NIMVAULT_PUBLIC_ONLY=1~, or a gpg home
 with no secret key) does not decrypt the vault. ~add~ already sealed the new
 entry. ~seal~ reports that existing records were left untouched. It does not
-read the vault log either.
+compare them with the vault log either.
 
 *** ~--force~
 
@@ -110,7 +135,8 @@ nimvault unseal [PATH...] [--recipient KEY] [--allow-unsigned] [--vault DIR]
 
 With no path this restores the whole vault. Naming paths restores only
 those entries, and a directory restores everything beneath it. A selector
-that matches nothing is an error.
+that matches nothing is an error. What the vault holds goes over a file on
+disk, also over an edit that was not sealed. ~status~ shows such an edit.
 
 Before decrypting a payload, verifies:
 - Record signatures: gpg checks the one inside each record while decrypting
@@ -137,7 +163,8 @@ a kill before the rename leaves it behind. ~nimvault gc~ shreds such files.
 Any other failure shreds it before ~unseal~ exits.
 
 Creates parent directories as needed. Sets file permissions to 600 (owner
-read/write only).
+read/write only), or 700 for a file that starts with ~#!~. Names on stderr each
+restored file that git would pick up (~WARNING: PATH is NOT gitignored~).
 
 A record encrypted only to keys whose secret part is not on this machine
 belongs to a wrap group the machine is not in. ~unseal~ skips it and prints
@@ -148,6 +175,9 @@ Exits non-zero if:
 - No record opens with the secret keys on this machine
 - A record for a key this machine holds does not decrypt
 - A record opens but holds no entry this version can read
+- A record is named after another entry than the one it holds, and that entry
+  has no record of its own. With one, the misnamed copy is a warning
+- Two of the entries name one file, or git tracks one of the files, as for ~seal~
 - Any blob file is missing
 - Any blob hash does not match the manifest
 - Any signature does not verify, or comes from a key the config does not name
@@ -163,8 +193,8 @@ still run.
 
 The flag authenticates nothing it lets through. Anyone who can write to the
 vault repository and holds the recipient's public key can add an unsigned
-record, and with the flag ~unseal~ writes it. Use it only to migrate a vault
-created before v0.2.0, then run ~nimvault seal~ to sign every record.
+record, and with the flag ~unseal~ writes it. Use it only to bring up a vault
+created before v0.2.0. The [[file:manifest.org][manifest reference]] has the steps.
 
 With the flag and ~signer = gpg~ or ~ssh~, ~unseal~, ~get~ and ~lock~ do not
 read the [[file:log.org][vault log]] either: the signature on a checkpoint is
@@ -182,20 +212,18 @@ Add a directory recursively to the vault. Walks the directory tree and adds each
 file individually with its own encrypted blob. The directory structure is
 preserved via the relative paths stored in the manifest.
 
-Each file undergoes the same checks as ~nimvault add~:
-- With a secret key, verifies the file is not already in the vault. A
-  public-key add cannot see existing entries.
-- Checks ~git ls-files~ to ensure the file is not tracked by git
-- Appends to ~.gitignore~ unless ~--no-gitignore~ is passed
+Each file undergoes the same checks as with ~nimvault add~ and gets its own
+~.gitignore~ line unless ~--no-gitignore~ is passed. With a secret key all files
+go in or none: a file that is refused stops the run before a record is written.
+A public-key add goes file by file and keeps those before the one it refuses.
 
 Use ~add-dir~ for directories like ~.beads~, ~.env~, or any folder containing
 multiple sensitive files.
 
 Exits non-zero if:
-- The directory does not exist
-- The directory is empty
-- Any file is already in the vault
-- Any file is tracked by git
+- The directory does not exist or is empty
+- There is a symlink anywhere below it
+- ~nimvault add~ would refuse one of the files
 
 ** add
 
@@ -203,9 +231,10 @@ Exits non-zero if:
 nimvault add <path> [--recipient KEY] [--no-gitignore] [--public-only] [--noninteractive]
 #+end_src
 
-Add a file to the vault. The path is stored with =~/= for portability. Generates
-a random 16-char hex ID, encrypts the file, computes a SHA-256 blob
-hash, and appends a record.
+Add a file to the vault. The path is stored with =~/= for portability, or
+relative to ~root~ when that is set. Generates a random 16-char hex ID, encrypts
+the file, computes a SHA-256 blob hash, and appends a record. The records of
+other entries stay as they are.
 
 With a secret key the record is signed under ~.vault/e/~. With public keys
 only it is an unsigned fragment under ~.vault/a/~, encrypted to the wrap-rule
@@ -213,22 +242,24 @@ recipients, and the existing records are not decrypted. See
 [[file:../howto/machine-writers.org][machine writers]].
 
 In a vault with a [[file:log.org][vault log]] a signed record and its payload
-are logged when ~add~ ends. A public-key add does not read the log and cannot
-sign it. Its fragment and payload stay out of the log, and a note on stderr
-says so.
+are logged when ~add~ ends. A public-key add compares no file with the log and
+cannot sign it. Its fragment and payload stay out of the log, and a note on
+stderr says so.
 
-Checks ~git ls-files~ to verify the file is not already tracked by git. If the
-file is tracked, exits with an error instructing the user to untrack it first.
-
-Appends one ~.gitignore~ line for that path. The line is anchored at the
-repository root and ~#~, ~*~ and ~?~ are escaped, so the line matches the
-file and not a comment or a glob. ~--no-gitignore~ skips the line. A path
-that is already ignored is left alone.
+A file git tracks, in the repository of the vault or the one ~root~ is in, is
+refused; the message has the command that untracks it. For a file there that git
+does not ignore, ~add~ appends one ~.gitignore~ line. The line is anchored at the
+top, and ~*~, ~?~, ~[~, a backslash and a trailing space are escaped, so it
+matches that file and no other. ~--no-gitignore~ skips the line. In any other
+repository a file that is tracked or not ignored is only named on stderr, and a
+file in no repository needs no line.
 
 Exits non-zero if:
-- The file does not exist
+- The file does not exist, or is a directory or a symlink
 - The file is already in the vault (needs a secret key to see that)
-- The file is tracked by git
+- Git tracks the file in one of those two repositories
+- ~.gitignore~ is a symlink, or git does not ignore the path with the line in
+  place because another rule takes it back
 - The matching wrap rule names no recipient
 
 ** rm
@@ -238,7 +269,8 @@ nimvault rm <path> [--recipient KEY]
 #+end_src
 
 Remove a file from the vault. Deletes the encrypted blob and removes the
-manifest entry. Does NOT delete the local plaintext file.
+manifest entry. When two entries name the path, both go. Does NOT delete the
+local plaintext file.
 
 ** mv
 
@@ -247,8 +279,12 @@ nimvault mv <old-path> <new-path> [--recipient KEY]
 #+end_src
 
 Move/rename a vault entry's target path. If the file exists at the old path, it
-is physically moved. The encrypted blob is unchanged; only the manifest entry is
-updated.
+is physically moved. The encrypted blob is unchanged; only the record of the
+entry is written again, to the recipients of the rule the new path matches.
+~mv~ writes the ~.gitignore~ line for the new path where ~add~ would.
+
+A new path that is in the vault already, that a file on disk has, or that git
+tracks is refused.
 
 A symlink at either path is refused, and so is a directory symlink above
 either path that resolves outside ~$HOME~ or ~root~. Across filesystems the
@@ -266,67 +302,70 @@ nimvault get <path> [--allow-unsigned]
 Print one entry's plaintext on stdout without unsealing the vault or writing
 the plaintext to disk, including the runtime directory. Applies the same
 path-safety and blob-integrity checks ~unseal~ does, and ~--allow-unsigned~
-means the same as it does there. Deliberately quiet, so nothing decorative
-shares the stream with a secret.
+means the same as it does there. A path that two entries name is refused.
+Deliberately quiet, so nothing decorative shares the stream with a secret.
 
 ** check
 
 #+begin_src text
-nimvault check [--recipient KEY] [--json] [--public-only] [--digests FILE] [--write-digests FILE] [--noninteractive]
+nimvault check [--recipient KEY] [--json] [--public-only] [--digests FILE] [--write-digests FILE] [--require-log] [--noninteractive]
 #+end_src
 
-Compare payload blobs to the records. Neither comparison decrypts a payload.
-Exit 2 when anything is inconsistent, so a pre-push hook or a CI job can
-gate on it. A missing decrypt key on a signer-configured vault is a failure
-unless ~--public-only~ was given. That mode compares ids to ~.vault/blob-index~,
-which is unsigned and only shows accidental drift. ~--digests~ is the tamper
-signal. A deleted blob-index and deleted records are not an empty vault;
-pass ~--digests~ for CI to pass.
+Compare payload blobs to the records, and in a vault with a
+[[file:log.org][vault log]] every file the log covers to the log. ~check~ decrypts no
+payload and signs nothing. Exit 2 when anything is inconsistent, so a pre-push
+hook or a CI job can gate on it. After the problems it prints what to run for
+them. A missing decrypt key on a signer-configured vault is a failure unless
+~--public-only~ was given.
 
 With a secret key the anchor is the manifest. ~check~ decrypts the records
 this machine can open and compares each payload to the digest they hold. A
 record encrypted only to keys this machine lacks is not checked; ~check~
 reports how many it could not open and does not treat those payloads as
-added. A missing blob, a hash that does not match, a record that does not
-verify or will not decrypt for a key this machine holds, a record that opens
-but holds no entry, no record opening at all, a v1 entry with no hash, and a
-payload id that has no record are failures. Two of these exit 1 and not 2: a
-record that does not verify or will not decrypt, because ~check~ stops at it,
-and, without ~--json~, no record opening at all.
+added. Failures are:
+- A missing blob, a hash that does not match, a v1 entry with no hash, and a
+  payload id that has no record
+- Two entries that name one file
+- A record named after another entry than the one it holds. It does not count
+- An unsigned ~.vault/a/~ fragment, until ~rotate --adopt~ signs it
+- A record that opens but holds no entry, and no record opening at all
+- A record that does not verify, or will not decrypt for a key this machine
+  holds. ~check~ stops at it and exits 1, not 2. Without ~--json~ so does no
+  record opening at all
 
-With ~--public-only~ the anchor is the blob-index (id and ciphertext sha256,
-no paths): added, changed and missing ids, as accidental drift. If there is
-no index and no digest list, and ciphertext exists, that itself is a problem.
-An implicit missing key does not select this anchor.
+In a vault with a log these are failures too, payloads included: a changed
+file, a missing file, a file that was removed and is back, a file that is not
+in the log, a write that no log has an entry for, and a file of the vault that
+git ignores, because no other checkout gets it. A log that does not verify,
+got shorter or is gone is one more problem in the list, and the rest of the
+check still runs.
 
-In a vault with a [[file:log.org][vault log]] the anchor of ~--public-only~
-is the log, whenever ~.vault/log/~ exists, and the blob-index is not read.
-~check~ verifies each log with public keys and compares every file the log
-covers with it. A changed file, a missing file, a file that was removed
-and is back, and a file that is not in the log are problems. With
-~signer = gpg~ or ~ssh~ that detects tampering: nobody without a signing key
-can add a leaf. An unsigned ~.vault/a/~ fragment and its payload are let
-through, since a public-key writer cannot log them. A log that does not load
-is the one problem reported in place of the comparison. ~check~ does not fall
-back to the blob-index then, and adds no problem about a missing one.
+With ~--public-only~ and a log, the log is the anchor. ~check~ verifies it with
+public keys, and with ~signer = gpg~ or ~ssh~ that detects tampering: nobody
+without a signing key can add a leaf. An unsigned fragment and its payload,
+which a public-key writer cannot log, are let through. Without a log the anchor
+is ~.vault/blob-index~ (id and ciphertext sha256, no paths). That file is
+unsigned, so added, changed and missing ids only show accidental drift, and
+~--digests~ is the tamper signal. If there is no index and no digest list, and
+ciphertext exists, that itself is a problem. A deleted blob-index and deleted
+records are not an empty vault; pass ~--digests~ for CI to pass. An implicit
+missing key does not select this mode.
 
-With a secret key and a vault log, ~check~ makes the same comparison after
-the one against the records, and reports unlogged fragments too. A log that
-does not verify, got shorter or is gone is one more problem in the list, and
-the rest of the check still runs.
-
-With a secret key ~check~ also moves a ~.pending~ payload into place when its
-record names it, as the commands that read do, and logs that. While a log
-does not load, or a file is changed, missing, removed and back or not in the
-log, ~check~ moves nothing and signs nothing.
+~--require-log~ makes a vault without a log a problem, and one whose log
+nobody signed (~signer = none~). See the
+[[file:../howto/vault-log.org][vault log how-to]] for a CI job.
 
 ~--digests FILE~ diffs a previous snapshot of every file under ~.vault/~
 except ~config~ and ~*.tmp~. A delta exits 2, including an intentional add.
 ~--write-digests FILE~ writes that snapshot of the bytes on disk.
-~--json~ prints one object: ~ok~, ~keyless~, ~anchor~, ~checked~, ~problems~,
-and ~manifest~ / ~digests~ objects with ~added~, ~changed~, ~missing~.
-~anchor~ is ~manifest~, ~blob-index~, ~log~, ~digests~ or ~none~. What the
-log comparison finds is listed in ~problems~.
+~--json~ prints one object: ~ok~, ~keyless~, ~anchor~, ~log~, ~checked~,
+~problems~, and ~manifest~ / ~digests~ objects with ~added~, ~changed~,
+~missing~. ~anchor~ is ~manifest~, ~blob-index~, ~log~, ~log-unsigned~
+(~signer = none~), ~digests~ or ~none~. ~log~ is true when a vault log was
+compared. What that finds is listed in ~problems~.
+
+Without a vault log ~check~ gives a ~.pending~ payload its live name when its
+record names it, as the commands that read do. With one it renames nothing.
 
 This answers a different question from ~status~. ~status~ compares the
 *plaintext* on this machine against the manifest, so it says nothing about
@@ -341,16 +380,19 @@ nimvault gc [--recipient KEY] [--dry-run]
 
 Remove blobs in ~.vault/~ that no manifest entry points at.
 
-Orphans are reachable when a mutation is interrupted between writing a blob and
-writing the manifest that names it. The vault lock makes that rarer but does not
-remove the case. An orphan is not only clutter: it is a readable copy of a
-secret that nothing tracks, so nothing will ever rotate or remove it.
+A command that fails removes the payloads it wrote. An orphan is what is left
+when one is killed before the record that names its payload is written, or when
+a merge keeps a payload and drops its record. It is not only clutter: it is a
+readable copy of a secret that nothing tracks, so nothing will ever rotate or
+remove it.
 
-In a vault with a [[file:log.org][vault log]] an orphan of that kind is not in
-the log, and it stops ~gc~ before ~gc~ removes anything. Sign it with
-~nimvault log accept~; ~gc~ then removes it and logs the removal.
+In a vault with a [[file:log.org][vault log]] ~gc~ logs the removal of a payload
+that the log has. One it does not have goes without a word there.
 
 Never touches the manifest, the data-key files, or any blob a live entry names.
+A payload with no record stays, and is named, on a machine that cannot open the
+manifest: that may still list it.
+
 A ~.pending~ file whose hash a record names is kept, and so is one whose record
 this machine cannot open. A ~.pending~ file is also kept while an in-flight
 record write exists at =~.vault/e/<id>.<ext>.tmp=. Any other ~.pending~ file is
@@ -372,29 +414,42 @@ nimvault rotate [--recipient KEY] [--rekey] [--adopt]
 
 Rewrap the per-file data keys to whoever ~.vault/config~ now names. Every
 record this machine can open is written again, encrypted to the entry's
-current recipients and signed by the current signer. Payloads are untouched,
-so adding a machine costs one small record per entry and no payload.
-~--adopt~ signs unsigned ~.vault/a/~ fragments that do not
-duplicate a signed id or path into ~.vault/e/~. A rewrap without ~--adopt~
-leaves those fragments untrusted. ~--rekey~ does not adopt; run ~--adopt~
-first.
+current recipients and signed by the current signer, and so is the manifest
+stub. Payloads are untouched, so adding a machine costs one small record per
+entry and no payload. A record that does not open here stays, and ~rotate~ says
+how many there are. It leaves unsigned ~.vault/a/~ fragments as they are.
 
-Once every entry has a data key and every record opened on this machine,
-~rotate~ records the current seal key in the manifest stub, so the ~seal~
-after it has nothing to wrap again. With an entry that has no data key the
-recorded key stays as it is, so a full ~seal~ still sees a changed key and
-encrypts that payload again. ~rotate~ also removes each ~keys.<group>~ file
-whose data keys the records hold.
+Once every entry it opens has a data key, ~rotate~ records the current seal key
+in the stub, so the ~seal~ after it has nothing to wrap again. With an entry
+that has no data key the recorded key stays as it is, so a full ~seal~ still
+sees a changed key and encrypts that payload again. ~rotate~ also removes each
+~keys.<group>~ file whose data keys the records hold.
 
-That rotates the *wrapping* only: a recipient key that should no longer open the
-vault stops being able to. It does nothing about a data key that has already
-leaked, because the old ciphertext is unchanged and the old key still opens it.
+That rotates the *wrapping* only. A recipient that was taken out opens no
+record written from then on. It keeps the data keys it has seen, and the
+ciphertext is unchanged, so it still opens those payloads. The same holds for a
+data key that has leaked.
 
 *** ~--rekey~
 
-Re-encrypt every payload under a fresh data key. This is the form that answers a
-suspected compromise of a data key or of the plaintext, and the only one that
-does. Churn is the intent, so it bypasses the incremental skip.
+Re-encrypt every payload this machine opens under a fresh data key. This is the
+form that answers a suspected compromise of a data key or of the plaintext, and
+the only one that does. Churn is the intent, so it bypasses the incremental
+skip. See [[file:config.org][configuration]] for taking a recipient out.
+
+It needs the plaintext of every entry on disk, as the vault holds it: with a
+file that was edited it stops and lists it. ~nimvault seal~ keeps what is on
+disk and ~nimvault unseal~ takes what the vault holds; run one of them first.
+Without a secret key it exits 3. It does not adopt; run ~--adopt~ first.
+
+*** ~--adopt~
+
+Sign the unsigned ~.vault/a/~ fragments that do not duplicate a signed id or
+path into ~.vault/e/~. The payload of each is decrypted first and compared with
+the plaintext hash in the fragment. One that is missing or differs is left out
+with a warning. A record that already names the current recipients and signer is
+not written again. In a vault with no signed entry it is an error when no
+fragment is left.
 
 ** scan
 
@@ -428,9 +483,8 @@ nimvault list [--recipient KEY]
 #+end_src
 
 List all vault entries showing their ID and target path. In a vault with a
-[[file:log.org][vault log]] the log is checked first. A log that does not
-verify, or a file that is changed, missing, removed and back or not in the
-log, ends ~list~ with exit code 2 before it prints an entry.
+[[file:log.org][vault log]] the log is checked first. What it refuses, see ~log~ below,
+ends ~list~ with exit code 2 before it prints an entry.
 
 ** status
 
@@ -443,9 +497,15 @@ to the manifest ~contentHash~. Only v3-and-earlier entries that lack a
 content hash are decrypted:
 
 - ~[in-sync]~ :: local matches vault
-- ~[modified]~ :: local differs from vault (needs ~seal~)
-- ~[missing]~ :: local file not found (needs ~unseal~)
-- ~[no-blob]~ :: encrypted blob missing (needs ~seal~ or ~add~)
+- ~[modified]~ :: local differs from vault (~seal~ takes the local file,
+  ~unseal~ what the vault holds)
+- ~[missing]~ :: the vault has the entry and its file is not on disk (needs
+  ~unseal~)
+- ~[no-blob]~ :: the encrypted blob is missing, or not the one the record names
+  (~seal~ writes it again)
+- ~[error]~ :: a v3-or-earlier entry whose blob does not decrypt
+
+A file on disk that is not in the vault is not listed.
 
 Directory entries: When you ~add-dir~ a directory, each file appears individually
 in ~list~ and ~status~ output. The directory structure is implicit in the paths.
@@ -466,7 +526,9 @@ configured recipient is the fallback.
 
 Naming paths answers the rule from ~.vault/config~, needs no secret key and
 does not read the vault log. With no path, list the entries this identity can
-open, after the same check of the [[file:log.org][vault log]] as ~status~.
+open, after their signatures and the [[file:log.org][vault log]] were checked. An
+unsigned ~.vault/a/~ fragment is listed too, with ~unsigned~ in a fourth field.
+Each row of ~--json~ has a boolean ~signed~.
 
 ** lock
 
@@ -475,8 +537,10 @@ nimvault lock [--recipient KEY] [--allow-unsigned] [--vault DIR]
 #+end_src
 
 Remove in-sync plaintext. Vault entries stay; ~unseal~ restores them. A
-modified file is refused. A missing or mismatched blob is refused too: lock
-does not delete the only remaining copy. The file is overwritten before it
+modified file is refused. Before it removes a file, lock decrypts the blob of
+every file on disk in memory and compares it with the plaintext hash in the
+record. One that is missing, does not open or gives something else is refused:
+lock does not delete the only remaining copy. The file is overwritten before it
 is unlinked. Editor backups beside it (=name~=, =#name#=, =.name.swp=) are
 removed the same way, and only when the file itself is present and in sync.
 A symlink is unlinked and not followed. Records are verified as ~unseal~
@@ -490,7 +554,9 @@ refused.
 nimvault init [--recipient KEY] [--vault DIR]
 #+end_src
 
-Write ~.vault/config~ with the recipient. Refuses if the file already exists.
+Write ~.vault/config~ with the recipient, and ~.vault/.gitattributes~, which
+keeps git from converting line ends in encrypted and signed files. Refuses if
+the config already exists.
 
 ** hook
 
@@ -504,8 +570,13 @@ then ~nimvault check~. Pushing to a named remote scans only commits that
 remote's tracking refs do not reach, so a new branch is not refused for
 history the remote already has. A push to a bare URL scans the whole range.
 When the remote holds commits this clone has not fetched, the hook refuses
-and says to run ~git fetch~. Refuses to overwrite existing hooks. Hooks
-already installed keep their previous script until they are replaced by hand.
+and says to run ~git fetch~. In a vault with a [[file:log.org][vault log]] it also
+refuses while ~.vault/~ has changes that are not committed: a commit that leaves
+out a record or a file of the log stops every other checkout.
+
+Refuses to overwrite existing hooks, and to install where ~core.hooksPath~ sends
+git to another directory. Hooks already installed keep their previous script
+until they are replaced by hand.
 
 ** doctor
 
@@ -513,66 +584,74 @@ already installed keep their previous script until they are replaced by hand.
 nimvault doctor [--recipient KEY] [--vault DIR] [--json] [--public-only] [--noninteractive]
 #+end_src
 
-Print backend, recipient, binaries, manifest and ~check~ status. Exits 2
-when something will not work. ~--json~ prints an object with ~ok~, ~fields~ and
-~problems~ on the first line. ~fields~ holds the lines of the text output
-under their names: ~vault~, ~backend~, ~recipient~ and ~manifest~, and ~gpg~,
-~age~, ~fragments~ and ~check~ where the text has such a line. ~problems~ is a
-list of messages. When it is not empty, an object with ~error~ follows on a
-second line.
+Print backend, recipient, binaries, manifest, vault log and ~check~ status. The
+~log~ line says ~ok~ for a log that verifies, ~not verified~ or ~(none)~. Exits 2
+when something will not work. ~--json~ prints one object with ~ok~, ~fields~ and
+~problems~. ~fields~ holds the lines of the text output under their names:
+~vault~, ~backend~, ~recipient~ and ~manifest~, and ~gpg~, ~age~, ~fragments~,
+~log~ and ~check~ where the text has such a line. ~problems~ is a list of
+messages.
 
 ** log
 
 #+begin_src text
-nimvault log [status|init|accept [PATH...]|export|repin] [--recipient KEY] [--vault DIR] [--dir DIR] [--writer ID] [--reset] [--noninteractive]
+nimvault log [status [--json] | init [--reset] | accept [PATH...] | export --dir DIR [--writer ID] | repin] [--recipient KEY] [--vault DIR] [--noninteractive]
 #+end_src
 
 The signed, append-only log of the files under ~.vault/~. A vault has one
-once ~nimvault log init~ has run. From then on every command that changes a
-file under ~.vault/~ appends one leaf per changed file to this checkout's
-own log and signs a checkpoint with the vault's signer. The
+once ~nimvault log init~ has run. The
 [[file:log.org][vault log reference]] has the format and the checks, and the
 [[file:../howto/vault-log.org][vault log how-to]] the tasks.
 
-A log that does not verify, got shorter, changed a remembered leaf or is
-gone ends a command with exit code 2. So does a file that does not match the
-log: a changed file, a missing file, a file that was removed and is back, and
-a file that is not in the log. It stops ~seal~, ~unseal~, ~add~, ~add-dir~,
-~rm~, ~mv~, ~get~, ~rotate~, ~gc~, ~lock~, ~status~, ~list~, and ~who~ with no
-path. An unsigned ~.vault/a/~ fragment and its payload, which a writer with no
-secret key leaves, stop none of them. The other failures of ~log~ exit 1, or 3
-when ~--noninteractive~ keeps the gpg signer from asking for a passphrase.
+The log speaks for the records, the payloads, the manifest, the key files and
+their signatures. A command that writes or removes such files appends one leaf
+for each to this checkout's own log and signs a checkpoint with the vault's
+signer. Commands that read sign nothing. Every command but ~init~, ~hook~ and
+~who PATH~ checks the log first, and ends with exit code 2 when:
+- A log does not verify, got shorter, changed a leaf this checkout has seen, or
+  is gone
+- A record, a signature, the manifest or a key file is changed, missing,
+  removed and back, or not in the log
+- A line of ~.vault/config~ that decides who reads, who signs or where files go
+  is not what this checkout last verified the log with. ~log repin~ accepts it
 
-The first argument is the action. Only ~accept~ takes further arguments.
+~check~ and ~doctor~ list these as problems, and a file that differs does not
+stop ~log~ itself. A payload that differs stops no command: ~unseal~ and ~get~
+refuse it when they read it, ~seal~ writes it again, ~gc~ removes a stray one.
+An unsigned ~.vault/a/~ fragment and its payload stop none either. The writer
+with no secret key that leaves them compares only the config. When the log of
+another writer is missing here, a command prints a warning and goes on.
+
+The first argument is the action. Only ~accept~ takes further arguments, and a
+flag of another action is refused.
 
 *** ~log status~
 
 The default. Print the writers, the number of leaves and the root of each
-log, and every file under ~.vault/~ that differs from the log, one per line:
+log, and every file that differs from the log, one per line:
 ~changed~, ~missing~, ~removed and back~, ~not in the log~ or
-~unsigned, not in the log~, and the path. The last kind is the fragment or the
-payload of a writer with no secret key. Exits 0 when it lists differences;
+~unsigned, not in the log~, and the path. Exits 0 when it lists differences;
 ~nimvault check~ is the command that fails on them.
+
+~--json~ prints one object: ~ok~, ~enabled~, ~epoch~, ~writers~ (~writer~,
+~leaves~, ~root~, ~unsigned~, ~here~), ~files~, ~gap~, and the paths under
+~changed~, ~missing~, ~revived~, ~stray~ and ~unlogged~.
 
 *** ~log init~
 
-Sign every file under ~.vault/~ but ~config~ as it is, in a log for this
-checkout under ~.vault/log/~. The checkpoint is signed before anything under
-~.vault/~ is written or removed, so a signer that fails leaves no
-~.vault/log/~ and leaves ~.vault/blob-index~ in place. The blob-index is
-outside the log and is removed once the log is on disk. Refuses when the vault
-already has a log, and while a symbolic link to a file is among the files to
-sign.
+Start a log for this checkout that has every file it speaks for as it is on
+disk. The checkpoint is signed before anything under ~.vault/~ is written or
+removed, so a signer that fails leaves the vault as it was. The log replaces
+~.vault/blob-index~, which is removed. Refuses when the vault already has a log,
+when this checkout has verified one here that is gone, when git ignores
+~.vault/log~, and while a symbolic link is among the files to sign.
 
-With ~--reset~, write this checkout's log anew from the files on disk, and
-then remove the logs of the other writers and what this checkout remembers
-of them. The new log continues the clock of the logs it replaces, so its
-leaves stay the latest when an old log is put back beside it. A log that does
-not verify does not stop ~--reset~: the clock this checkout remembers is used
-then. That is the way out when a writer's signing key has left the config and
-its log does not verify, and when the segment files of a log have a gap. The
-records and the manifest stub are signed again first; the
-[[file:../howto/vault-log.org][vault log how-to]] has the order.
+With ~--reset~, begin a new log from the files on disk and remove those of the
+other writers. A warning names each file that is not what the old log says. A
+checkout that verified the old log refuses the new one until ~log repin~ runs
+there. That is the way out when a writer's signing key has left the config and
+its log does not verify. The records and the manifest stub are signed again
+first; the [[file:../howto/vault-log.org][vault log how-to]] has the order.
 
 *** ~log accept [PATH...]~
 
@@ -582,10 +661,9 @@ file that differs from the log. Paths are relative to ~.vault/~, as
 ~log status~ prints them. Prints ~signed <path>~ or
 ~signed the removal of <path>~ for each file, and then the number of leaves.
 
-A path that does not differ from the log is an error, and so is a file whose
-name cannot be a leaf, with a control character or over 4096 bytes, and a
-symbolic link. Nothing is signed then, and the exit code is 1. With no path,
-a file whose name cannot be a leaf is left out.
+A path that does not differ from the log is an error, and so is a symbolic
+link, and a file whose name cannot be a leaf, with a control character or over
+4096 bytes. Nothing is signed then, and the exit code is 1.
 
 Use it after a merge resolved by hand, after a command that was stopped
 before it could log what it wrote, and after a write by a version without log
@@ -600,8 +678,9 @@ the directories. ~--writer ID~ exports that log alone.
 
 *** ~log repin~
 
-Forget the checkpoints this checkout remembers and take the logs that verify
-as the starting point. Needed after another checkout ran ~log init --reset~,
+Take the logs and ~.vault/config~ as they are for what this checkout compares
+with from then on. The logs have to verify first. Needed after another checkout
+ran ~log init --reset~, after a change to the config that you know is right,
 after the log was removed on purpose, after the vault was put back to an
 earlier state on purpose, and before a write on a branch whose log is shorter
 or different from the one this checkout remembers.
@@ -633,11 +712,10 @@ See the [[file:../howto/private-vault-repo.org][private vault repository how-to]
 |    0 | Success                                                                        |
 |    1 | Operational error (missing file, GPG failure, integrity check, traversal)      |
 |    2 | ~check~ or ~doctor~ found an inconsistency, or the vault log refused a command |
-|    3 | Non-interactive run would have prompted, or no secret key to read entries      |
+|    3 | Non-interactive run would have prompted, or there is no secret key to use      |
 
-The vault log refuses a command when a log does not verify, got shorter or
-is gone, and when a file does not match it: changed, missing, removed and
-back, or not in the log. See the [[file:log.org][vault log reference]].
+What the vault log refuses is listed under ~log~. ~.vault/e~ or ~.vault/a~ as a
+symbolic link ends a command with 2 as well.
 
 * Security model
 
@@ -673,8 +751,8 @@ that reopen plaintext paths by name still rely on the path check remaining
 true while the path is reopened. An unsigned ~.vault/a/~ fragment is not that
 guarantee.
 
-A record signs one entry. An older signed copy of an entry, under its own
-file name or a new one, passes every step above, and so does a vault with one
+A record signs one entry and counts under that entry's name only. An older
+signed copy at that name passes every step above, and so does a vault with one
 entry dropped. The optional [[file:log.org][vault log]] is what refuses those.
 
 ** Known limitations

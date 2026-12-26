@@ -16,9 +16,10 @@ file:../../branding/logo/nimvault.svg
 
 * Architecture
   ~nimvault~ is a single static binary that encrypts files into opaque GPG blobs
-  with randomized filenames. Only the encrypted blobs and an encrypted manifest
-  are committed to git; the original filenames and contents never appear in
-  version history.
+  with randomized filenames. Only the encrypted blobs, an encrypted manifest and
+  ~.vault/config~ are committed to git; the original filenames and contents never
+  appear in version history. The exception is a file inside the repository, which
+  has a line with its name in ~.gitignore~.
 
 #+begin_src dot :file architecture.svg :exports results
 digraph G {
@@ -74,10 +75,6 @@ digraph G {
 #+end_src
 
 * Overview
-  ~nimvault~ stores sensitive files with opaque filenames and encrypted contents
-  using GPG. Both the original filenames and file contents are hidden from git
-  history: only random hex blob names and a GPG-encrypted manifest are committed.
-
   The tool is designed for dotfile managers like [[https://www.chezmoi.io/][chezmoi]] where secrets need to
   travel across machines via git without exposing their contents or even their
   names.
@@ -93,9 +90,10 @@ digraph G {
 - Signed log (optional) :: ~nimvault log init~ starts an append-only log of
   every ciphertext file, signed by the vault's signer. A checkout then refuses
   an older copy of an entry, a dropped entry, a removed entry that is back, a
-  file that no signer logged, and a rolled-back vault.
-- Parallel GPG :: Encryption and decryption spawn GPG processes in parallel via
-  ~startProcess~ for fast batch operations.
+  record that no signer logged, a rolled-back vault, and a changed
+  ~.vault/config~.
+- Parallel GPG :: The records are decrypted by up to eight GPG processes at a
+  time. ~NIMVAULT_GPG_PARALLEL~ sets the number.
 - Portable paths :: Paths under ~$HOME~ are stored with =~/= prefix so the
   manifest works across machines.
 - 3-tier recipient resolution :: The GPG recipient is resolved from (1) CLI
@@ -105,8 +103,7 @@ digraph G {
   ~rage~) and ~ssh-keygen~ for the detached manifest signature.
 
 * Module structure
-  The library is split into four focused modules, each with a single
-  responsibility.
+  The figure has the main modules. [[file:contributing/index.org][Contributing]] lists them all.
 
 #+begin_src dot :file modules.svg :exports results
 digraph G {
@@ -137,12 +134,12 @@ digraph G {
 1. Install Nim >= 2.0 and GPG
 2. ~nimble install nimvault~
 3. ~cd~ into a git repo
-4. Create ~.vault/config~ with ~recipient = YOUR_KEY_ID~
+4. ~nimvault init --recipient YOUR_KEY_ID~
 5. ~nimvault add ~/.secret/file.txt~
-6. ~nimvault seal~
-7. ~git add .vault/ && git commit~
-8. On another machine: ~git pull && nimvault unseal~
-9. ~nimvault status~ to verify sync state
+6. ~git add .vault/ && git commit~
+7. On another machine: ~git pull && nimvault unseal~
+8. ~nimvault status~ to verify sync state
+9. After an edit: ~nimvault seal~, and commit again
 
 * Getting Started
 #+begin_export rst

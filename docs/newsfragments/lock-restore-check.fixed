@@ -1,0 +1,1 @@
+``lock`` decrypts each payload in memory and compares it with the recorded plaintext hash before it deletes a file. It compared the ciphertext alone, so it also deleted a file whose payload does not open, or opens to something else.
