@@ -416,8 +416,13 @@ proc ensurePlainDir(dir: string) =
   if dir.len == 0 or '\0' in dir or symlinkExists(dir):
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
   if not dirExists(dir):
-    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
-      nvRaise(&"FATAL: cannot create {dir}")
+    when defined(windows):
+      createDir(dir)
+      if not dirExists(dir):
+        nvRaise(&"FATAL: cannot create {dir}")
+    else:
+      if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
+        nvRaise(&"FATAL: cannot create {dir}")
   if symlinkExists(dir) or not dirExists(dir):
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
 
@@ -460,8 +465,11 @@ proc writePrivateFile(path, data: string) =
   ## Create `path` as a regular file mode 0600 and write `data` through that
   ## descriptor. `writeFile` is mode 0666 masked by umask and follows a symlink.
   prepareOwnedFile(path)
-  let fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+  when defined(windows):
+    let fd = openNoFollowWrite(path)
+  else:
+    let fd = posix.open(path.cstring,
+      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
   if fd < 0:
     nvRaise(&"FATAL: cannot write {path}")
   var payload = data

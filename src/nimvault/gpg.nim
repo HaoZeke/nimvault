@@ -60,27 +60,35 @@ proc prepareOwnedFile*(path: string) =
     nvRaise("FATAL: invalid output path")
   if symlinkExists(path):
     removeFile(path)
-  var fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_CREAT or posix.O_EXCL or posix.O_CLOEXEC or
-    ONoFollow, 0o600.Mode)
-  if fd < 0 and posix.errno == posix.EEXIST:
-    fd = posix.open(path.cstring,
-      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
-    nvRaise(&"FATAL: refusing to write {path}")
-  var st: Stat
-  if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode) or
-     posix.fchmod(fd, 0o600.Mode) != 0:
-    discard posix.close(fd)
-    nvRaise(&"FATAL: refusing to write {path}")
+  when defined(windows):
+    var fd = openOwnedWrite(path)
+    if fd < 0:
+      nvRaise(&"FATAL: refusing to write {path}")
+  else:
+    var fd = posix.open(path.cstring,
+      posix.O_WRONLY or posix.O_CREAT or posix.O_EXCL or posix.O_CLOEXEC or
+      ONoFollow, 0o600.Mode)
+    if fd < 0 and posix.errno == posix.EEXIST:
+      fd = posix.open(path.cstring,
+        posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+    if fd < 0:
+      nvRaise(&"FATAL: refusing to write {path}")
+    var st: Stat
+    if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode) or
+       posix.fchmod(fd, 0o600.Mode) != 0:
+      discard posix.close(fd)
+      nvRaise(&"FATAL: refusing to write {path}")
   discard posix.close(fd)
 
 template withOwnedFd*(path: string, fd: untyped, body: untyped) =
   ## `fd` is the regular file `prepareOwnedFile` just created. The child is
   ## not given `path`, so it cannot follow a symlink swapped in afterwards.
   prepareOwnedFile(path)
-  let fd = posix.open(path.cstring,
-    posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
+  when defined(windows):
+    let fd = openNoFollowWrite(path)
+  else:
+    let fd = posix.open(path.cstring,
+      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
   if fd < 0:
     nvRaise("FATAL: refusing to write " & path)
   block:

@@ -10,46 +10,74 @@ from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecrypt, gpgDecryptToString
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
 from ./age import ageEncrypt, ageDecrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
                   sshVerify, ageBinary, ageIdentityPath
-from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString
+from ./fsat import ONoFollow, ODirectory, exchangeProcess, shredRegular, burnString, replacePath
+when defined(windows):
+  from ./fsat import ownerOnlyPath, commitFd, openNoFollowWrite, openDirNoFollow
 
-proc openOwnerDir(dir: string, create: bool): cint =
-  ## Directory fd for `dir`, mode 0700, owned by this uid. `O_NOFOLLOW` plus
-  ## `fchmod` on that fd: a path `chmod` after `lstat` can be swung onto a
-  ## symlink in between, and `chmod` follows it.
-  if dir.len == 0 or '\0' in dir:
-    nvRaise("FATAL: invalid directory")
-  if symlinkExists(dir):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  if not dirExists(dir):
-    if not create:
-      nvRaise(&"FATAL: directory does not exist: {dir}")
-    if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
-      nvRaise(&"FATAL: cannot create runtime directory: {dir}")
-  if symlinkExists(dir):
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  result = posix.open(dir.cstring,
-    posix.O_RDONLY or ODirectory or ONoFollow or posix.O_CLOEXEC)
-  if result < 0:
-    nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
-  var st: posix.Stat
-  if posix.fstat(result, st) != 0:
-    discard posix.close(result)
-    nvRaise(&"FATAL: cannot stat runtime directory: {dir}")
-  if not posix.S_ISDIR(st.st_mode):
-    discard posix.close(result)
-    nvRaise(&"FATAL: runtime directory is not a directory: {dir}")
-  if st.st_uid != posix.getuid():
-    discard posix.close(result)
-    nvRaise(&"FATAL: runtime directory is not owned by this user: {dir}")
-  if posix.fchmod(result, 0o700.Mode) != 0:
-    discard posix.close(result)
-    nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
+when defined(windows):
+  proc runtimeOwnerTag*(): string =
+    ## Per-user directory name. Windows has no uid; the account name is folded
+    ## into characters that are legal in a path.
+    var u = getEnv("USERNAME")
+    if u.len == 0: u = "user"
+    for c in u:
+      if c in {'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.'}: result.add(c)
+      else: result.add('_')
+    if result.len == 0: result = "user"
+
+when not defined(windows):
+  proc openOwnerDir(dir: string, create: bool): cint =
+    ## Directory fd for `dir`, mode 0700, owned by this uid. `O_NOFOLLOW` plus
+    ## `fchmod` on that fd: a path `chmod` after `lstat` can be swung onto a
+    ## symlink in between, and `chmod` follows it.
+    if dir.len == 0 or '\0' in dir:
+      nvRaise("FATAL: invalid directory")
+    if symlinkExists(dir):
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    if not dirExists(dir):
+      if not create:
+        nvRaise(&"FATAL: directory does not exist: {dir}")
+      if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
+        nvRaise(&"FATAL: cannot create runtime directory: {dir}")
+    if symlinkExists(dir):
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    result = posix.open(dir.cstring,
+      posix.O_RDONLY or ODirectory or ONoFollow or posix.O_CLOEXEC)
+    if result < 0:
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    var st: posix.Stat
+    if posix.fstat(result, st) != 0:
+      discard posix.close(result)
+      nvRaise(&"FATAL: cannot stat runtime directory: {dir}")
+    if not posix.S_ISDIR(st.st_mode):
+      discard posix.close(result)
+      nvRaise(&"FATAL: runtime directory is not a directory: {dir}")
+    if st.st_uid != posix.getuid():
+      discard posix.close(result)
+      nvRaise(&"FATAL: runtime directory is not owned by this user: {dir}")
+    if posix.fchmod(result, 0o700.Mode) != 0:
+      discard posix.close(result)
+      nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
+
 
 proc ensureOwnerDir*(dir: string) =
   ## Create `dir` mode 0700, or tighten a directory this user already owns.
   ## A symlink or another uid's directory is refused: plaintext and data keys
-  ## are written underneath it.
-  discard posix.close(openOwnerDir(dir, true))
+  ## are written underneath it. On Windows the same restriction is a DACL
+  ## that grants the current user alone.
+  when defined(windows):
+    if symlinkExists(dir):
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    if not dirExists(dir):
+      createDir(dir)
+    if symlinkExists(dir):
+      nvRaise(&"FATAL: refusing runtime directory symlink: {dir}")
+    if not dirExists(dir):
+      nvRaise(&"FATAL: cannot create runtime directory: {dir}")
+    if not ownerOnlyPath(dir):
+      nvRaise(&"FATAL: cannot restrict runtime directory: {dir}")
+  else:
+    discard posix.close(openOwnerDir(dir, true))
 
 proc privateWorkDir*(): string =
   ## Owner-only directory for plaintext and data keys that must not land in
@@ -59,7 +87,11 @@ proc privateWorkDir*(): string =
   let xdg = getEnv("XDG_RUNTIME_DIR")
   let parent =
     if xdg.len > 0 and dirExists(xdg): xdg / "nimvault"
-    else: getTempDir() / &"nimvault-{getuid()}"
+    else:
+      when defined(windows):
+        getTempDir() / ("nimvault-" & runtimeOwnerTag())
+      else:
+        getTempDir() / &"nimvault-{getuid()}"
   ensureOwnerDir(parent)
   var buf: array[8, byte]
   if not urandom(buf):
@@ -68,9 +100,14 @@ proc privateWorkDir*(): string =
   for b in buf:
     id.add(b.toHex(2).toLowerAscii())
   result = parent / id
-  if posix.mkdir(result.cstring, 0o700.Mode) != 0:
-    nvRaise(&"FATAL: cannot create work directory: {result}")
-  discard posix.close(openOwnerDir(result, false))
+  when defined(windows):
+    createDir(result)
+    if not dirExists(result) or not ownerOnlyPath(result):
+      nvRaise(&"FATAL: cannot create work directory: {result}")
+  else:
+    if posix.mkdir(result.cstring, 0o700.Mode) != 0:
+      nvRaise(&"FATAL: cannot create work directory: {result}")
+    discard posix.close(openOwnerDir(result, false))
 
 proc shredFile*(path: string) =
   ## Overwrite a regular file, then unlink it. A symlink is unlinked and not
@@ -91,15 +128,11 @@ proc discardPrivate*(dir: string) =
     shredFile(path)
   try: removeDir(dir) except CatchableError: discard
 
-proc renameAt(src, dest: cstring): cint {.importc: "rename", header: "<stdio.h>".}
-  ## `rename(2)`. Replaces `dest` when it is a symlink and does not follow it.
-  ## Nim's posix module does not wrap this call.
-
 proc publishPending*(src, dest: string) =
   ## Replace `dest` with `src`. A failed rename leaves `src` where it is:
   ## the record may already name those bytes, and deleting them would leave
   ## the record pointing at ciphertext that is no longer on disk.
-  if renameAt(src.cstring, dest.cstring) != 0:
+  if replacePath(src, dest) != 0:
     nvRaise(&"FATAL: could not publish blob {dest}")
 
 proc renameReplace*(src, dest: string) =
@@ -112,19 +145,23 @@ proc renameOver*(src, dest: string) =
   ## `rename` replaces `dest` even when `dest` is a symlink, and does not
   ## follow it. The copy fallback in `moveFile` does follow, which writes
   ## plaintext through a symlink when the two paths are on different devices.
-  if renameAt(src.cstring, dest.cstring) != 0:
+  if replacePath(src, dest) != 0:
     shredFile(src)
     nvRaise(&"FATAL: could not place plaintext at {dest}")
 
 template withPrivateUmask*(body: untyped) =
   ## Decrypt/encrypt sidecars inherit the process umask. Force 077 so a
   ## typical 022 does not leave a world-readable plaintext next to the
-  ## destination for the length of the batch.
-  let old = posix.umask(0o077.Mode)
-  try:
+  ## destination for the length of the batch. Windows applies the same
+  ## restriction as a DACL on the runtime directory instead of a umask.
+  when defined(windows):
     body
-  finally:
-    discard posix.umask(old)
+  else:
+    let old = posix.umask(0o077.Mode)
+    try:
+      body
+    finally:
+      discard posix.umask(old)
 
 proc ensureVaultDir*(repo: string) =
   ## `.vault/` holds ciphertext, but a crash can leave a plaintext sidecar
@@ -133,7 +170,10 @@ proc ensureVaultDir*(repo: string) =
   ## `setFilePermissions` follows a symlink, so a `.vault` symlink both
   ## widens the target and is chmod'd. Create 0700 and fchmod the fd.
   let d = repo / ".vault"
-  discard posix.close(openOwnerDir(d, true))
+  when defined(windows):
+    ensureOwnerDir(d)
+  else:
+    discard posix.close(openOwnerDir(d, true))
 
 proc syncPath*(path: string) =
   ## Flush `path` to stable storage. Best effort: a file system that refuses
@@ -146,11 +186,20 @@ proc syncPath*(path: string) =
   ## suggests (Bornholt et al., ASPLOS 2016, doi:10.1145/2872362.2872406;
   ## Chidambaram et al., SOSP 2013, doi:10.1145/2517349.2522726), so the
   ## durability is made explicit rather than assumed.
-  let fd = posix.open(path.cstring, O_RDONLY or ONoFollow or O_CLOEXEC)
-  if fd < 0:
-    return
-  discard fsync(fd)
-  discard close(fd)
+  when defined(windows):
+    var fd = openNoFollowWrite(path)
+    if fd < 0:
+      fd = openDirNoFollow(path)
+    if fd < 0:
+      return
+    discard commitFd(fd)
+    discard close(fd)
+  else:
+    let fd = posix.open(path.cstring, O_RDONLY or ONoFollow or O_CLOEXEC)
+    if fd < 0:
+      return
+    discard fsync(fd)
+    discard close(fd)
 
 proc syncParentDir*(path: string) =
   ## Persist the directory entry a rename just created.
@@ -198,7 +247,7 @@ proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string): strin
     return live
   if matches(pend):
     let dest = blobPath(repo, cfg, id)
-    if renameAt(pend.cstring, dest.cstring) != 0:
+    if replacePath(pend, dest) != 0:
       if matches(dest): return dest
       if matches(live): return live
       return ""

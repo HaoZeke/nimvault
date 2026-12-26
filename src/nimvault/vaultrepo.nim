@@ -62,14 +62,20 @@ proc readPointer*(dir: string): string =
   return ""
 
 proc canonicalDir(path: string): string =
-  var buf: array[4096, char]
-  let p = realpath(path.cstring, cast[cstring](addr buf[0]))
-  if p.isNil: path.absolutePath else: $cast[cstring](p)
+  when defined(windows):
+    try: expandFilename(path) except CatchableError: path.absolutePath
+  else:
+    var buf: array[4096, char]
+    let p = realpath(path.cstring, cast[cstring](addr buf[0]))
+    if p.isNil: path.absolutePath else: $cast[cstring](p)
 
 proc insideDir(root, path: string): bool =
   let r = canonicalDir(root)
   let p = canonicalDir(path)
-  p == r or p.startsWith(r & "/")
+  when defined(windows):
+    p == r or p.startsWith(r & "\\") or p.startsWith(r & "/")
+  else:
+    p == r or p.startsWith(r & "/")
 
 proc resolveVaultRepo*(cliVault = ""): string =
   ## Directory that owns `.vault/`. Raises when nothing can be resolved, since
@@ -107,8 +113,9 @@ proc resolveVaultRepo*(cliVault = ""): string =
   var st: Stat
   if stat(result.cstring, st) != 0 or not S_ISDIR(st.st_mode):
     nvRaise(&"FATAL: vault repository is not a directory: {result}")
-  if st.st_uid != getuid():
-    nvRaise(&"FATAL: vault repository is not owned by this user: {result}")
+  when not defined(windows):
+    if st.st_uid != getuid():
+      nvRaise(&"FATAL: vault repository is not owned by this user: {result}")
   # A committed `.nimvault` that names this checkout seals to whatever
   # recipient that checkout's config says. The pointer exists to name a
   # private repository outside the tree. `--vault` and the environment

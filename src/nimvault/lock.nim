@@ -25,7 +25,19 @@ import ./gpg
 import ./crypto
 import ./fsat
 
-proc flock(fd, op: cint): cint {.importc: "flock", header: "<sys/file.h>".}
+when defined(windows):
+  proc lockFileEx(h: int, flags, reserved, low, high: uint32, ol: pointer): int32
+    {.importc: "LockFileEx", header: "<windows.h>", sideEffect.}
+  proc getOsf(fd: cint): int {.importc: "_get_osfhandle", header: "<io.h>".}
+  proc flock(fd, op: cint): cint =
+    ## Exclusive, non-blocking, whole file.
+    var ol: array[32, byte]
+    let h = getOsf(fd)
+    if h == 0 or h == -1: return -1
+    if lockFileEx(h, 0x00000003'u32, 0'u32, 0xFFFFFFFF'u32, 0xFFFFFFFF'u32,
+                  addr ol[0]) != 0: 0 else: -1
+else:
+  proc flock(fd, op: cint): cint {.importc: "flock", header: "<sys/file.h>".}
 const
   LockEx = 2.cint
   LockNb = 4.cint
@@ -44,7 +56,10 @@ proc lockDir(): string =
   if xdg.len > 0 and dirExists(xdg):
     xdg / "nimvault"
   else:
-    getTempDir() / &"nimvault-{getuid()}"
+    when defined(windows):
+      getTempDir() / ("nimvault-" & runtimeOwnerTag())
+    else:
+      getTempDir() / &"nimvault-{getuid()}"
 
 proc lockPath*(repo: string): string =
   ## One lock per vault. `expandFilename` does not resolve symlinks, so two
@@ -52,10 +67,13 @@ proc lockPath*(repo: string): string =
   ## would write.
   var keySrc = expandFilename(repo)
   if dirExists(repo):
-    var buf: array[4096, char]
-    let p = realpath(repo.cstring, cast[cstring](addr buf[0]))
-    if not p.isNil:
-      keySrc = $cast[cstring](p)
+    when defined(windows):
+      keySrc = expandFilename(repo)
+    else:
+      var buf: array[4096, char]
+      let p = realpath(repo.cstring, cast[cstring](addr buf[0]))
+      if not p.isNil:
+        keySrc = $cast[cstring](p)
   let key = sha256sumBytes(keySrc)
   lockDir() / (key & ".lock")
 
@@ -102,12 +120,21 @@ proc `=copy`(dst: var VaultLock, src: VaultLock) {.error:
   "VaultLock owns a file descriptor; move it or take a new one".}
 
 proc tryFlock(fd: cint): bool =
-  var fl: Tflock
-  fl.l_type = F_WRLCK.cshort
-  fl.l_whence = SEEK_SET.cshort
-  fl.l_start = 0
-  fl.l_len = 0        # whole file
-  fcntl(fd, F_SETLK, addr fl) != -1
+  when defined(windows):
+    # Exclusive, non-blocking, whole file. The process mutex covers threads;
+    # LockFileEx covers other processes and is dropped when the handle closes.
+    var ol: array[32, byte]
+    let h = getOsf(fd)
+    if h == 0 or h == -1: return false
+    lockFileEx(h, 0x00000003'u32, 0'u32, 0xFFFFFFFF'u32, 0xFFFFFFFF'u32,
+               addr ol[0]) != 0
+  else:
+    var fl: Tflock
+    fl.l_type = F_WRLCK.cshort
+    fl.l_whence = SEEK_SET.cshort
+    fl.l_start = 0
+    fl.l_len = 0        # whole file
+    fcntl(fd, F_SETLK, addr fl) != -1
 
 proc takeGate(timeoutMs: int) =
   const stepMs = 50
@@ -142,7 +169,10 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
     ensureOwnerDir(dir)
     let path = lockPath(repo)
     let name = extractFilename(path)
-    dirFd = open(dir.cstring, O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
+    when defined(windows):
+      dirFd = openDirNoFollow(dir)
+    else:
+      dirFd = open(dir.cstring, O_RDONLY or ODirectory or ONoFollow or O_CLOEXEC)
     if dirFd < 0:
       nvRaise(&"FATAL: cannot open vault lock directory: {dir}")
     const stepMs = 50
@@ -155,21 +185,32 @@ proc acquire*(repo: string, timeoutMs = 30_000): VaultLock =
       waited += stepMs
     var droppedLink = false
     while true:
-      fd = openAt(dirFd, name.cstring,
-                  O_RDWR or O_CREAT or O_CLOEXEC or ONoFollow, 0o600.Mode)
+      when defined(windows):
+        fd = openAt(dirFd, name.cstring,
+                    O_RDWR or O_CREAT or ONoFollow, 0o600.Mode)
+      else:
+        fd = openAt(dirFd, name.cstring,
+                    O_RDWR or O_CREAT or O_CLOEXEC or ONoFollow, 0o600.Mode)
       if fd < 0 and errno == ELOOP and not droppedLink:
         discard unlinkAt(dirFd, name.cstring, 0)
         droppedLink = true
         continue
       if fd < 0:
         nvRaise(&"FATAL: cannot open vault lock: {path}")
-      if fchmod(fd, 0o600.Mode) != 0:
+      when defined(windows):
+        let restricted = ownerOnlyFd(fd)
+      else:
+        let restricted = fchmod(fd, 0o600.Mode) == 0
+      if not restricted:
         nvRaise(&"FATAL: cannot restrict vault lock: {path}")
       if tryFlock(fd):
-        var mine, named: Stat
-        let same = fstat(fd, mine) == 0 and
-                   fstatAt(dirFd, name.cstring, named, AtSymlinkNoFollow) == 0 and
-                   sameFile(mine, named) and mine.st_nlink != 0
+        when defined(windows):
+          let same = heldName(dirFd, fd, name.cstring)
+        else:
+          var mine, named: Stat
+          let same = fstat(fd, mine) == 0 and
+                     fstatAt(dirFd, name.cstring, named, AtSymlinkNoFollow) == 0 and
+                     sameFile(mine, named) and mine.st_nlink != 0
         if same:
           result = VaultLock(fd: fd, dirFd: dirFd, path: path, owns: true)
           fd = -1
