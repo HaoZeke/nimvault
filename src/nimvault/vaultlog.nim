@@ -696,13 +696,30 @@ proc driftLines*(d: LogDrift): seq[string] =
 proc assertNoDrift(repo: string, log: VaultLog) =
   ## Stop when a file a command is about to trust is not what the log says.
   ##
-  ## The payloads are left to `check`. A command takes the hash of a payload
-  ## from the signed record that names it, so a payload that was swapped, lost
-  ## or left behind is found when it is read, and it need not keep the user
-  ## from the other entries, from `seal`, which writes it again, or from `gc`.
-  let d = logDrift(log, diskState(repo, payloads = false), payloads = false)
+  ## The record authenticates a payload when a command opens it. An unrelated
+  ## missing or stale payload must not keep a reader from the other entries.
+  var d = logDrift(log, diskState(repo, payloads = false), payloads = false)
   if d.contradicts == 0:
     return
+  # A rollback can replace the record and its payload together. On refusal,
+  # name both without reading the other payloads or losing the first error.
+  var changedBlobs: seq[string]
+  for record in d.changed:
+    if record.parentDir != EntryDirName:
+      continue
+    let blob = record.extractFilename
+    if not isPayload(blob) or blob notin log.state or blob in d.changed:
+      continue
+    try:
+      let actual = fileState(repo / ".vault" / blob)
+      if actual.len > 0 and actual != log.state[blob]:
+        changedBlobs.add(blob)
+    except IOError, OSError, NimvaultError:
+      # The changed record still blocks the command if its blob is unreadable.
+      continue
+  if changedBlobs.len > 0:
+    d.changed.add(changedBlobs)
+    d.changed.sort()
   var msg = &"FATAL: {d.contradicts} file(s) under .vault do not match the " &
             "signed vault log:\n"
   for line in driftLines(d):

@@ -622,7 +622,8 @@ block aRestoredWriterCannotJoinANewEpoch:
       doAssert d.changed == sorted([rel, "e/" & rel]) and d.contradicts == 2,
         &"broken = {broken}: the old files must be changed ones: " & $d
       let viaGet = refusal(proc() = discard get(repo, files[0], cfg))
-      doAssert viaGet.code == 2 and ("changed " & rel) in viaGet.msg,
+      doAssert viaGet.code == 2 and ("changed " & rel) in viaGet.msg and
+               ("changed e/" & rel) in viaGet.msg,
         &"broken = {broken}: get gave code {viaGet.code}: {viaGet.msg}"
     # Start the clone with empty pins again. Restore the second writer's
     # original, intact checkpoint even in the damaged-log case.
