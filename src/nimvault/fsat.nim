@@ -361,6 +361,8 @@ static void nv_delete_handle(HANDLE h) {
     ## Open an existing directory. A reparse point is not followed.
     openAbsolute(toNt(path), directory = true, nofollow = true, creating = false)
 
+  proc ownerOnlyFd*(fd: cint): bool
+
   proc openOwnedWrite*(path: string): cint =
     ## Create `path` owner-only, or reopen the existing regular file for
     ## overwrite. A reparse point is not followed.

@@ -138,7 +138,7 @@ proc publishPending*(src, dest: string) =
 proc renameReplace*(src, dest: string) =
   ## `rename(2)` only. `moveFile` follows a symlink at `dest` when the two
   ## paths are on different devices and it falls back to a copy.
-  if renameAt(src.cstring, dest.cstring) != 0:
+  if replacePath(src, dest) != 0:
     nvRaise(&"FATAL: could not replace {dest}")
 
 proc renameOver*(src, dest: string) =
