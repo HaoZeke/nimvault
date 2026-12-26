@@ -1924,26 +1924,38 @@ block nameNoLeafCanHold:
   let cfg = GpgConfig(recipient: keyId, root: dir)
   let vdir = dir / ".vault"
   doAssert initLog(dir, cfg) == 2
-  # A leaf is one line, so a file whose name holds a control character has no
-  # way into the log.
-  let odd = "tab\tname.gpg"
+  # A tab cannot go in a leaf. At the top level the name does not identify
+  # a payload. Under e/ it names a record that the log has to account for.
+  let other = "tab\tname.gpg"
+  let odd = "e/" & other
+  let escaped = "e/tab\\x09name.gpg"
+  createDir(vdir / "e")
   try:
-    writeFile(vdir / odd, "a file no leaf can name")
+    writeFile(vdir / other, "outside the log")
   except IOError:
     removeDir(dir)
     echo "SKIP: a file name no leaf can hold (this file system refuses a tab)"
     break nameNoLeafCanHold
+  doAssert not covered(other) and covered(odd)
+  doAssert clean(drift(dir, cfg)), $drift(dir, cfg)
+  let excluded = refusal(proc() = discard logAccept(dir, cfg, only = @[other]))
+  doAssert excluded.code == 1 and
+    "tab\\x09name.gpg does not differ from the vault log" in excluded.msg and
+    other notin excluded.msg, excluded.msg
+  writeFile(vdir / odd, "a file no leaf can name")
   writeFile(vdir / dummyName(1), "edited")
   let cpPath = logDir(dir) / localWriter(dir, create = false) / CheckpointName
   let cpBytes = readFile(cpPath)
 
   # Named, it is an error, and the path named beside it is not signed either.
   let alone = refusal(proc() = discard logAccept(dir, cfg, only = @[odd]))
-  doAssert alone.code == 1 and "cannot be logged" in alone.msg,
+  doAssert alone.code == 1 and (escaped & " cannot be logged") in alone.msg and
+           odd notin alone.msg,
     "code " & $alone.code & ": " & alone.msg
   let beside = refusal(proc() = discard logAccept(dir, cfg,
                                                   only = @[dummyName(1), odd]))
-  doAssert beside.code == 1 and "cannot be logged" in beside.msg,
+  doAssert beside.code == 1 and (escaped & " cannot be logged") in beside.msg and
+           odd notin beside.msg,
     "code " & $beside.code & ": " & beside.msg
   doAssert readFile(cpPath) == cpBytes, "a refused accept must sign nothing"
 
@@ -1951,8 +1963,11 @@ block nameNoLeafCanHold:
   doAssert logAccept(dir, cfg) == 1
   let d = drift(dir, cfg)
   doAssert d.stray == @[odd] and d.contradicts == 1, $d
-  stopped("a guarded command", "not in the log " & odd,
-          proc() = discard beginLog(dir, cfg))
+  let blocked = refusal(proc() = discard beginLog(dir, cfg))
+  doAssert blocked.code == 2 and ("not in the log " & escaped) in blocked.msg and
+           odd notin blocked.msg, blocked.msg
+  doAssert readFile(vdir / other) == "outside the log"
+  doAssert readFile(vdir / odd) == "a file no leaf can name"
   removeDir(dir)
   echo "PASS: a file no leaf can name is never signed and stays stray"
 

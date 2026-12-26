@@ -1012,6 +1012,9 @@ proc acceptChanges*(repo: string, cfg: GpgConfig,
     if disk[p] == LinkMark:
       refuseNonFile(repo, p)
     if not loggable(p):
+      # An unnamed path that cannot fit in a leaf stays visible as drift.
+      if only.len == 0:
+        continue
       nvRaise(&"FATAL: {shown(p)} cannot be logged: a leaf is one line, and " &
               "this name holds a control character or is over 4096 bytes.")
     result.add((p, disk[p]))

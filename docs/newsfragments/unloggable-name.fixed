@@ -1,0 +1,1 @@
+With no paths, ``log accept`` leaves a record whose name cannot fit in a log line unsigned and reports it as stray. Naming that record refuses the whole batch.
