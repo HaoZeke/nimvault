@@ -835,9 +835,9 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   let id = genId()
   let pend = crypto.blobPath(repo, cfg, id) & ".pending"
   let key = newDek(cfg)
-  encryptWithDek(cfg, key, absPath, pend)
+  let hash = encryptWithDekHash(cfg, key, absPath, pend)
   deks[id] = key
-  entries.add((id, storedPath, vaultDigest(pend), ekFile, sha256sum(absPath)))
+  entries.add((id, storedPath, hash, ekFile, sha256sum(absPath)))
   nvEcho(&"  {storedPath}")
 
 proc keysForWrite(repo: string, cfg: GpgConfig, verified: DekTable): DekTable =
@@ -919,8 +919,8 @@ proc addPublicFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   let pend = crypto.blobPath(repo, cfg, id) & ".pending"
   let key = newDek(cfg)
   try:
-    encryptWithDek(cfg, key, absPath, pend)
-    let entry = (id, storedPath, vaultDigest(pend), ekFile, sha256sum(absPath))
+    let hash = encryptWithDekHash(cfg, key, absPath, pend)
+    let entry = (id, storedPath, hash, ekFile, sha256sum(absPath))
     saveAppendRecord(repo, cfg, entry, key)
   except CatchableError:
     # The fragment is the last thing written, so nothing names the payload.
@@ -1436,14 +1436,14 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
         # encryption mode so every committed state can open its payload.
         let key = deks.getOrDefault(e.id)
         if key.len > 0:
-          encryptWithDek(cfg, key, inPath, pend)
+          pendingHash[e.id] = encryptWithDekHash(cfg, key, inPath, pend)
         else:
-          encryptFileTo(cfg, recipsOf[groupOf[e.id]], inPath, pend)
+          pendingHash[e.id] = encryptFileHash(cfg, recipsOf[groupOf[e.id]],
+                                               inPath, pend)
       else:
         let key = newDek(cfg)
-        encryptWithDek(cfg, key, inPath, pend)
+        pendingHash[e.id] = encryptWithDekHash(cfg, key, inPath, pend)
         deks[e.id] = key
-      pendingHash[e.id] = vaultDigest(pend)
       syncPath(pend)
       nvEcho(&"  {e.path}")
 

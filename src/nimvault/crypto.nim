@@ -12,7 +12,7 @@ from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecryptToString,
 from ./age import ageEncrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
                   sshVerify, ageBinary, ageIdentityPath
 from ./fsat import exchangeProcess, shredRegular, burnString, writeAll, replacePath,
-                   userOutput
+                   userOutput, OutputHash, beginOutput, finishOutput
 when defined(windows):
   from ./fsat import privateDirFd, openNoFollowWrite, commitFd
 else:
@@ -663,8 +663,14 @@ proc decryptStream*(cfg: GpgConfig, inPath: string): Process =
     pinentryInsert(args)
     nvSpawn("gpg", args, {poUsePath})
 
-proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
-                    inPath, outPath: string, sign = true) =
+proc checkedOutput*(path: string, ctx: var OutputHash): string =
+  ## Only the bytes from the pipe can supply a record's payload hash.
+  result = finishOutput(ctx)
+  if vaultDigest(path) != result:
+    nvRaise(&"FATAL: encrypted output changed before publication: {path.escape()}", 2)
+
+proc encryptFileHash*(cfg: GpgConfig, recipients: seq[string],
+                      inPath, outPath: string, sign = true): string =
   ## Encrypt to several recipients at once. Both backends take repeated
   ## recipient flags and wrap the payload key to each, which is what lets one
   ## key file be readable by exactly the machines a group names.
@@ -677,6 +683,7 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
   ## the wrong coupling, and it buys nothing here: the manifest is the trust
   ## root, it is signed, and it records the digest of every blob. A tampered
   ## key file yields a decryption failure, not a forged plaintext.
+  var digest = beginOutput()
   if recipients.len == 0:
     nvRaise("FATAL: no recipients to encrypt to")
   var args: seq[string] = @[]
@@ -690,7 +697,7 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
     withOwnedFd(outPath, fd):
       let p = nvSpawn(ageBinary(), args, {poUsePath})
       var none = ""
-      let got = exchangeProcess(p, none, fd)
+      let got = exchangeProcess(p, none, fd, addr digest)
       if got.code != 0 or got.writeErr != 0:
         shredRegular(outPath)
         nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
@@ -710,8 +717,14 @@ proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
     withOwnedFd(outPath, fd):
       let p = nvSpawn("gpg", args, {poUsePath})
       var none = ""
-      let got = exchangeProcess(p, none, fd)
+      let got = exchangeProcess(p, none, fd, addr digest)
       if got.code != 0 or got.writeErr != 0:
         shredRegular(outPath)
         nvRaise(&"FATAL: gpg encrypt failed (exit {got.code}):\n{got.err}",
                 gpgFailureCode(got.err))
+  checkedOutput(outPath, digest)
+
+proc encryptFileTo*(cfg: GpgConfig, recipients: seq[string],
+                    inPath, outPath: string, sign = true) =
+  ## Encrypt the file and check the staged output before returning.
+  discard encryptFileHash(cfg, recipients, inPath, outPath, sign)

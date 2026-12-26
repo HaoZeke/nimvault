@@ -3465,6 +3465,136 @@ block addDirRefusesARecordDekSwappedAfterVerify:
   changeRecordsDuringRead(2, signed = false, directory = true)
   echo "PASS: directory add refuses a changed record after verification"
 
+proc pendingTmpCipherSwapHook(realBin, replacement, marker: string): string =
+  ## Swap `.pending.tmp` after gpg writes it and before nimvault hashes the
+  ## published pending path.
+  result = "#!/bin/sh\n" &
+    "set -eu\n" &
+    "out=\"\"\n" &
+    "prev=\"\"\n" &
+    "for arg in \"$@\"; do\n" &
+    "  if [ \"$prev\" = \"-o\" ]; then out=\"$arg\"; fi\n" &
+    "  prev=\"$arg\"\n" &
+    "done\n" &
+    "set +e\n" &
+    realBin.quoteShell & " \"$@\"\n" &
+    "code=$?\n" &
+    "set -e\n" &
+    "if [ \"$code\" -eq 0 ] && [ ! -e " & marker.quoteShell & " ]; then\n" &
+    "  case \"${out##*/}\" in\n" &
+    "    *.pending.tmp)\n" &
+    "      if [ -f \"$out\" ]; then\n" &
+    "        cat " & replacement.quoteShell & " > \"$out\"\n" &
+    "        : >" & marker.quoteShell & "\n" &
+    "      fi\n" &
+    "      ;;\n" &
+    "  esac\n" &
+    "fi\n" &
+    "exit \"$code\"\n"
+
+block sealHashesTheCipherItProduced:
+  ## Swapping `.pending.tmp` must not leave the manifest hash matching the
+  ## swapped bytes.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "seal-hash-before")
+  add(r, f, c)
+  seal(r, c)
+  writeFile(f, "seal-hash-after")
+
+  let swapDir = createTempDir("nimvault_audit_", "_pending_swap")
+  let badPlain = swapDir / "bad.txt"
+  writeFile(badPlain, "attacker-pending-bytes")
+  let badPass = swapDir / "pass.txt"
+  writeFile(badPass, repeat('f', 64) & "\n")
+  let badCipher = swapDir / "bad.gpg"
+  let (encOut, encCode) = execCmdEx("gpg --batch --yes --quiet --symmetric " &
+    "--cipher-algo AES256 --passphrase-file " & badPass.quoteShell &
+    " --pinentry-mode loopback --set-filename '' -o " & badCipher.quoteShell &
+    " -- " & badPlain.quoteShell)
+  doAssert encCode == 0 and fileExists(badCipher), encOut
+
+  let wrapBin = createTempDir("nimvault_audit_", "_pending_swap_wrap")
+  let marker = wrapBin / "swapped"
+  let wrapper = wrapBin / "gpg"
+  let realGpg = findExe("gpg")
+  doAssert realGpg.len > 0
+  writeFile(wrapper, pendingTmpCipherSwapHook(realGpg, badCipher, marker))
+  let (lint, lintCode) = execCmdEx("sh -n " & wrapper.quoteShell)
+  doAssert lintCode == 0, lint
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapBin & ":" & oldPath)
+  try:
+    seal(r, c)
+  finally:
+    putEnv("PATH", oldPath)
+
+  if fileExists(marker):
+    var checkFailed = false
+    try:
+      check(r, c)
+    except CatchableError:
+      checkFailed = true
+    doAssert checkFailed,
+      "a swapped pending temp must not leave check green"
+  else:
+    check(r, c)
+    doAssert get(r, f, c) == "seal-hash-after"
+
+  removeDir(wrapBin)
+  removeDir(swapDir)
+  removeDir(r)
+  echo "PASS: seal hashes produced ciphertext, not swapped pending paths"
+
+block sealChecksPendingOutputBeforePublishing:
+  ## Replace a pending name while the backend still has its output pipe.
+  ## A read by name alone would bless the replacement.
+  let r = setupRepo()
+  defer: removeDir(r)
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "original")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let live = crypto.blobPath(r, c, entry.id)
+  let record = entryFile(r, c, entry.id)
+  let tmp = live & ".pending.tmp"
+  let oldRecord = readFile(record)
+  let oldBlob = readFile(live)
+  let wrap = createTempDir("nimvault_audit_", "_pending_edit")
+  defer: removeDir(wrap)
+  let marker = wrap / "observed"
+  let wrapper = wrap / "gpg"
+  let real = findExe("gpg")
+  doAssert real.len > 0
+  writeFile(wrapper, "#!/bin/sh\nset -eu\n" &
+    "case \" $* \" in\n" &
+    "  *' --symmetric '*)\n" &
+    "    test -f " & tmp.quoteShell & "\n" &
+    "    mv " & tmp.quoteShell & " " & (tmp & ".aside").quoteShell & "\n" &
+    "    printf replacement >" & tmp.quoteShell & "\n" &
+    "    : >" & marker.quoteShell & " ;;\nesac\n" &
+    "exec " & real.quoteShell & " \"$@\"\n")
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  writeFile(f, "revised")
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrap & ":" & oldPath)
+  var refused = false
+  try:
+    seal(r, c)
+  except NimvaultError as err:
+    refused = err.code == 2 and "changed before publication" in err.msg
+  finally:
+    putEnv("PATH", oldPath)
+  doAssert fileExists(marker) and refused
+  doAssert readFile(live) == oldBlob and readFile(record) == oldRecord
+  doAssert get(r, f, c) == "original"
+  doAssert readFile(f) == "revised"
+  echo "PASS: seal refuses a replaced staging file and preserves the last version"
+
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)
 removeDir(creds.home)

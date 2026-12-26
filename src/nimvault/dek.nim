@@ -490,12 +490,13 @@ proc ensurePlainDir(dir: string) =
   if symlinkExists(dir) or not dirExists(dir):
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
 
-proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
+proc encryptWithDekHash*(cfg: GpgConfig, dek, inPath, outPath: string): string =
   ## Encrypt a payload under its data key. No recipient is involved, which is
   ## the whole point. Write beside the live blob and rename so a crash
   ## does not truncate the last sealed copy.
   ensurePlainDir(outPath.parentDir)
   let tmp = outPath & ".tmp"
+  var digest = beginOutput()
   if cfg.usesAge:
     let recip = ageRecipientForIdentity(dek)
     if recip.len == 0 or recip[0] == '-' or '\0' in recip or '\n' in recip:
@@ -503,7 +504,7 @@ proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
     withOwnedFd(tmp, fd):
       let p = nvSpawn(ageBinary(), @["-r", recip, "--", inPath], {poUsePath})
       var none = ""
-      let got = exchangeProcess(p, none, fd)
+      let got = exchangeProcess(p, none, fd, addr digest)
       if got.code != 0 or got.writeErr != 0:
         shredRegular(tmp)
         nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
@@ -517,13 +518,18 @@ proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
           "--set-filename", "", "-o", "-", "--", inPath],
         {poUsePath})
       var secret = dek & "\n"
-      let got = exchangeProcess(p, secret, fd)
+      let got = exchangeProcess(p, secret, fd, addr digest)
       if got.code != 0 or got.writeErr != 0:
         shredRegular(tmp)
         nvRaise(&"FATAL: gpg symmetric encrypt failed (exit {got.code}):\n{got.err}")
   syncPath(tmp)
+  result = checkedOutput(tmp, digest)
   renameReplace(tmp, outPath)
   syncParentDir(outPath)
+
+proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
+  ## Encrypt and publish a payload without returning its digest.
+  discard encryptWithDekHash(cfg, dek, inPath, outPath)
 
 proc dekStatusProblem*(cfg: GpgConfig, status: string): string =
   ## A successful exit alone also describes an unencrypted literal packet.
