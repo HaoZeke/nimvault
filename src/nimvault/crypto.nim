@@ -18,12 +18,22 @@ when defined(windows):
 else:
   from ./fsat import ONoFollow, ODirectory
 
+when defined(windows):
+  proc runtimeOwnerTag*(): string =
+    ## Limit the per-user directory name to portable path characters.
+    var u = getEnv("USERNAME")
+    if u.len == 0: u = "user"
+    for c in u:
+      if c in {'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.'}: result.add(c)
+      else: result.add('_')
+    if result.len == 0: result = "user"
+
 proc runtimeBase*(): string =
   ## Keep the process lock and private working directories under one root.
   let xdg = getEnv("XDG_RUNTIME_DIR")
   if xdg.len > 0 and dirExists(xdg): return xdg / "nimvault"
   when defined(windows):
-    getTempDir() / "nimvault"
+    getTempDir() / ("nimvault-" & runtimeOwnerTag())
   else:
     getTempDir() / &"nimvault-{getuid()}"
 

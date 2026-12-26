@@ -1295,7 +1295,10 @@ block gpgOperandDashDash:
 block runtimeDirIsOwnerOnlyEvenIfPrecreated:
   let oldXdg = getEnv("XDG_RUNTIME_DIR")
   delEnv("XDG_RUNTIME_DIR")
-  let parent = getTempDir() / ("nimvault-" & $getuid())
+  when defined(windows):
+    let parent = getTempDir() / ("nimvault-" & runtimeOwnerTag())
+  else:
+    let parent = getTempDir() / ("nimvault-" & $getuid())
   var parked = ""
   if symlinkExists(parent):
     removeFile(parent)
@@ -1320,7 +1323,10 @@ block runtimeDirIsOwnerOnlyEvenIfPrecreated:
 block runtimeDirRejectsSymlink:
   let oldXdg = getEnv("XDG_RUNTIME_DIR")
   delEnv("XDG_RUNTIME_DIR")
-  let parent = getTempDir() / ("nimvault-" & $getuid())
+  when defined(windows):
+    let parent = getTempDir() / ("nimvault-" & runtimeOwnerTag())
+  else:
+    let parent = getTempDir() / ("nimvault-" & $getuid())
   var parked = ""
   if symlinkExists(parent):
     removeFile(parent)
