@@ -1483,7 +1483,14 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
     discard retireKeyFiles(repo, cfg)
   elif split and todo.len > 0:
     let groups = todo.mapIt(groupOf[it.id]).deduplicate()
-    discard retireKeyFiles(repo, cfg, groups)
+    # Only the checked records and the entries just sealed can supersede a
+    # key file. Unopened entries still need their copy of the group keys.
+    let signedIds = splitRecordIds(repo)
+    var recorded: Table[string, RecordKey]
+    for e in sealedEntries:
+      if e.id in signedIds and (e.id in meta.deks or e.id in pendingHash):
+        recorded[e.id] = (e.hash, deks[e.id])
+    discard retireKeyFiles(repo, cfg, groups, recorded)
     let left = groups.filterIt(fileExists(groupKeysPath(repo, cfg, it)))
     if left.len > 0:
       saveDeksGrouped(repo, cfg, deks, groupOf, recipsOf, onlyGroups = left)

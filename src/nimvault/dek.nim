@@ -251,9 +251,8 @@ proc loadDeksFromKeys*(repo: string, cfg: GpgConfig): DekTable =
       if parts.len >= 2:
         result[parts[0]] = parts[1]
 
-type RecordKey = tuple[hash, dek: string]
-  ## What a record says about its payload: the SHA-256 of it and the data key
-  ## that opens it.
+type RecordKey* = tuple[hash, dek: string]
+  ## Digest of a payload and its data key from a checked or newly written record.
 
 proc loadRecordKeys(repo: string, cfg: GpgConfig): Table[string, RecordKey] =
   ## What the per-entry records carry, and nothing from a key file.
@@ -332,7 +331,8 @@ proc payloadOnDisk*(repo, id: string): bool =
   payloadsOnDisk(repo, id).len > 0
 
 proc spentKeyFiles*(repo: string, cfg: GpgConfig,
-                    groups: seq[string] = @[]): seq[string] =
+                    groups: seq[string] = @[],
+                    snapshot = initTable[string, RecordKey]()): seq[string] =
   ## The data-key files whose keys the records already carry.
   ##
   ## A split record holds its entry's data key under a signature. The grouped
@@ -351,7 +351,9 @@ proc spentKeyFiles*(repo: string, cfg: GpgConfig,
               else: groups.mapIt(groupKeysPath(repo, cfg, it)).filterIt(fileExists(it))
   if files.len == 0:
     return
-  let recorded = loadRecordKeys(repo, cfg)
+  # A seal holds the lock across verification, publication and retirement.
+  # Other callers have no such snapshot and verify the records here.
+  let recorded = if snapshot.len > 0: snapshot else: loadRecordKeys(repo, cfg)
   proc needed(id, key: string): bool =
     if id notin recorded:
       return groups.len > 0 or payloadOnDisk(repo, id)
@@ -381,9 +383,10 @@ proc spentKeyFiles*(repo: string, cfg: GpgConfig,
       result.add(path)
 
 proc retireKeyFiles*(repo: string, cfg: GpgConfig,
-                     groups: seq[string] = @[]): int =
+                     groups: seq[string] = @[],
+                     snapshot = initTable[string, RecordKey]()): int =
   ## Remove the `spentKeyFiles` and return how many went.
-  let spent = spentKeyFiles(repo, cfg, groups)
+  let spent = spentKeyFiles(repo, cfg, groups, snapshot)
   for path in spent:
     removeNoted(path)
   if spent.len > 0:
