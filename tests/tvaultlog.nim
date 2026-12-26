@@ -1786,12 +1786,12 @@ block resetStartsANewEpoch:
   let first = localWriter(dir, create = false)
   let oldEpoch = loadVaultLog(dir, cfg).epoch
   writeFile(vdir / dummyName(0), "edited by the first checkout")
-  doAssert acceptLog(dir, cfg) == 1
+  doAssert logAccept(dir, cfg) == 1
   let stateB = createTempDir("nimvault_log_", "_state")
   try:
     putEnv("NIMVAULT_STATE_DIR", stateB)
     writeFile(vdir / dummyName(1), "edited by the second checkout")
-    doAssert acceptLog(dir, cfg) == 1
+    doAssert logAccept(dir, cfg) == 1
   finally:
     putEnv("NIMVAULT_STATE_DIR", stateA)
   let writers = writerIdsOf(dir)
@@ -1819,7 +1819,7 @@ block resetStartsANewEpoch:
   doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
 
   writeFile(vdir / dummyName(2), "edited after the reset")
-  doAssert acceptLog(dir, cfg) == 1
+  doAssert logAccept(dir, cfg) == 1
   let edited = loadVaultLog(dir, cfg)
   doAssert edited.epoch == log.epoch and edited.clock == 2 and edited.gap == 0
   removeDir(stateB)
@@ -1859,7 +1859,7 @@ block clockStopsAtItsLimit:
   doAssert clean(logDrift(log, diskState(dir))), $logDrift(log, diskState(dir))
   let cpBytes = readFile(cpPath)
   writeFile(dir / ".vault" / dummyName(1), "edited")
-  let full = refusal(proc() = discard acceptLog(dir, cfg))
+  let full = refusal(proc() = discard logAccept(dir, cfg))
   doAssert full.code == 1 and "clock is at its limit" in full.msg,
     "code " & $full.code & ": " & full.msg
   doAssert readFile(cpPath) == cpBytes, "a refused append must sign nothing"
@@ -1976,7 +1976,7 @@ block logSpeaksForCiphertextOnly:
   let log = loadVaultLog(dir, cfg)
   doAssert log.state == disk
   doAssert clean(logDrift(log, disk))
-  doAssert acceptLog(dir, cfg) == 0, "nothing differs, so nothing is signed"
+  doAssert logAccept(dir, cfg) == 0, "nothing differs, so nothing is signed"
   for name in unfinished:
     doAssert fileExists(vdir / name), name
   removeDir(dir)
@@ -2034,7 +2034,7 @@ block segmentsHoldFullRuns:
   # An append that stays in the tail leaves the full segment as it is.
   let seg0Bytes = readFile(seg0)
   writeFile(dir / ".vault" / dummyName(300), dummyBody(300))
-  doAssert acceptLog(dir, cfg) == 1
+  doAssert logAccept(dir, cfg) == 1
   doAssert readFile(seg0) == seg0Bytes, "a full segment is never written again"
   doAssert linesOf(tailPath).len == 45
   doAssert clean(drift(dir, cfg))
@@ -2042,7 +2042,7 @@ block segmentsHoldFullRuns:
   # 300 more leaves fill a second segment out of the tail.
   for i in 301 .. 600:
     writeFile(dir / ".vault" / dummyName(i), dummyBody(i))
-  doAssert acceptLog(dir, cfg) == 300
+  doAssert logAccept(dir, cfg) == 300
   doAssert readFile(seg0) == seg0Bytes
   doAssert linesOf(seg1).len == 256
   doAssert linesOf(tailPath).len == 601 - 512
