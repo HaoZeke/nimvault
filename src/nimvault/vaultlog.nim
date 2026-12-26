@@ -121,6 +121,10 @@ proc logEnabled*(repo: string): bool =
 proc writerDir(repo, writer: string): string =
   logDir(repo) / writer
 
+proc isWriterId*(s: string): bool =
+  ## Writer directories, checkpoint origins and local pins use the same id.
+  isId(s)
+
 proc originFor*(epoch, writer: string): string =
   OriginPrefix & epoch & "/" & writer
 
@@ -128,7 +132,7 @@ proc parseOrigin(origin: string): tuple[ok: bool, epoch, writer: string] =
   if not origin.startsWith(OriginPrefix):
     return
   let ids = origin[OriginPrefix.len .. ^1].split('/')
-  if ids.len == 2 and isId(ids[0]) and isId(ids[1]):
+  if ids.len == 2 and isId(ids[0]) and isWriterId(ids[1]):
     result = (true, ids[0], ids[1])
 
 proc loggable(path: string): bool =
@@ -204,7 +208,7 @@ proc localWriter*(repo: string, create = true): string =
   let path = stateDir(repo) / "writer"
   if fileExists(path):
     let id = readFile(path).strip()
-    if isId(id):
+    if isWriterId(id):
       return id
   if not create:
     return ""
@@ -225,7 +229,7 @@ proc readMemory(repo: string): Memory =
       result.epoch = f[1]
     elif f.len == 3 and f[0] == "config":
       result.settings[f[1]] = f[2]
-    elif f.len == 3 and isId(f[0]):
+    elif f.len == 3 and isWriterId(f[0]):
       let root = unb64(f[2])
       if not root.ok or root.raw.len != HashLen:
         continue
@@ -487,7 +491,7 @@ proc loadWriter(repo: string, cfg: GpgConfig, writer: string,
 
 proc writerIds(repo: string): seq[string] =
   for kind, path in walkDir(logDir(repo)):
-    if kind == pcDir and isId(path.extractFilename):
+    if kind == pcDir and isWriterId(path.extractFilename):
       result.add(path.extractFilename)
   result.sort()
 
