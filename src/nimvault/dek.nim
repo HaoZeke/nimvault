@@ -280,14 +280,7 @@ proc loadRecordKeys(repo: string, cfg: GpgConfig): Table[string, RecordKey] =
     if not dirExists(edir):
       continue
     var paths: seq[string] = @[]
-    for kind, path in walkDir(edir):
-      if kind != pcFile:
-        continue
-      let name = path.extractFilename
-      if name.endsWith(".sig"):
-        continue
-      if not (name.endsWith(".gpg") or name.endsWith(".age")):
-        continue
+    for path in recordPaths(edir):
       paths.add(path)
     # A hit is plaintext already read for this inode (dev, ino, size, mtime
     # and ctime). A miss is decrypted below.
@@ -380,7 +373,7 @@ proc spentKeyFiles*(repo: string, cfg: GpgConfig,
     # A merge can take the record of one side and the payload of the other.
     # The key of that payload is then here and not in the record.
     let there = payloadsOnDisk(repo, id)
-    there.len > 0 and not there.anyIt(sha256sum(it) == recorded[id].hash)
+    there.len > 0 and not there.anyIt(vaultDigest(it) == recorded[id].hash)
   for path in files:
     var plain = ""
     try:
@@ -623,4 +616,4 @@ proc decryptWithDekBytesToString*(cfg: GpgConfig, dek, cipher: string): string =
 
 proc decryptWithDekToString*(cfg: GpgConfig, dek, inPath: string): string =
   ## Open one file for library callers that do not have its bytes.
-  decryptWithDekBytesToString(cfg, dek, readFile(inPath))
+  decryptWithDekBytesToString(cfg, dek, readVaultBytes(inPath))

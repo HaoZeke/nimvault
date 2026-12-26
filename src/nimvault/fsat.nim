@@ -90,6 +90,16 @@ else:
   proc resetFile*(fd: cint): bool =
     posix.lseek(fd, 0, SEEK_SET) >= 0 and posix.ftruncate(fd, 0) == 0
 
+  proc vaultInputFd*(path: string): cint =
+    ## Open before checking the type. A FIFO must never wait for a writer.
+    if path.len == 0 or '\0' in path: return -1
+    result = posix.open(path.cstring, O_RDONLY or O_CLOEXEC or O_NONBLOCK or ONoFollow)
+    if result < 0: return
+    var st: Stat
+    if fstat(result, st) != 0 or not S_ISREG(st.st_mode):
+      discard posix.close(result)
+      result = -1
+
   proc privateOutput*(path: string): cint =
     ## A planted FIFO must neither block nor take any bytes. Check the
     ## descriptor before changing permissions or truncating its contents.

@@ -126,6 +126,7 @@ static int nv_open(int dir, const WCHAR *name, int directory, int create,
   if (remove_access) access |= DELETE;
   if (directory) access |= FILE_TRAVERSE;
   else if (write) access |= FILE_GENERIC_READ | FILE_GENERIC_WRITE;
+  else if (!remove_access) access |= FILE_GENERIC_READ;
   ULONG share = FILE_SHARE_READ | FILE_SHARE_WRITE;
   if (!lock) share |= FILE_SHARE_DELETE;
   ULONG mode = create ? (exclusive ? FILE_CREATE : FILE_OPEN_IF) : FILE_OPEN;
@@ -353,6 +354,9 @@ proc userOutput*(path: string): cint =
   ## An explicit output path may be a device or a symbolic link.
   if path.len == 0 or '\0' in path: return invalidName()
   nvUserOutput(newWideCString(path))
+
+proc vaultInputFd*(path: string): cint =
+  openPath(path, O_RDONLY)
 
 proc openNoFollowWrite*(path: string): cint =
   openPath(path, O_WRONLY)

@@ -773,7 +773,7 @@ proc discardPendingUnlessRecorded(repo: string, cfg: GpgConfig,
     let id = pendingId(pend)
     if not fileExists(pend) or (id in recorded and id notin opened):
       continue
-    if id & "\t" & sha256sum(pend) notin named:
+    if id & "\t" & vaultDigest(pend) notin named:
       try: removeFile(pend) except CatchableError: discard
 
 proc publishAll(repo: string, cfg: GpgConfig, ids: seq[string]) =
@@ -814,7 +814,7 @@ proc addOneFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   let key = newDek(cfg)
   encryptWithDek(cfg, key, absPath, pend)
   deks[id] = key
-  entries.add((id, storedPath, sha256sum(pend), ekFile, sha256sum(absPath)))
+  entries.add((id, storedPath, vaultDigest(pend), ekFile, sha256sum(absPath)))
   nvEcho(&"  {storedPath}")
 
 proc allDeks(repo: string, cfg: GpgConfig, verified: DekTable): DekTable =
@@ -875,14 +875,14 @@ proc addPublicFile(repo, absPath: string, cfg: GpgConfig, noGitignore: bool,
   let key = newDek(cfg)
   try:
     encryptWithDek(cfg, key, absPath, pend)
-    let entry = (id, storedPath, sha256sum(pend), ekFile, sha256sum(absPath))
+    let entry = (id, storedPath, vaultDigest(pend), ekFile, sha256sum(absPath))
     saveAppendRecord(repo, cfg, entry, key)
   except CatchableError:
     # The fragment is the last thing written, so nothing names the payload.
     try: removeFile(pend) except CatchableError: discard
     raise
   publishAll(repo, cfg, @[id])
-  noteBlob(repo, id, sha256sum(crypto.blobPath(repo, cfg, id)))
+  noteBlob(repo, id, vaultDigest(crypto.blobPath(repo, cfg, id)))
   nvEcho(&"  {storedPath}")
   nvEcho(&"  id:   {id}")
   nvEcho(&"  path: {storedPath}")
@@ -910,7 +910,7 @@ proc assertBlobMatches(repo: string, cfg: GpgConfig, e: VaultEntry,
   if not fileExists(inPath):
     nvRaise(&"FATAL: vault blob missing: {inPath}")
   if e.hash.len > 0:
-    let actualHash = sha256sum(inPath)
+    let actualHash = vaultDigest(inPath)
     if actualHash != e.hash:
       stderr.writeLine &"FATAL: integrity check failed for {e.path}"
       stderr.writeLine &"  Expected: {e.hash}"
@@ -925,7 +925,7 @@ proc checkedCipher(repo: string, cfg: GpgConfig, e: VaultEntry,
   ## Use the bytes that match the signed record even if a name changes.
   assertBlobMatches(repo, cfg, e, requireSig)
   let inPath = readBlob(repo, cfg, e.id, e.hash)
-  result = readFile(inPath)
+  result = readVaultBytes(inPath)
   if e.hash.len > 0 and sha256sumBytes(result) != e.hash:
     stderr.writeLine &"FATAL: integrity check failed for {e.path}"
     nvRaise("  The vault blob may have been tampered with.")
@@ -1411,7 +1411,7 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
         let key = newDek(cfg)
         encryptWithDek(cfg, key, inPath, pend)
         deks[e.id] = key
-      pendingHash[e.id] = sha256sum(pend)
+      pendingHash[e.id] = vaultDigest(pend)
       syncPath(pend)
       nvEcho(&"  {e.path}")
 
@@ -2404,7 +2404,7 @@ proc orphans(repo: string, cfg: GpgConfig, meta: ManifestMeta): seq[string] =
         continue
       if hasTmpRecord(id):
         continue
-      if sha256sum(path) notin hashes:
+      if vaultDigest(path) notin hashes:
         result.add(path)
       continue
     if not (name.endsWith(".gpg") or name.endsWith(".age")):
@@ -3027,7 +3027,7 @@ proc lockPlaintext*(repo: string, cfg: GpgConfig, allowUnsigned = false) =
     if e.contentHash.len == 0 or sha256sum(local) != e.contentHash:
       nvRaise(&"FATAL: {e.path} is modified; seal or restore it before lock")
     let blob = readBlob(repo, cfg, e.id, e.hash)
-    if e.hash.len == 0 or not fileExists(blob) or sha256sum(blob) != e.hash:
+    if e.hash.len == 0 or not fileExists(blob) or vaultDigest(blob) != e.hash:
       nvRaise(&"FATAL: {e.path} has no intact blob; refusing to delete plaintext")
     there.add(e)
   let bad = restoreProblems(repo, cfg, there,

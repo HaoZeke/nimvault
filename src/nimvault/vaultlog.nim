@@ -390,7 +390,7 @@ proc readLogFile(path, what: string, limit: int): string =
   if getFileSize(path) > limit:
     nvRaise(&"FATAL: {what}: {path.extractFilename} is too large to be part " &
             "of a log", 2)
-  readFile(path)
+  readVaultBytes(path)
 
 proc readLeafFile(path, what: string): seq[string] =
   let data = readLogFile(path, what, MaxLeafFileBytes)
@@ -596,11 +596,9 @@ proc isPayload*(rel: string): bool =
 
 proc fileState(path: string): string =
   ## The SHA-256 of a regular file, `LinkMark` for anything else that sits
-  ## there, "" for nothing. A command that reads a payload follows a link, so
-  ## one must not pass as absent; a pipe is not opened, since that waits for
-  ## a writer.
+  ## there, "" for nothing. Links and pipes must not pass as absent.
   if symlinkExists(path): LinkMark
-  elif fileExists(path): sha256sum(path)
+  elif fileExists(path): vaultDigest(path)
   elif dirExists(path): ""
   else:
     try:
@@ -785,7 +783,7 @@ proc writeWriter(repo: string, cfg: GpgConfig, epoch, writer: string,
     let path = segDir / segName(i)
     kept.incl(segName(i))
     let content = leaves[i * TileWidth ..< (i + 1) * TileWidth].join("\n") & "\n"
-    if symlinkExists(path) or not fileExists(path) or readFile(path) != content:
+    if symlinkExists(path) or not fileExists(path) or readVaultBytes(path) != content:
       writeLogFile(path, content)
   if dirExists(segDir):
     # Every other segment goes, whatever its number: a log that got shorter

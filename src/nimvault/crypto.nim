@@ -5,7 +5,8 @@
 
 import std/[os, osproc, strformat, strutils, posix, sysrand, tables, sets]
 from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecryptToString,
-                  gpgStatusHas, gpgParallelism, sha256sum, gpgVerdict, vaultSigners,
+                  gpgStatusHas, gpgParallelism, vaultDigest, gpgVerdict, vaultSigners,
+                  readVaultBytes,
                   gpgAgentRefused, nvSpawn, prepareOwnedFile, openOwnedOutput, withOwnedFd,
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
 from ./age import ageEncrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
@@ -304,7 +305,7 @@ proc resolveBlob*(repo: string, cfg: GpgConfig, id, expectedHash: string,
     return findBlob(repo, cfg, id)
   let live = findBlob(repo, cfg, id)
   proc matches(path: string): bool =
-    fileExists(path) and sha256sum(path) == expectedHash
+    fileExists(path) and vaultDigest(path) == expectedHash
   let pend = blobPath(repo, cfg, id) & ".pending"
   if matches(live):
     if promote and fileExists(pend):
@@ -426,7 +427,7 @@ when defined(windows):
 
   proc recordStamp(path: string): RecordStamp =
     ## A restored modification time cannot stand in for the encrypted bytes.
-    sha256sum(path)
+    vaultDigest(path)
 else:
   type RecordStamp = tuple[dev, ino, size, mtimeSec, mtimeNsec,
                          ctimeSec, ctimeNsec: int64]
@@ -529,7 +530,7 @@ proc finishPublish*(cfg: GpgConfig, dest: string): bool =
      not fileExists(tmp) or not fileExists(dest & ".sig"):
     return false
   try:
-    sshVerify(cfg, dest, readFile(tmp))
+    sshVerify(cfg, dest, readVaultBytes(tmp))
   except CatchableError:
     return false
   renameReplace(tmp, dest)
@@ -564,7 +565,7 @@ proc verifyAndDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false
     elif cfg.usesAge: "ssh"
     else: "gpg"
   if cfg.usesAge and signer == "ssh":
-    let cipher = readFile(inPath)
+    let cipher = readVaultBytes(inPath)
     if verifySig or (checkPresent and fileExists(inPath & ".sig")):
       sshVerify(cfg, inPath, cipher)
     return ageDecryptBytesToString(cfg, cipher)

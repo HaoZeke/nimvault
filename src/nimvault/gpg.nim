@@ -34,6 +34,32 @@ proc nvRaise*(msg: string, code = 1) =
   e.code = if code <= 0: 1 else: code
   raise e
 
+proc openVaultInput(path: string): File =
+  let fd = vaultInputFd(path)
+  if fd < 0:
+    nvRaise(&"FATAL: non-regular vault file or unreadable path: {path.escape()}", 2)
+  if not open(result, fd, fmRead):
+    discard posix.close(fd)
+    nvRaise(&"FATAL: cannot read vault file: {path.escape()}")
+
+proc readVaultBytes*(path: string): string =
+  ## Only the checked descriptor supplies bytes, even if its name moves.
+  let file = openVaultInput(path)
+  defer: file.close()
+  file.readAll()
+
+iterator recordPaths*(dir: string): string =
+  ## A claimed record or fragment that cannot be read is never an absent row.
+  for kind, path in walkDir(dir):
+    if path.endsWith(".age") or path.endsWith(".gpg"):
+      if kind != pcFile:
+        nvRaise(&"FATAL: non-regular record file: {path.escape()}", 2)
+      let fd = vaultInputFd(path)
+      if fd < 0:
+        nvRaise(&"FATAL: non-regular record file or unreadable path: {path.escape()}", 2)
+      discard posix.close(fd)
+      yield path
+
 proc scrubbedEnvKey(key: string): bool =
   ## Dynamic linker and proxychains knobs. A static nimvault ignores
   ## `LD_PRELOAD`; gpg, age, ssh-keygen and git do not, and they see the
@@ -745,12 +771,8 @@ proc gpgParallelism*(): int =
   if result < 1: result = 1
   if result > 64: result = 64
 
-proc sha256sum*(path: string): string =
+proc streamDigest(f: File): string =
   var ctx = initSha_256()
-  var f: File
-  if not open(f, path, fmRead):
-    nvRaise(&"FATAL: cannot open for hashing: {path}")
-  defer: f.close()
   # Most files here are records of under a kilobyte, so the buffer is no
   # larger than the file.
   let chunk = clamp(getFileSize(f), 4096, 1024 * 1024).int
@@ -767,6 +789,18 @@ proc sha256sum*(path: string): string =
   for i in 0 ..< d.len:
     result.add toHex(int(d[i]), 2)
   result = result.toLowerAscii()
+
+proc sha256sum*(path: string): string =
+  var f: File
+  if not open(f, path, fmRead):
+    nvRaise(&"FATAL: cannot open for hashing: {path}")
+  defer: f.close()
+  streamDigest(f)
+
+proc vaultDigest*(path: string): string =
+  let f = openVaultInput(path)
+  defer: f.close()
+  streamDigest(f)
 
 proc sha256sumBytes*(data: string): string =
   var ctx = initSha_256()

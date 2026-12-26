@@ -61,6 +61,8 @@ proc checkFiles(repo: string) =
   doAssert written == 0 and readFile(named) == payload
   writePrivateFile(dest, payload, sync = true)
   doAssert readFile(dest) == payload
+  doAssert readVaultBytes(dest) == payload
+  doAssert vaultDigest(dest) == sha256sumBytes(payload)
   let alias = nested / "alias"
   createHardlink(dest, alias)
   var refused = false
@@ -72,6 +74,15 @@ proc checkFiles(repo: string) =
   doAssert readFile(dest) == payload
   doAssert readFile(alias) == payload
   removeFile(alias)
+  when defined(posix):
+    createSymlink(dest, alias)
+    var refusedRead = false
+    try:
+      discard readVaultBytes(alias)
+    except NimvaultError as err:
+      refusedRead = "non-regular vault file" in err.msg
+    doAssert refusedRead and readFile(dest) == payload
+    removeFile(alias)
   writeAtomic(dest, "second")
   doAssert readFile(dest) == "second"
   let moved = nested / "new name"

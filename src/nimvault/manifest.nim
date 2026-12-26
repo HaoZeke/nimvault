@@ -143,13 +143,8 @@ proc appendDir*(repo: string): string =
 proc dirHasCipher(dir: string): bool =
   if not dirExists(dir):
     return false
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if name.endsWith(".gpg") or name.endsWith(".age"):
-      return true
-  false
+  for path in recordPaths(dir):
+    return true
 
 proc hasSplitEntries*(repo: string): bool =
   dirHasCipher(entryDir(repo))
@@ -175,15 +170,8 @@ proc cipherIds(dir: string): HashSet[string] =
   result = initHashSet[string]()
   if not dirExists(dir):
     return
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if name.endsWith(".sig"):
-      continue
-    if not (name.endsWith(".gpg") or name.endsWith(".age")):
-      continue
-    result.incl(name.rsplit('.', maxsplit = 1)[0])
+  for path in recordPaths(dir):
+    result.incl(path.splitFile.name)
 
 proc splitRecordIds*(repo: string): HashSet[string] =
   cipherIds(entryDir(repo))
@@ -311,14 +299,7 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
     else:
       gpgNoSecretKey(msg)
   var paths: seq[string] = @[]
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if not (name.endsWith(".gpg") or name.endsWith(".age")):
-      continue
-    if name.endsWith(".sig"):
-      continue
+  for path in recordPaths(dir):
     paths.add(path)
   var plains = newSeq[string](paths.len)
   var errs = newSeq[string](paths.len)
@@ -352,10 +333,10 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
       let snap = work / ("record" &
         (if path.endsWith(".age"): ".age" else: ".gpg"))
       try:
-        writePrivateFile(snap, readFile(path))
+        writePrivateFile(snap, readVaultBytes(path))
         let sig = path & ".sig"
         if fileExists(sig):
-          writePrivateFile(snap & ".sig", readFile(sig))
+          writePrivateFile(snap & ".sig", readVaultBytes(sig))
         plains[i] = verifyAndDecryptToString(cfg, snap, verifySig, checkPresent)
       except CatchableError as problem:
         # The message names the private copy, which is gone when it is read.
@@ -491,12 +472,7 @@ proc loadAppendEntries(repo: string, cfg: GpgConfig): tuple[entries: seq[VaultEn
   if not dirExists(dir):
     return
   var paths, plains, batch: seq[string] = @[]
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if not (name.endsWith(".gpg") or name.endsWith(".age")):
-      continue
+  for path in recordPaths(dir):
     paths.add(path)
     plains.add(recalledRecord(cfg, path))
     if plains[^1].len == 0:
@@ -906,7 +882,7 @@ proc payloadFiles*(repo: string): Table[string, string] =
 proc payloadBlobHashes*(repo: string): Table[string, string] =
   ## Id to SHA-256 of the `payloadFiles`.
   for id, path in payloadFiles(repo):
-    result[id] = sha256sum(path)
+    result[id] = vaultDigest(path)
 
 proc readDigestFile*(path: string): Table[string, string] =
   if not fileExists(path):
@@ -938,5 +914,5 @@ proc vaultCipherDigests*(repo: string): seq[(string, string)] =
     let rel = relativePath(path, dir, '/')
     if rel == "config" or rel.endsWith(".tmp"):
       continue
-    result.add((rel, sha256sum(path)))
+    result.add((rel, vaultDigest(path)))
   result.sort(proc (a, b: (string, string)): int = cmp(a[0], b[0]))

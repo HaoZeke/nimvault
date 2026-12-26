@@ -18,7 +18,7 @@
 ## fails silently on some later morning.
 
 import std/[os, osproc, strformat, strutils]
-from ./gpg import GpgConfig, nvRaise, nvSpawn, withOwnedFd
+from ./gpg import GpgConfig, nvRaise, nvSpawn, withOwnedFd, readVaultBytes
 import ./fsat
 
 const
@@ -108,7 +108,7 @@ proc ageDecryptBytesToString*(cfg: GpgConfig, cipher: string): string =
   result = move(got.output)
 
 proc ageDecryptToString*(cfg: GpgConfig, inPath: string): string =
-  ageDecryptBytesToString(cfg, readFile(inPath))
+  ageDecryptBytesToString(cfg, readVaultBytes(inPath))
 
 ## --- detached signing over the manifest ---
 
@@ -183,4 +183,4 @@ proc sshVerify*(cfg: GpgConfig, path, payload: string) =
   sshVerifyPayload(cfg, path, payload)
 
 proc sshVerify*(cfg: GpgConfig, path: string) =
-  sshVerifyPayload(cfg, path, readFile(path))
+  sshVerifyPayload(cfg, path, readVaultBytes(path))
