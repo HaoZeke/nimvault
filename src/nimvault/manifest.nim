@@ -361,11 +361,12 @@ proc saveEntryRecord*(repo: string, cfg: GpgConfig, e: VaultEntry, dek: string) 
   content.add(&"{e.id}\t{e.path}\t{e.hash}\t{e.kind}\t{e.contentHash}\t{dek}\n")
   writePrivateFile(plainPath, content)
   let tmp = dest & ".tmp"
+  var emitted: string
   try:
-    encryptFileTo(cfg, recips, plainPath, tmp, sign = not cfg.usesAge)
+    emitted = encryptFileHash(cfg, recips, plainPath, tmp, sign = not cfg.usesAge)
   finally:
     discardPrivate(work)
-  publishSigned(cfg, tmp, dest)
+  publishSigned(cfg, tmp, dest, emitted)
   rememberRecord(cfg, dest, content)
 
 proc entryRecordUnchanged(repo: string, cfg: GpgConfig, e: VaultEntry,
@@ -743,8 +744,10 @@ proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
   # that window sees the trust root for every blob truncated. Rename within one
   # directory is atomic, so a reader sees either the old manifest or the new.
   let tmpEnc = encPath & ".tmp"
+  var emitted: string
   try:
-    encryptFile(cfg, plainPath, tmpEnc)
+    emitted = encryptFileHash(cfg, @[cfg.recipient], plainPath, tmpEnc,
+                              sign = not cfg.usesAge)
   finally:
     discardPrivate(work)
   # Durability, which rename alone does not give: flush the bytes before the
@@ -752,7 +755,7 @@ proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
   # leave the trust root present and empty. See `syncPath`.
   # The manifest is the trust root: its hashes are what vouch for every blob,
   # so it is the one thing that has to be signed when the backend cannot.
-  publishSigned(cfg, tmpEnc, encPath)
+  publishSigned(cfg, tmpEnc, encPath, emitted)
 
 proc saveManifestKeep*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
                        envelope = false,

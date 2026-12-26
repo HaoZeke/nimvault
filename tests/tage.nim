@@ -175,6 +175,51 @@ block addAndSeal:
            "manifest should be signed"
   echo "PASS: age add + seal produce an age blob and a signed manifest"
 
+proc publishOnlyTheMatchingPair() =
+  let dir = createTempDir("nimvault_age_", "_publish")
+  defer: removeDir(dir)
+  let dest = dir / "record.age"
+  let tmp = dest & ".tmp"
+  writeFile(tmp, "first")
+  publishSigned(cfg, tmp, dest, vaultDigest(tmp))
+  verifyManifest(cfg, dest, requireSig = true)
+  let signature = readFile(dest & ".sig")
+  writeFile(tmp, "second")
+  let expected = vaultDigest(tmp)
+  writeFile(tmp, "unfinished")
+  var refused = false
+  try:
+    publishSigned(cfg, tmp, dest, expected)
+  except NimvaultError as e:
+    refused = e.code == 2 and "changed before signing" in e.msg
+  doAssert refused
+  doAssert readFile(dest) == "first" and readFile(dest & ".sig") == signature
+  verifyManifest(cfg, dest, requireSig = true)
+  doAssert not fileExists(tmp) and not fileExists(tmp & ".sig")
+  writeFile(tmp, "second")
+  publishSigned(cfg, tmp, dest, expected)
+  doAssert readFile(dest) == "second" and readFile(dest & ".sig") != signature
+  verifyManifest(cfg, dest, requireSig = true)
+  echo "PASS: a refused write preserves the signed pair and a retry replaces both"
+
+proc unsignedWriteIgnoresOldStagingSignature() =
+  let dir = createTempDir("nimvault_age_", "_no_sign")
+  defer: removeDir(dir)
+  var unsigned = cfg
+  unsigned.signer = "none"
+  let dest = dir / "record.age"
+  let tmp = dest & ".tmp"
+  writeFile(tmp, "new")
+  writeFile(tmp & ".sig", "unfinished")
+  publishSigned(unsigned, tmp, dest, vaultDigest(tmp))
+  doAssert readFile(dest) == "new"
+  doAssert not fileExists(dest & ".sig")
+  doAssert readFile(tmp & ".sig") == "unfinished"
+  echo "PASS: only this write can supply a detached signature"
+
+publishOnlyTheMatchingPair()
+unsignedWriteIgnoresOldStagingSignature()
+
 block signatureTracksTheLatestRecord:
   # Incremental seal leaves the combined stub (and its signature) alone
   # when nothing changed. A leftover stub signature is therefore not a

@@ -541,24 +541,36 @@ proc signManifest*(cfg: GpgConfig, path: string) =
   of "none": discard
   else: nvRaise(&"FATAL: unknown signer: {cfg.signer}")
 
-proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
-  ## Move freshly encrypted `tmp` over `dest` along with its detached
-  ## signature. The signature is made over `tmp` first, so a signer that
-  ## fails leaves `dest` and the signature that covers it untouched; signing
-  ## `dest` after the rename put new ciphertext under the old signature, or
-  ## under none once ssh-keygen had removed it. The two renames are not one
-  ## step: a crash between them leaves the new signature at `<dest>.sig` and
-  ## the record it covers at `<dest>.tmp`; moving that file over `dest`
-  ## finishes the write.
+proc publishSigned*(cfg: GpgConfig, tmp, dest, emitted: string) =
+  ## The detached signature covers a private copy of the encrypted bytes.
+  ## Keep both old files until signing succeeds. Rename the signature first
+  ## so `finishPublish` can recover a stop between the two renames.
   let tmpSig = tmp & ".sig"
+  let detached = cfg.effectiveSigner == "ssh"
   try:
-    signManifest(cfg, tmp)
+    if detached:
+      let work = privateWorkDir()
+      defer: discardPrivate(work)
+      let record = work / "record"
+      copyVaultFile(tmp, record)
+      let digest = vaultDigest(record)
+      if emitted.len > 0 and digest != emitted:
+        nvRaise(&"FATAL: encrypted output changed before signing: {tmp.escape()}", 2)
+      signManifest(cfg, record)
+      copyVaultFile(record & ".sig", tmpSig)
+      if vaultDigest(tmp) != digest:
+        nvRaise(&"FATAL: encrypted output changed during signing: {tmp.escape()}", 2)
+    else:
+      signManifest(cfg, tmp)
+      if emitted.len > 0 and vaultDigest(tmp) != emitted:
+        nvRaise(&"FATAL: encrypted output changed before publication: {tmp.escape()}", 2)
   except CatchableError:
-    for leftover in [tmp, tmpSig]:
-      try: removeFile(leftover) except CatchableError: discard
+    try: removeFile(tmp) except CatchableError: discard
+    if detached:
+      try: removeFile(tmpSig) except CatchableError: discard
     raise
   syncPath(tmp)
-  if fileExists(tmpSig):
+  if detached:
     syncPath(tmpSig)
     # `moveFile` copies through a symlink when rename returns EXDEV.
     if replacePath(tmpSig, (dest & ".sig")) != 0:
@@ -568,6 +580,10 @@ proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
     nvRaise(&"FATAL: could not publish {dest}")
   noteWritten(dest)
   syncParentDir(dest)
+
+proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
+  ## Preserve the entry point for callers that provide an encrypted file.
+  publishSigned(cfg, tmp, dest, "")
 
 proc finishPublish*(cfg: GpgConfig, dest: string): bool =
   ## Complete a `publishSigned` that stopped between its two renames. The
