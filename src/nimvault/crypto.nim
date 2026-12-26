@@ -435,9 +435,9 @@ proc publishSigned*(cfg: GpgConfig, tmp, dest: string) =
   if fileExists(tmpSig):
     syncPath(tmpSig)
     # `moveFile` copies through a symlink when rename returns EXDEV.
-    if renameAt(tmpSig.cstring, (dest & ".sig").cstring) != 0:
+    if replacePath(tmpSig, dest & ".sig") != 0:
       nvRaise(&"FATAL: could not publish signature {dest}.sig")
-  if renameAt(tmp.cstring, dest.cstring) != 0:
+  if replacePath(tmp, dest) != 0:
     nvRaise(&"FATAL: could not publish {dest}")
   syncParentDir(dest)
 
