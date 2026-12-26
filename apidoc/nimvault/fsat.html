@@ -119,6 +119,10 @@
   <li><a class="reference" href="#renameAt%2Ccint%2Ccstring%2Ccint%2Ccstring" title="renameAt(oldDirFd: cint; oldPath: cstring; newDirFd: cint; newPath: cstring): cint">renameAt(oldDirFd: cint; oldPath: cstring; newDirFd: cint; newPath: cstring): cint</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">replacePath
+  <li><a class="reference" href="#replacePath%2Cstring%2Cstring" title="replacePath(src, dest: string): cint">replacePath(src, dest: string): cint</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">sameFile
   <li><a class="reference" href="#sameFile%2CStat%2CStat" title="sameFile(a, b: Stat): bool">sameFile(a, b: Stat): bool</a></li>
 
@@ -149,6 +153,7 @@
     
     <p class="module-desc"><p>Descriptor-relative file calls, and copying a child's output into a descriptor.</p>
 <p>A write that must stay inside a directory checked once goes through an open descriptor for that directory, so a later swap of a component above it does not redirect the write. Plaintext from gpg or age arrives on a pipe and is copied into a file this process created, so neither tool is handed a path to write.</p>
+<p>Windows has no openat. The same calls go through NtCreateFile relative to a directory handle, which is the handle the CRT descriptor stands for, and a final reparse point is refused instead of followed.</p>
 </p>
     <div class="section" id="7">
   <h1><a class="toc-backref" href="#7">Types</a></h1>
@@ -312,6 +317,17 @@
 </div>
 
 </div>
+<div id="replacePath-procs-all">
+  <div id="replacePath,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#replacePath%2Cstring%2Cstring"><span class="Identifier">replacePath</span></a><span class="Other">(</span><span class="Identifier">src</span><span class="Other">,</span> <span class="Identifier">dest</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">cint</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    
+    
+  </dd>
+</div>
+
+</div>
 <div id="sameFile-procs-all">
   <div id="sameFile,Stat,Stat">
   <dt><pre><span class="Keyword">proc</span> <a href="#sameFile%2CStat%2CStat"><span class="Identifier">sameFile</span></a><span class="Other">(</span><span class="Identifier">a</span><span class="Other">,</span> <span class="Identifier">b</span><span class="Other">:</span> <span class="Identifier">Stat</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
@@ -371,7 +387,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-24 09:02:36 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-26 21:21:42 UTC</small>
       </div>
     </div>
   </div>

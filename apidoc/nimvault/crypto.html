@@ -429,7 +429,7 @@
                                    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Create <tt class="docutils literal"><span class="pre"><span class="Identifier">dir</span></span></tt> mode 0700, or tighten a directory this user already owns. A symlink or another uid's directory is refused: plaintext and data keys are written underneath it.
+    Create <tt class="docutils literal"><span class="pre"><span class="Identifier">dir</span></span></tt> mode 0700, or tighten a directory this user already owns. A symlink or another uid's directory is refused: plaintext and data keys are written underneath it. On Windows the same restriction is a DACL that grants the current user alone.
     
   </dd>
 </div>
@@ -699,7 +699,7 @@
   <dt><pre><span class="Keyword">template</span> <a href="#withPrivateUmask.t%2Cuntyped"><span class="Identifier">withPrivateUmask</span></a><span class="Other">(</span><span class="Identifier">body</span><span class="Other">:</span> <span class="Identifier">untyped</span><span class="Other">)</span></pre></dt>
   <dd>
     
-    Decrypt/encrypt sidecars inherit the process umask. Force 077 so a typical 022 does not leave a world-readable plaintext next to the destination for the length of the batch.
+    Decrypt/encrypt sidecars inherit the process umask. Force 077 so a typical 022 does not leave a world-readable plaintext next to the destination for the length of the batch. Windows applies the same restriction as a DACL on the runtime directory instead of a umask.
     
   </dd>
 </div>
@@ -715,7 +715,7 @@
       <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-24 09:02:36 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-26 21:21:42 UTC</small>
       </div>
     </div>
   </div>
