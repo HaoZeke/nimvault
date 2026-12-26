@@ -301,32 +301,41 @@ proc stderrOf(action: proc()): string =
 
 # --- old records and payloads out of the history ---
 
+proc checkedCopies(repo: string, cfg: GpgConfig, rel, record: string,
+                   plants: openArray[string]): ManifestMeta =
+  ## The signature authenticates the entry id inside the record. A copy cannot
+  ## give that entry a second name or overwrite an entry with another id.
+  result = loadManifestMeta(repo, verifySig = true, cfg = cfg)
+  doAssert result.unopened == 0 and result.unparsed == 0
+  doAssert result.misnamed.len == plants.len, $result.misnamed
+  for name in plants:
+    let rejected = (name: name.extractFilename, id: rel.splitFile.name)
+    doAssert rejected in result.misnamed, $result.misnamed
+    doAssert readFile(vaultDir(repo) / name) == record, name
+
 block copiedRecordDoesNotRollAnEntryBack:
   let v = sealedTwice()
   let vdir = vaultDir(v.repo)
   let pending = vdir / (v.rel & ".pending")
-  # One name that looks like an entry id and one that does not. A record loads
-  # whatever its file is called.
+  # Test both a plausible entry id and a name that cannot be an id.
   let plants = ["e/aaaaaaaaaaaaaaaa" & v.cfg.blobExt, "e/zzzz" & v.cfg.blobExt]
   for name in plants:
     writeFile(vdir / name, v.oldRecord)
   writeFile(pending, v.oldPayload)
 
-  # The signature of a record covers what is in it and not the file name, so
-  # both copies verify. The refusals below come from the log alone.
-  var old = 0
-  for e in loadManifest(v.repo, verifySig = true, cfg = v.cfg):
-    if e.hash == v.oldHash:
-      inc old
-  doAssert old == plants.len, "each copy loads as the old version: " & $old
+  let meta = checkedCopies(v.repo, v.cfg, v.rel, v.oldRecord, plants)
+  doAssert meta.entries.len == 1
+  doAssert meta.entries[0].id == v.rel.splitFile.name
+  doAssert resolvePath(v.cfg, meta.entries[0].path) == v.file
+  doAssert meta.entries[0].hash == v.newHash and meta.entries[0].hash != v.oldHash
 
   let before = logBytes(v.repo)
   refusedEverywhere(v.repo, v.cfg, v.file,
     ["not in the log " & plants[0], "not in the log " & plants[1]])
   let ck = checkVault(v.repo, v.cfg)
   for name in plants:
-    doAssert named(ck.problems, "vault log: " & name & " is not in the log"),
-      $ck.problems
+    doAssert ("vault log: not in the log " & name) in ck.problems, $ck.problems
+    doAssert readFile(vdir / name) == v.oldRecord, name
   doAssert sha256sum(vdir / v.rel) == v.newHash,
     "the live payload must stay the newer one"
   doAssert readFile(pending) == v.oldPayload,
@@ -334,12 +343,19 @@ block copiedRecordDoesNotRollAnEntryBack:
   doAssert logBytes(v.repo) == before, "a refused command must sign nothing"
   doAssert readFile(v.file) == "the newer value", readFile(v.file)
 
-  # With the copies gone the vault is whole. The pending file matches no
-  # record, and the next read drops it.
+  # A read leaves an unmatched pending payload where it is. Only a write
+  # under the vault lock can collect it.
   for name in plants:
     removeFile(vdir / name)
   doAssert get(v.repo, v.file, v.cfg) == "the newer value"
-  doAssert not fileExists(pending), "a pending file no record names is dropped"
+  doAssert readFile(pending) == v.oldPayload
+  doAssert logBytes(v.repo) == before
+  gc(v.repo, v.cfg, dryRun = true)
+  doAssert readFile(pending) == v.oldPayload
+  gc(v.repo, v.cfg)
+  doAssert not fileExists(pending), "gc must collect an unmatched pending payload"
+  doAssert sha256sum(vdir / v.rel) == v.newHash
+  doAssert logBytes(v.repo) == before, "pending files are outside the log"
   doAssert clean(drift(v.repo, v.cfg)), $drift(v.repo, v.cfg)
   removeDir(v.repo)
   echo "PASS: an old record under a new name does not roll its entry back"
@@ -360,14 +376,15 @@ block copiedRecordDoesNotBringARemovedEntryBack:
   let pending = vdir / (rel & ".pending")
   writeFile(vdir / plant, record)
   writeFile(pending, payload)
-  var loaded: seq[string] = @[]
-  for e in loadManifest(repo, verifySig = true, cfg = cfg):
-    loaded.add(resolvePath(cfg, e.path))
-  doAssert files[1] in loaded, "the copy loads as the removed entry: " & $loaded
+  let meta = checkedCopies(repo, cfg, rel, record, [plant])
+  doAssert meta.entries.len == 1
+  doAssert resolvePath(cfg, meta.entries[0].path) == files[0]
+  doAssert meta.entries[0].id != rel.splitFile.name
 
   let before = logBytes(repo)
   refusedEverywhere(repo, cfg, files[1], ["not in the log " & plant])
   doAssert not fileExists(files[1]), "the removed secret must not come back"
+  doAssert readFile(vdir / plant) == record
   doAssert not fileExists(vdir / rel) and readFile(pending) == payload,
     "the removed payload must stay a pending file"
   doAssert logBytes(repo) == before, "a refused command must sign nothing"
@@ -405,11 +422,10 @@ block copiedRecordDoesNotWriteToTheOldPath:
   # therefore names the live payload, and only the path in it is old.
   let plant = "e/cccccccccccccccc" & cfg.blobExt
   writeFile(vdir / plant, record)
-  var loaded: seq[string] = @[]
-  for e in loadManifest(repo, verifySig = true, cfg = cfg):
-    loaded.add(resolvePath(cfg, e.path))
-  doAssert sorted(loaded) == sorted([files[0], moved]),
-    "the copy loads as an entry at the old path: " & $loaded
+  let meta = checkedCopies(repo, cfg, rel, record, [plant])
+  doAssert meta.entries.len == 1
+  doAssert meta.entries[0].id == rel.splitFile.name
+  doAssert resolvePath(cfg, meta.entries[0].path) == moved
 
   let before = logBytes(repo)
   refusedEverywhere(repo, cfg, moved, ["not in the log " & plant])
@@ -419,6 +435,7 @@ block copiedRecordDoesNotWriteToTheOldPath:
   doAssert not fileExists(files[0]),
     "the secret must not be written to the path it left"
   doAssert readFile(moved) == "value of a.txt", readFile(moved)
+  doAssert readFile(vdir / plant) == record
   doAssert logBytes(repo) == before, "a refused command must sign nothing"
 
   removeFile(vdir / plant)
