@@ -45,6 +45,7 @@ jobs:
         run: |
           nimble install -y checksums
           nim doc --project --index:on --outdir:docs/build/apidoc --path:src src/nimvault.nim
+          pixi run -e docs python docs/nimdoc_readers.py
 
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

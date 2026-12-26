@@ -33,9 +33,14 @@ pixi run -e docs docbld
 # Output: docs/build/
 #+end_src
 
-The doc pipeline converts orgmode files to RST via ~ox-rst~ (Emacs batch mode),
-then builds with Sphinx. Nim API docs are generated separately via ~nim doc
---project~.
+Emacs exports the Org chapters to reStructuredText. Sphinx builds the manual
+and ~nim doc --project~ writes the API pages under ~docs/build/apidoc/~.
+The final step adds the same reader controls to the guide and the API.
+
+Open ~docs/build/apidoc/nimvault.html~ and follow an import. On the module
+page, use *Nimvault manual* to return to the guide. Both the module page and
+the index should show the four badges. Edit the shared controls in
+~docs/source/_templates/partials/reader-controls.html~.
 
 * Project structure
 
