@@ -2,7 +2,7 @@ name: Build and Deploy Documentation
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     tags: ["*"]
   pull_request:
     branches: [main]
@@ -23,6 +23,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: prefix-dev/setup-pixi@14c8aabd75893f83f4ab30c03e7cf853c8208961 # v0.8.10
         with:
@@ -35,15 +36,13 @@ jobs:
         with:
           version: "2.2.2"
 
-      - name: Install cligen
-        run: nimble install cligen -y
+      - uses: ./.github/actions/nim-deps
 
       - name: Build Sphinx docs
         run: pixi run -e docs sphinxbld
 
       - name: Build Nim API docs
         run: |
-          nimble install -y checksums
           nim doc --project --index:on --outdir:docs/build/apidoc --path:src src/nimvault.nim
           pixi run -e docs python docs/nimdoc_readers.py
 
@@ -56,7 +55,7 @@ jobs:
   deploy_docs:
     name: Deploy documentation
     needs: build_docs
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     permissions:
       contents: write

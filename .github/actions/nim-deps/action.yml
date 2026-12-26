@@ -1,0 +1,27 @@
+name: Install pinned Nim dependencies
+description: Build the same dependency sources for tests, documentation and releases.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        repository: c-blake/cligen
+        ref: bdce5ed5ae8b222321945648b30c39fbc2bed272 # 1.11.0
+        path: .ci-pkgs/cligen
+        persist-credentials: false
+    - shell: bash
+      working-directory: .ci-pkgs/cligen
+      run: |
+        test "$(git rev-parse HEAD)" = bdce5ed5ae8b222321945648b30c39fbc2bed272
+        nimble install --offline -y
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        repository: nim-lang/checksums
+        ref: 0845c735a9746188b2257ee2cff672eb6ec26e8a # 0.2.2
+        path: .ci-pkgs/checksums
+        persist-credentials: false
+    - shell: bash
+      working-directory: .ci-pkgs/checksums
+      run: |
+        test "$(git rev-parse HEAD)" = 0845c735a9746188b2257ee2cff672eb6ec26e8a
+        nimble install --offline -y

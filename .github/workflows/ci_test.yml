@@ -1,7 +1,7 @@
 name: Test
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
     branches: [main]
 
@@ -11,6 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -32,8 +33,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Install package dependencies
-        run: nimble install cligen checksums -y
+      - uses: ./.github/actions/nim-deps
 
       - name: Install age (Linux)
         if: runner.os == 'Linux'
@@ -62,7 +62,7 @@ jobs:
           python3 scripts/check_release_hygiene.py
 
       - name: Build
-        run: nimble build -y
+        run: nimble build --offline -y
 
       - name: Setup throwaway GPG key
         run: |
@@ -83,4 +83,4 @@ jobs:
           gpg --batch --gen-key "$GNUPGHOME/keygen.txt"
 
       - name: Test
-        run: nimble test -y
+        run: nimble test --offline -y
