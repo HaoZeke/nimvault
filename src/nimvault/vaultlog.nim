@@ -340,7 +340,7 @@ proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
   ## line from a known key must verify, and there must be one.
   assertSigner(cfg)
   let signer = cfg.effectiveSigner
-  let failed = &"FATAL: signature verification failed for {what}: "
+  let failed = &"FATAL: signature verification failed for {what}:\n  "
   let known = knownKeyIds(cfg, origin)
   var mine: seq[NoteSig] = @[]
   for s in sigs:
