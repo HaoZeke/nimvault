@@ -2810,7 +2810,15 @@ proc checkVault*(repo: string, cfg: GpgConfig, digests = "",
   for e in entries:
     known.incl(e.id)
     result.checked.inc
-    let blob = resolveBlob(repo, cfg, e.id, e.hash, promote)
+    var blob: string
+    try:
+      blob = resolveBlob(repo, cfg, e.id, e.hash, promote)
+    except NimvaultError as err:
+      # An unreadable payload counts as changed. Finish the inventory so
+      # the caller sees the checkpoint discrepancy and any other damage.
+      result.changed.add(e.id)
+      result.problem(err.msg)
+      continue
     if blob.len == 0:
       let live = findBlob(repo, cfg, e.id)
       let pend = crypto.blobPath(repo, cfg, e.id) & ".pending"
