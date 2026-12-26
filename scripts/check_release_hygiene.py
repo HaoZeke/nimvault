@@ -5,29 +5,29 @@ import re
 import sys
 
 
-def read_version(path: pathlib.Path, pattern: str) -> str:
-    text = path.read_text(encoding="utf-8")
-    m = re.search(pattern, text, re.MULTILINE)
-    if not m:
-        raise ValueError(f"Could not find version matching {pattern!r} in {path}")
-    return m.group(1)
+VERSION_FIELDS = {
+    "src/nimvault/version.nim": r'^\s*const\s+Version\*\s*=\s*"([^"]+)"',
+    "nimvault.nimble": r'^\s*version\s*=\s*"([^"]+)"',
+    "pixi.toml": r'^\s*version\s*=\s*"([^"]+)"',
+    "towncrier.toml": r'^\s*version\s*=\s*"([^"]+)"',
+    "CITATION.cff": r'^version:\s*"([^"]+)"',
+}
+
+
+def version_span(text: str, pattern: str, path: pathlib.Path) -> tuple[int, int]:
+    matches = list(re.finditer(pattern, text, re.MULTILINE))
+    if len(matches) != 1:
+        raise ValueError(f"Expected one version field in {path}, found {len(matches)}")
+    return matches[0].span(1)
 
 
 def check_versions(root: pathlib.Path) -> list[str]:
-    versions = {
-        "src/nimvault/version.nim": read_version(
-            root / "src/nimvault/version.nim",
-            r'^\s*const\s+Version\*\s*=\s*"([^"]+)"',
-        ),
-        "nimvault.nimble": read_version(
-            root / "nimvault.nimble",
-            r'^\s*version\s*=\s*"([^"]+)"',
-        ),
-        "pixi.toml": read_version(
-            root / "pixi.toml",
-            r'^\s*version\s*=\s*"([^"]+)"',
-        ),
-    }
+    versions = {}
+    for name, pattern in VERSION_FIELDS.items():
+        path = root / name
+        text = path.read_text(encoding="utf-8")
+        start, end = version_span(text, pattern, path)
+        versions[name] = text[start:end]
     unique = set(versions.values())
     if len(unique) != 1:
         summary = ", ".join(f"{k}={v}" for k, v in versions.items())

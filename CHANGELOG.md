@@ -2,6 +2,26 @@
 
 The [release history](CHANGELOG.rst) lists changes by version.
 
+## [Unreleased]
+
+### Added
+
+- Use `nimvault log init` to start a signed history of the vault. A
+  checkout remembers the checkpoints it verifies. Resetting the log
+  starts a new epoch with the clock at one.
+- Seal selected files by path. Use `check --public-only` to check a
+  vault on a machine without the secret keys.
+
+### Changed
+
+- Split records hold their data keys. A change of recipient can update
+  the records without encrypting every payload again.
+
+### Fixed
+
+- A copied record under a different name cannot restore an old entry.
+  An add that fails to write a record removes its new payload.
+
 ## [0.5.6](https://github.com/HaoZeke/nimvault/releases/tag/v0.5.6) - 2026-12-19
 
 ### Security
