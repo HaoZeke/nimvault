@@ -222,12 +222,30 @@ proc refusesToSign(repo: string, cfg: GpgConfig, path: string) =
 
 proc acceptsExactly(repo: string, cfg: GpgConfig, how: string,
                     paths: openArray[string]) =
-  ## The next command stops with exit code 2 and says `how` of each of `paths`.
-  ## `log accept` signs those files and no other, and the vault is clean again.
-  let got = refusal(proc() = discard listReport(repo, cfg))
-  doAssert got.code == 2, &"code {got.code}: {got.msg}"
+  ## A list trusts records. A public check compares every signed path. Neither
+  ## signs anything. Recovery must sign exactly the files named by the check.
+  let before = logBytes(repo)
+  var expected: seq[string]
+  var records: seq[string]
   for p in paths:
-    doAssert (how & " " & p) in got.msg, &"the refusal misses {how} {p}: {got.msg}"
+    expected.add("vault log: " & how & " " & p)
+    if not isPayload(p):
+      records.add(p)
+  doAssert expected.len > 0
+  let got = refusal(proc() = discard listReport(repo, cfg))
+  if records.len == 0:
+    doAssert got.code == 0, &"a payload alone blocked list: {got.msg}"
+  else:
+    doAssert got.code == 2, &"code {got.code}: {got.msg}"
+    for p in records:
+      doAssert (how & " " & p) in got.msg, &"the refusal misses {how} {p}: {got.msg}"
+  var pub = cfg
+  pub.publicOnly = true
+  let report = checkVault(repo, pub)
+  doAssert report.keyless and report.anchor == "log"
+  doAssert sorted(report.problems) == sorted(expected),
+    "reported " & $report.problems & " and not " & $expected
+  doAssert logBytes(repo) == before
   let wanted = asNow(repo, paths)
   let signed = logAcceptChanges(repo, cfg)
   doAssert signed == wanted, "signed " & $signed & " and not " & $wanted
@@ -762,9 +780,8 @@ block brokenCheckpointOfAnotherWriter:
 # --- commands that fail or are killed ---
 
 block failingCommandLogsWhatItWrote:
-  # `add` records no seal key, so the first seal of this vault writes every
-  # record again and then the stub manifest. A directory in the place of the
-  # temporary stub stops that seal after the records.
+  # A vault without a seal-key marker needs a new stub. A directory where
+  # its temporary file goes stops the seal after both records are written.
   let repo = setupTestRepo()
   let cfg = GpgConfig(recipient: keyId, root: repo)
   createDir(repo / "secrets")
@@ -773,6 +790,12 @@ block failingCommandLogsWhatItWrote:
   for path in [a, b]:
     writeFile(path, "the first value")
     add(repo, path, cfg)
+  let entries = loadManifest(repo, verifySig = true, cfg = cfg)
+  doAssert entries.len == 2
+  saveManifest(repo, entries, cfg, envelope = true)
+  let unmarked = loadManifestMeta(repo, verifySig = true, cfg = cfg)
+  doAssert unmarked.envelope and unmarked.sealKey.len == 0
+  doAssert unmarked.entries.len == 2
   discard logInit(repo, cfg)
   let recordA = "e/" & payloadOf(repo, cfg, a)
   let recordB = "e/" & payloadOf(repo, cfg, b)
@@ -800,10 +823,14 @@ block failingCommandLogsWhatItWrote:
   let path = getEnv("PATH")
   let shim = signlessGpg()
   var both: tuple[code: int, msg: string]
+  # Renew both records even though the second plaintext has not changed.
+  var noise = ""
   putEnv("PATH", shim & ":" & path)
-  let noise = stderrOf(proc() =
-    both = refusal(proc() = seal(repo, cfg)))
-  putEnv("PATH", path)
+  try:
+    noise = stderrOf(proc() =
+      both = refusal(proc() = seal(repo, cfg, force = true)))
+  finally:
+    putEnv("PATH", path)
   doAssert both.code == 1 and "refusing to write" in both.msg,
     &"the seal must raise its own error, not code {both.code}: {both.msg}"
   doAssert "the vault log was not updated" in noise,
@@ -827,7 +854,9 @@ block failingCommandLogsWhatItWrote:
     let extra = repo / "secrets" / "extra.txt"
     writeFile(extra, "an extra value")
     writeFile(a, "the fourth value of a")
-    let payloads = payloadBlobHashes(repo).len
+    let payloads = payloadBlobHashes(repo)
+    let before = diskState(repo)
+    let signed = logBytes(repo)
     setFilePermissions(entryDir(repo), {fpUserRead, fpUserExec})
     let viaSeal = refusal(proc() = seal(repo, cfg))
     let viaAdd = refusal(proc() = add(repo, extra, cfg))
@@ -836,15 +865,25 @@ block failingCommandLogsWhatItWrote:
       doAssert got.code == 1 and "refusing to write" in got.msg,
         &"{name} with no way to write a record gave code {got.code}: {got.msg}"
 
-    # The seal kept the live payload, because no record names a new one. The
-    # add wrote a payload before its record failed. It is in the log, so it
-    # stops nothing, and gc removes it as an orphan.
-    doAssert payloadBlobHashes(repo).len == payloads + 1,
-      "the add leaves one payload with no record"
+    # Neither failed operation leaves a new payload or a changed record.
+    doAssert payloadBlobHashes(repo) == payloads
+    doAssert diskState(repo) == before
+    doAssert logBytes(repo) == signed
     doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
     doAssert get(repo, a, cfg) == "the third value of a"
+    let missing = refusal(proc() = discard get(repo, extra, cfg))
+    doAssert missing.code == 1 and "Not in vault" in missing.msg, missing.msg
+    # Give gc an actual orphan and verify the exact file logged and removed.
+    let orphan = "0123456789abcdef" & cfg.blobExt
+    doAssert orphan notin before
+    writeFile(vaultDir(repo) / orphan, "orphan without a record")
+    let adopted = logAcceptChanges(repo, cfg)
+    doAssert adopted == asNow(repo, [orphan]), $adopted
+    doAssert payloadBlobHashes(repo).len == payloads.len + 1
     gc(repo, cfg)
-    doAssert payloadBlobHashes(repo).len == payloads
+    doAssert not fileExists(vaultDir(repo) / orphan)
+    doAssert payloadBlobHashes(repo) == payloads and diskState(repo) == before
+    doAssert clean(drift(repo, cfg)), $drift(repo, cfg)
     add(repo, extra, cfg)
     seal(repo, cfg)
     doAssert get(repo, a, cfg) == "the fourth value of a"
