@@ -1,2 +1,2 @@
-Before upload, every platform checks the installed version, file permissions,
-locking and pipe operations with its own native binary.
+Each platform runs its own binary and checks the version, file access,
+locking and pipes before upload.

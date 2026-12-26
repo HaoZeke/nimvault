@@ -15,11 +15,30 @@ that lies inside the repository also has a line with its name in ~.gitignore~.
 
 * Install
 
+Choose the file for your machine from the
+[[https://github.com/HaoZeke/nimvault/releases][release page]]. Download ~SHA256SUMS~ from the same release and
+compare the SHA-256 digest of the download with its entry.
+
+| System                 | Download                     |
+|------------------------+------------------------------|
+| Linux x86-64           | ~nimvault-linux-amd64~       |
+| Linux ARM64            | ~nimvault-linux-arm64~       |
+| macOS on Intel         | ~nimvault-macos-amd64~       |
+| macOS on Apple silicon | ~nimvault-macos-arm64~       |
+| Windows x64            | ~nimvault-windows-amd64.zip~ |
+
+On Windows, check the ZIP file before extracting ~nimvault.exe~.
+On Linux or macOS, name the file ~nimvault~ and make it executable.
+Put the executable on your ~PATH~ and run ~nimvault version~.
+This guide uses Git and GnuPG.
+
+You can also install with Nimble.
+
 #+BEGIN_SRC bash
 nimble install nimvault
 #+END_SRC
 
-Or build from source:
+To build from source, use the repository root.
 
 #+BEGIN_SRC bash
 git clone https://github.com/HaoZeke/nimvault.git

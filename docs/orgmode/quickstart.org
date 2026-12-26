@@ -22,11 +22,10 @@ run ~nimvault unseal~, and the plaintext files reappear.
 nimble install nimvault
 #+end_src
 
-Verify:
+Check that the command prints the version you installed.
 
 #+begin_src bash
 nimvault --version
-# nimvault 0.5.6
 #+end_src
 
 * Set up a test repo
