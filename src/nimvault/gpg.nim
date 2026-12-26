@@ -89,6 +89,25 @@ proc openOwnedOutput*(path: string): cint =
   if result < 0:
     nvRaise(&"FATAL: refusing to write {path}")
 
+proc copyVaultFile*(src, dest: string) =
+  ## Keep the opened input until EOF. A name change cannot change the stream.
+  let input = openVaultInput(src)
+  defer: input.close()
+  let fd = openOwnedOutput(dest)
+  var error: cint = 0
+  try:
+    var buf: array[65536, byte]
+    while true:
+      let n = input.readBuffer(addr buf[0], buf.len)
+      if n == 0: break
+      error = writeAll(fd, addr buf[0], n)
+      if error != 0: break
+  finally:
+    if posix.close(fd) != 0 and error == 0:
+      error = posix.errno
+  if error != 0:
+    nvRaise(&"FATAL: cannot copy {src.escape()}: {osErrorMsg(OSErrorCode(error))}")
+
 proc prepareOwnedFile*(path: string) =
   ## Reserve a private regular file for a backend that needs an output name.
   let fd = openOwnedOutput(path)

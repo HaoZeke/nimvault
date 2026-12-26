@@ -314,11 +314,7 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
       plains[i] = cached
     else:
       pending.add(i)
-  if pending.len > 0 and not cfg.usesAge and cfg.effectiveSigner == "gpg":
-    # The signature is inside the ciphertext, so one gpg reads each record
-    # once and there is no detached file to keep in step with it. The
-    # allowed signers are resolved once for the batch, and the records are
-    # decrypted `gpgParallelism()` at a time.
+  if pending.len > 0:
     var batch: seq[string] = @[]
     for i in pending:
       batch.add(paths[i])
@@ -326,23 +322,6 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
     for k, i in pending:
       plains[i] = got[k].plain
       errs[i] = got[k].err
-  else:
-    for i in pending:
-      let path = paths[i]
-      let work = privateWorkDir()
-      let snap = work / ("record" &
-        (if path.endsWith(".age"): ".age" else: ".gpg"))
-      try:
-        writePrivateFile(snap, readVaultBytes(path))
-        let sig = path & ".sig"
-        if fileExists(sig):
-          writePrivateFile(snap & ".sig", readVaultBytes(sig))
-        plains[i] = verifyAndDecryptToString(cfg, snap, verifySig, checkPresent)
-      except CatchableError as problem:
-        # The message names the private copy, which is gone when it is read.
-        errs[i] = problem.msg.replace(snap, path)
-      finally:
-        discardPrivate(work)
   for i, path in paths:
     let err = errs[i]
     if err.len > 0:

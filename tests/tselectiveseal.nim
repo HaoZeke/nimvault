@@ -182,9 +182,38 @@ Expire-Date: 0
       let log = shimDir / "calls.log"
       let realGpg = findExe("gpg")
       doAssert realGpg.len > 0
-      writeFile(shimDir / "gpg",
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " & log.quoteShell &
-        "\nexec " & realGpg.quoteShell & " \"$@\"\n")
+      let originals = shimDir / "originals"
+      createDir(originals)
+      var reads: Table[string, int]
+      for path in recordPaths(entryDir(f.repo)):
+        let name = path.extractFilename
+        copyFile(path, originals / name)
+        reads[name] = 0
+      doAssert reads.len == 3
+      writeFile(shimDir / "gpg", """#!/bin/sh
+set -eu
+log=""" & log.quoteShell & "\n" & """
+records=""" & originals.quoteShell & "\n" & """
+private=""" & runtimeBase().quoteShell & "\n" & """
+live=""" & entryDir(f.repo).quoteShell & "\n" & """
+for arg in "$@"; do
+  case "$arg" in "$live"/*) echo live >> "$log"; exit 91 ;; esac
+  input=$arg
+done
+case " $* " in
+  *" --list-keys "*) echo listing >> "$log" ;;
+  *" -d "*)
+    for path in "$records"/*; do
+      if cmp -s "$input" "$path"; then
+        case "$input" in "$private"/*/row-*) ;; *) echo exposed >> "$log"; exit 92 ;; esac
+        printf 'record %s\n' "${path##*/}" >> "$log"
+        break
+      fi
+    done
+    ;;
+esac
+exec """ & realGpg.quoteShell & """ "$@"
+""")
       setFilePermissions(shimDir / "gpg", {fpUserRead, fpUserWrite, fpUserExec})
       writeFile(f.paths[0], "counted change")
       let oldPath = getEnv("PATH")
@@ -194,14 +223,18 @@ Expire-Date: 0
       finally:
         putEnv("PATH", oldPath)
       let calls = readFile(log)
-      let recordPrefix = entryDir(f.repo) & "/"
       var recordReads, keyListings = 0
       for line in calls.splitLines:
-        let words = line.splitWhitespace()
-        if "-d" in words and recordPrefix in line:
+        doAssert line notin ["live", "exposed"], calls
+        if line.startsWith("record "):
+          let name = line["record ".len .. ^1]
+          doAssert name in reads, calls
+          inc reads[name]
           inc recordReads
-        if "--list-keys" in words:
+        if line == "listing":
           inc keyListings
+      for name, count in reads:
+        doAssert count == 1, name & "\n" & calls
       # Three records, each read by exactly one gpg, however many times the
       # command walks the manifest. The signer lookups are per load, not per
       # record: two specs for the records and two for the stub manifest.

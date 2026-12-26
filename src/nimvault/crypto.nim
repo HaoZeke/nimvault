@@ -6,7 +6,7 @@
 import std/[os, osproc, strformat, strutils, posix, sysrand, tables, sets]
 from ./gpg import GpgConfig, nvRaise, gpgEncrypt, gpgDecryptToString,
                   gpgStatusHas, gpgParallelism, vaultDigest, gpgVerdict, vaultSigners,
-                  readVaultBytes,
+                  readVaultBytes, copyVaultFile,
                   gpgAgentRefused, nvSpawn, prepareOwnedFile, openOwnedOutput, withOwnedFd,
                   signingKey, AgeGpgSigner, pinentryInsert, gpgFailureCode
 from ./age import ageEncrypt, ageDecryptToString, ageDecryptBytesToString, sshSign,
@@ -366,6 +366,15 @@ const MaxRecordBytes* = 65_536
   ## path, two hashes and a key. A fragment is not signed, so without a bound
   ## anybody could have every command unpack a file of zeros into memory.
 
+proc effectiveSigner*(cfg: GpgConfig): string =
+  ## An empty signer means the config was built without going through
+  ## `initGpgConfig`, which library callers and tests legitimately do. Treat it
+  ## as the long-standing behaviour rather than as an error: a vault that
+  ## worked before this dispatch existed must keep working.
+  if cfg.signer.len > 0: cfg.signer
+  elif cfg.usesAge: "ssh"
+  else: "gpg"
+
 proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
                           verifySig = false, checkPresent = false): seq[Decrypted] =
   ## `decryptToString` over many small files, in the same order, with no
@@ -376,17 +385,30 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
   ## sequential, since its decrypt is in-process fast. A file that decrypts to
   ## more than `MaxRecordBytes` is a failure.
   result = newSeq[Decrypted](paths.len)
-  if cfg.usesAge:
+  if paths.len == 0: return
+  let work = privateWorkDir()
+  defer: discardPrivate(work)
+  # Capture every input before the first process starts. A later batch or a
+  # retry sees the same bytes even if a sibling's name changes in the vault.
+  var snapshots = newSeq[string](paths.len)
+  for i, path in paths:
+    let snap = work / ("row-" & $i & path.splitFile.ext)
+    try:
+      copyVaultFile(path, snap)
+      if (verifySig or checkPresent) and cfg.effectiveSigner == "ssh" and
+         fileExists(path & ".sig"):
+        copyVaultFile(path & ".sig", snap & ".sig")
+      snapshots[i] = snap
+    except CatchableError as err:
+      result[i].err = err.msg
+  if cfg.usesAge or ((verifySig or checkPresent) and cfg.effectiveSigner != "gpg"):
     for i, path in paths:
+      let snap = snapshots[i]
+      if snap.len == 0: continue
       try:
-        let plain =
-          if verifySig or checkPresent:
-            verifyAndDecryptToString(cfg, path, verifySig, checkPresent)
-          else:
-            ageDecryptToString(cfg, path)
-        result[i] = (plain, "")
+        result[i].plain = verifyAndDecryptToString(cfg, snap, verifySig, checkPresent)
       except CatchableError as err:
-        result[i] = ("", err.msg)
+        result[i].err = err.msg.replace(snap, path)
     return
   let batch = gpgParallelism()
   let allowed = if verifySig or checkPresent: vaultSigners(cfg) else: @[]
@@ -395,11 +417,16 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
     let stop = min(start + batch - 1, paths.high)
     var procs: seq[(int, Process)] = @[]
     for i in start .. stop:
+      if snapshots[i].len == 0: continue
       var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
                    "--no-auto-key-retrieve", "--max-output", $MaxRecordBytes,
-                   "-d", "-o", "-", "--", paths[i]]
+                   "-d", "-o", "-", "--", snapshots[i]]
       pinentryInsert(args)
-      procs.add((i, nvSpawn("gpg", args, {poUsePath})))
+      try:
+        procs.add((i, nvSpawn("gpg", args, {poUsePath})))
+      except CatchableError as err:
+        # Finish draining every child the batch has already started.
+        result[i].err = err.msg
     for (i, p) in procs:
       var none = ""
       let got = exchangeProcess(p, none, -1)
@@ -419,10 +446,10 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
         result[i] = (got.output, "")
   for i in retry:
     try:
-      result[i] = (gpgDecryptToString(cfg, paths[i], verifySig, checkPresent,
+      result[i] = (gpgDecryptToString(cfg, snapshots[i], verifySig, checkPresent,
                                       MaxRecordBytes), "")
     except CatchableError as err:
-      result[i] = ("", err.msg)
+      result[i] = ("", err.msg.replace(snapshots[i], paths[i]))
 
 when defined(windows):
   type RecordStamp = string
@@ -474,15 +501,6 @@ proc recalledRecord*(cfg: GpgConfig, path: string): string =
     if recordStamp(path) == stamp: plain else: ""
   except OSError:
     ""
-
-proc effectiveSigner*(cfg: GpgConfig): string =
-  ## An empty signer means the config was built without going through
-  ## `initGpgConfig`, which library callers and tests legitimately do. Treat it
-  ## as the long-standing behaviour rather than as an error: a vault that
-  ## worked before this dispatch existed must keep working.
-  if cfg.signer.len > 0: cfg.signer
-  elif cfg.usesAge: "ssh"
-  else: "gpg"
 
 proc signManifest*(cfg: GpgConfig, path: string) =
   ## gpg signs while encrypting, so it needs nothing here. age does not sign at
