@@ -391,12 +391,30 @@ proc decryptManyToString*(cfg: GpgConfig, paths: seq[string],
   # Capture every input before the first process starts. A later batch or a
   # retry sees the same bytes even if a sibling's name changes in the vault.
   var snapshots = newSeq[string](paths.len)
+  let detached = (verifySig or checkPresent) and cfg.effectiveSigner == "ssh"
+  defer:
+    # Compare only after the entire batch has finished. A child handling
+    # one row may outlive another row's decryptor.
+    for i, path in paths:
+      let snap = snapshots[i]
+      if snap.len == 0 or result[i].err.len > 0: continue
+      try:
+        let sig = path & ".sig"
+        let saved = snap & ".sig"
+        let sigMoved = detached and
+          (fileExists(sig) != fileExists(saved) or
+           (fileExists(saved) and vaultDigest(sig) != vaultDigest(saved)))
+        if sigMoved or vaultDigest(path) != vaultDigest(snap):
+          burnString(result[i].plain)
+          result[i].err = &"FATAL: record changed during read: {path.escape()}"
+      except CatchableError as err:
+        burnString(result[i].plain)
+        result[i].err = err.msg
   for i, path in paths:
     let snap = work / ("row-" & $i & path.splitFile.ext)
     try:
       copyVaultFile(path, snap)
-      if (verifySig or checkPresent) and cfg.effectiveSigner == "ssh" and
-         fileExists(path & ".sig"):
+      if detached and fileExists(path & ".sig"):
         copyVaultFile(path & ".sig", snap & ".sig")
       snapshots[i] = snap
     except CatchableError as err:

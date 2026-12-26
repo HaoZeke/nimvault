@@ -2,7 +2,7 @@
 ##
 ## Throwaway GPG home. No long-lived key material.
 
-import std/[os, osproc, posix, strutils, strformat, streams, tables, tempfiles, times]
+import std/[os, osproc, posix, strutils, strformat, streams, tables, sets, tempfiles, times]
 import nimvault/[gpg, manifest, commands, crypto, dek, lock]
 
 proc gpgHome(tag: string): string =
@@ -3318,6 +3318,146 @@ block plantedRecordTmpSymlinkStaysSafe:
   removeDir(victimDir)
   removeDir(r)
   echo "PASS: planted record temp symlinks are refused safely"
+
+proc makeForgedRecord(c: GpgConfig, entry: VaultEntry, badDek: string,
+                      sign: bool): tuple[dir, record: string] =
+  result.dir = createTempDir("nimvault_audit_", "_recordswap")
+  let plain = result.dir / "record.plain"
+  writeFile(plain, EntryHeader & "\n" &
+    &"{entry.id}\t{entry.path}\t{entry.hash}\tfile\t{entry.contentHash}\t{badDek}\n")
+  result.record = result.dir / "record.gpg"
+  encryptFileTo(c, @[c.recipient], plain, result.record, sign = sign)
+
+proc preserveGroupKeys(r: string, cfg: GpgConfig): DekTable =
+  ## Give the migration a real legacy group with a key for every row.
+  let meta = loadManifestMeta(r, verifySig = true, cfg = cfg)
+  var groups: Table[string, string]
+  var recipients: Table[string, seq[string]]
+  for entry in meta.entries:
+    let names = recipientsFor(cfg, entry.path)
+    groups[entry.id] = groupId(names)
+    recipients[groups[entry.id]] = names
+  saveDeksGrouped(r, cfg, meta.deks, groups, recipients)
+  result = loadDeksFromKeys(r, cfg)
+  doAssert result.len == meta.entries.len and result == meta.deks
+
+proc changeRecordsDuringRead(count: int, signed: bool, pair = false,
+                             directory = false, logged = true) =
+  ## Seal a set and keep its group keys. Replace one record in place, and
+  ## optionally a sibling by rename, while the first decrypt is in flight.
+  let r = setupRepo()
+  defer: removeDir(r)
+  let c = GpgConfig(recipient: keyId, root: r)
+  for name in ["anchor.txt", "sibling.txt", "third.txt"][0 ..< count]:
+    writeFile(r / name, "original-" & name)
+    add(r, r / name, c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  doAssert entries.len == count
+  let beforeKeys = preserveGroupKeys(r, c)
+  let beforeGroup = groupKeysPath(r, c, groupId(recipientsFor(c, entries[0].path)))
+  let beforeBytes = readFile(beforeGroup)
+  let prior = getEnv("NIMVAULT_STATE_DIR")
+  let hadState = existsEnv("NIMVAULT_STATE_DIR")
+  putEnv("NIMVAULT_STATE_DIR", r / "test-state")
+  defer:
+    if hadState: putEnv("NIMVAULT_STATE_DIR", prior)
+    else: delEnv("NIMVAULT_STATE_DIR")
+  if logged:
+    doAssert logInit(r, c) > 0
+  check(r, c)
+  let wrap = createTempDir("nimvault_audit_", "_during_read")
+  defer: removeDir(wrap)
+  let marker = wrap / "swapped"
+  let seen = wrap / "seen"
+  let wrapper = wrap / "gpg"
+  let real = findExe("gpg")
+  doAssert real.len > 0
+  let victim = entryByPath(entries, "sibling.txt")
+  let first = makeForgedRecord(c, victim, repeat(if signed: 'b' else: 'a', 64), signed)
+  defer: removeDir(first.dir)
+  let rec = entryFile(r, c, victim.id)
+  var swap = "cat " & first.record.quoteShell & " > " & rec.quoteShell & "\n"
+  var otherDir, otherPath, otherRecord: string
+  if pair:
+    let other = entryByPath(entries, "third.txt")
+    let second = makeForgedRecord(c, other, repeat('c', 64), signed)
+    otherDir = second.dir
+    otherRecord = second.record
+    otherPath = entryFile(r, c, other.id)
+    let tmp = otherPath & ".race.tmp"
+    swap.add("cp " & otherRecord.quoteShell & " " & tmp.quoteShell & "\n" &
+             "mv " & tmp.quoteShell & " " & otherPath.quoteShell & "\n")
+  defer:
+    if otherDir.len > 0: removeDir(otherDir)
+  # No polling process. The invocation itself makes both changes before
+  # returning to the parent. In the directory case, verify the first row
+  # before swapping the record on disk.
+  let invoke = real.quoteShell & " \"$@\"\n"
+  writeFile(wrapper, "#!/bin/sh\nset -eu\n" &
+    "case \" $* \" in\n  *' -d '*)\n" &
+    "    if [ ! -e " & marker.quoteShell & " ]; then\n" &
+    "      : >" & seen.quoteShell & "\n" &
+    (if directory: invoke else: "") & swap &
+    "      : >" & marker.quoteShell & "\n" &
+    (if directory: "      exit 0\n" else: "") &
+    "    fi ;;\nesac\nexec " & invoke)
+  doAssert execCmdEx("sh -n " & wrapper.quoteShell).exitCode == 0
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  let incoming = r / "incoming"
+  createDir(incoming)
+  let later = incoming / "later.txt"
+  writeFile(later, "later")
+  let oldPath = getEnv("PATH")
+  let oldParallel = getEnv("NIMVAULT_GPG_PARALLEL")
+  let hadParallel = existsEnv("NIMVAULT_GPG_PARALLEL")
+  putEnv("PATH", wrap & ":" & oldPath)
+  putEnv("NIMVAULT_GPG_PARALLEL", "1")
+  var refusal = ""
+  try:
+    if directory: addDir(r, incoming, c)
+    else: add(r, later, c)
+  except NimvaultError as err:
+    refusal = err.msg
+  finally:
+    putEnv("PATH", oldPath)
+    if hadParallel: putEnv("NIMVAULT_GPG_PARALLEL", oldParallel)
+    else: delEnv("NIMVAULT_GPG_PARALLEL")
+  doAssert fileExists(seen) and fileExists(marker)
+  doAssert readFile(rec) == readFile(first.record)
+  if pair:
+    doAssert readFile(otherPath) == readFile(otherRecord)
+  doAssert "record changed during read" in refusal, refusal
+  doAssert splitRecordIds(r).len == count
+  doAssert readFile(beforeGroup) == beforeBytes
+  let afterKeys = loadDeksFromKeys(r, c)
+  assertKeysPreserved(beforeKeys, afterKeys, "a change during add rewrote a key")
+  doAssert afterKeys == beforeKeys
+  if logged or not signed:
+    var refused = false
+    try:
+      check(r, c)
+    except NimvaultError as err:
+      if signed:
+        refused = err.code == 2 and "vault is inconsistent" in err.msg
+      else:
+        refused = "missing signature" in err.msg
+    doAssert refused, "check must detect the changed signed set or missing signature"
+
+block addHandlesUnreadSiblingSwapAtDecryptOne:
+  for count in [2, 3]:
+    for signed in [true, false]:
+      changeRecordsDuringRead(count, signed)
+      changeRecordsDuringRead(count, signed, logged = false)
+  echo "PASS: add refuses a sibling replaced during the first decrypt"
+
+block addKeepsOriginalKeysAcrossSnapshotCopyRace:
+  changeRecordsDuringRead(3, signed = true, pair = true)
+  echo "PASS: replacing two records preserves all original group keys"
+
+block addDirRefusesARecordDekSwappedAfterVerify:
+  changeRecordsDuringRead(2, signed = false, directory = true)
+  echo "PASS: directory add refuses a changed record after verification"
 
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)
