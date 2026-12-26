@@ -542,6 +542,27 @@ proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
   renameReplace(tmp, outPath)
   syncParentDir(outPath)
 
+proc dekStatusProblem*(cfg: GpgConfig, status: string): string =
+  ## A successful exit alone also describes an unencrypted literal packet.
+  ## Require the backend's symmetric passphrase request and the matching
+  ## successful decryption before releasing any output.
+  if not cfg.usesAge and (not gpgStatusHas(status, "NEED_PASSPHRASE_SYM") or
+      not gpgStatusHas(status, "DECRYPTION_OKAY") or
+      gpgStatusHas(status, "DECRYPTION_KEY") or
+      gpgStatusHas(status, "DECRYPTION_FAILED")):
+    return "FATAL: payload did not decrypt with the entry's symmetric data key"
+
+proc symmetricReader(dek, source: string): Process =
+  # The first input line belongs to the passphrase. Never allow a record
+  # to contribute any bytes to the ciphertext that follows that line.
+  if dek.len == 0 or dek.len > 1024 or dek.find({'\r', '\n', '\0'}) >= 0:
+    nvRaise("FATAL: invalid symmetric data key")
+  nvSpawn("gpg",
+    @["--batch", "--yes", "--quiet", "--decrypt", "--status-fd", "2",
+      "--no-auto-key-retrieve", "--no-symkey-cache",
+      "--passphrase-fd", "0", "--pinentry-mode", "loopback",
+      "-o", "-", "--", source], {poUsePath})
+
 proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
                            work: var string): Process =
   ## Spawn a decryption of a v6 payload that writes the plaintext to stdout.
@@ -555,11 +576,7 @@ proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
     result = nvSpawn(ageBinary(),
       @["-d", "-i", identFile, "--", inPath], {poUsePath})
   else:
-    result = nvSpawn("gpg",
-      @["--batch", "--yes", "--quiet", "--decrypt",
-        "--passphrase-fd", "0", "--pinentry-mode", "loopback",
-        "-o", "-", "--", inPath],
-      {poUsePath})
+    result = symmetricReader(dek, inPath)
     # A gpg that exits before reading the key fails on its own; the caller
     # still has to reap it, so a closed pipe is not raised from here.
     var secret = dek & "\n"
@@ -573,32 +590,37 @@ proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
     except IOError, OSError:
       discard
 
-proc decryptWithDekToString*(cfg: GpgConfig, dek, inPath: string): string =
-  ## Plaintext in memory. The data key for age still needs an identity file;
-  ## the plaintext itself is not written.
-  if cfg.usesAge:
-    let work = privateWorkDir()
-    let identFile = work / "identity"
-    writePrivateFile(identFile, dek & "\n")
-    defer:
+proc decryptWithDekBytesToString*(cfg: GpgConfig, dek, cipher: string): string =
+  ## Feed exactly the bytes whose digest the caller checked. Only an age
+  ## identity needs a private file. No payload is opened by name.
+  var work = ""
+  defer:
+    if work.len > 0:
       discardPrivate(work)
-    let p = nvSpawn(ageBinary(),
-      @["-d", "-i", identFile, "--", inPath], {poUsePath})
-    var none = ""
-    let got = exchangeProcess(p, none, -1)
-    if got.code != 0:
-      nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
-    result = got.output
+  var pending: string
+  var p: Process
+  if cfg.usesAge:
+    work = privateWorkDir()
+    let ident = work / "identity"
+    writePrivateFile(ident, dek & "\n")
+    pending = cipher
+    p = nvSpawn(ageBinary(), @["-d", "-i", ident, "--", "-"], {poUsePath})
   else:
-    let p = nvSpawn("gpg",
-      @["--batch", "--yes", "--quiet", "--decrypt",
-        "--passphrase-fd", "0", "--pinentry-mode", "loopback",
-        "-o", "-", "--", inPath],
-      {poUsePath})
-    var secret = dek & "\n"
-    let got = exchangeProcess(p, secret, -1)
-    if got.code != 0:
-      var dropped = got.output
-      burnString(dropped)
-      nvRaise(&"FATAL: gpg symmetric decrypt failed (exit {got.code}):\n{got.err}")
-    result = got.output
+    p = symmetricReader(dek, "-")
+    pending = dek & "\n" & cipher
+  var got = exchangeProcess(p, pending)
+  if got.code != 0 or got.writeErr != 0:
+    burnString(got.output)
+    let backend = if cfg.usesAge: "age" else: "gpg symmetric"
+    if got.code == 0:
+      nvRaise(&"FATAL: {backend} decrypt failed while sending ciphertext")
+    nvRaise(&"FATAL: {backend} decrypt failed (exit {got.code}):\n{got.err}")
+  let problem = dekStatusProblem(cfg, got.err)
+  if problem.len > 0:
+    burnString(got.output)
+    nvRaise(problem)
+  result = move(got.output)
+
+proc decryptWithDekToString*(cfg: GpgConfig, dek, inPath: string): string =
+  ## Open one file for library callers that do not have its bytes.
+  decryptWithDekBytesToString(cfg, dek, readFile(inPath))

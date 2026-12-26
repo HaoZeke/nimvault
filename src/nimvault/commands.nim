@@ -920,15 +920,20 @@ proc assertBlobMatches(repo: string, cfg: GpgConfig, e: VaultEntry,
     stderr.writeLine &"FATAL: missing blob hash for {e.path} (v1 manifest)"
     nvRaise("  Pass --allow-unsigned to accept unsigned vaults.")
 
-proc snapshotBlob(repo: string, cfg: GpgConfig, e: VaultEntry,
-                  requireSig: bool): BlobSnapshot =
-  ## Hash and decrypt the same bytes by decrypting a private snapshot.
+proc checkedCipher(repo: string, cfg: GpgConfig, e: VaultEntry,
+                   requireSig: bool): string =
+  ## Use the bytes that match the signed record even if a name changes.
   assertBlobMatches(repo, cfg, e, requireSig)
   let inPath = readBlob(repo, cfg, e.id, e.hash)
-  let cipher = readFile(inPath)
-  if e.hash.len > 0 and sha256sumBytes(cipher) != e.hash:
+  result = readFile(inPath)
+  if e.hash.len > 0 and sha256sumBytes(result) != e.hash:
     stderr.writeLine &"FATAL: integrity check failed for {e.path}"
     nvRaise("  The vault blob may have been tampered with.")
+
+proc snapshotBlob(repo: string, cfg: GpgConfig, e: VaultEntry,
+                  requireSig: bool): BlobSnapshot =
+  ## Parallel processes read independent copies from the private directory.
+  let cipher = checkedCipher(repo, cfg, e, requireSig)
   result.work = privateWorkDir()
   result.path = result.work / (e.id & cfg.blobExt)
   try:
@@ -997,6 +1002,8 @@ proc restoreProblems(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
       drain(jobs)
       for k, e in batch:
         var problem = decryptFailure(e, jobs[k])
+        if problem.len == 0 and deks.hasKey(e.id):
+          problem = dekStatusProblem(cfg, jobs[k].err)
         if problem.len == 0 and inBand and not deks.hasKey(e.id):
           problem = inBandProblem(e, jobs[k].err, requireSig, signers)
         if problem.len == 0 and e.contentHash.len > 0 and
@@ -1132,7 +1139,9 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
         var jobs = @[Drain(p: decryptWithDekStream(cfg, deks[e.id], snap.path, work),
                            outFd: sp.fd)]
         drain(jobs)
-        let problem = decryptFailure(e, jobs[0])
+        var problem = decryptFailure(e, jobs[0])
+        if problem.len == 0:
+          problem = dekStatusProblem(cfg, jobs[0].err)
         if problem.len > 0:
           refuse(problem)
         assertBlobMatches(repo, cfg, e, requireSig)
@@ -1612,19 +1621,18 @@ proc get*(repo, path: string, cfg: GpgConfig, allowUnsigned = false): string =
       stderr.writeLine &"FATAL: unsafe path in manifest: {e.path}"
       nvRaise("  Possible directory traversal attack.")
 
+    if not isId(e.id):
+      nvRaise(&"FATAL: malformed entry id: {e.id}")
+    if deks.hasKey(e.id):
+      let cipher = checkedCipher(repo, cfg, e, requireSig)
+      var plain = decryptWithDekBytesToString(cfg, deks[e.id], cipher)
+      try:
+        assertBlobMatches(repo, cfg, e, requireSig)
+        return move(plain)
+      finally:
+        burnString(plain)
     var snap = snapshotBlob(repo, cfg, e, requireSig)
     try:
-      for ch in e.id:
-        if ch notin {'0'..'9', 'a'..'f', 'A'..'F'}:
-          nvRaise(&"FATAL: malformed entry id: {e.id}")
-      if deks.hasKey(e.id):
-        # v6: no in-band signature to verify, exactly as for age. Authenticity
-        # came from the signed manifest and the digest checked in snapshotBlob.
-        # Decrypt to memory. A file under the runtime directory is plaintext
-        # another uid can read for as long as the process is decrypting.
-        let plain = decryptWithDekToString(cfg, deks[e.id], snap.path)
-        assertBlobMatches(repo, cfg, e, requireSig)
-        return plain
       let plain = decryptToString(cfg, snap.path, verifySig = requireSig,
                                   checkPresent = true)
       assertBlobMatches(repo, cfg, e, requireSig)
