@@ -2,7 +2,8 @@
 ##
 ## Throwaway GPG home. No long-lived key material.
 
-import std/[os, osproc, posix, strutils, strformat, streams, tables, sets, tempfiles, times]
+import std/[os, osproc, posix, strutils, strformat, streams, tables, sets, tempfiles, times,
+            monotimes]
 import nimvault/[gpg, manifest, commands, crypto, dek, lock]
 
 proc gpgHome(tag: string): string =
@@ -2073,24 +2074,43 @@ block getDoesNotWritePlaintextToTheRuntimeDir:
   removeDir(shm)
   echo "PASS: get keeps the plaintext off disk"
 
+# The worker reports the locked repository and keeps it locked until the
+# caller finishes its refusal check or starts timing a blocking operation.
+var
+  holderReady: Channel[string]
+  releaseAfterMs: Channel[int]
+holderReady.open()
+releaseAfterMs.open()
+
 proc holder(repo: string) {.thread.} =
   {.cast(gcsafe).}:
     var lk = acquire(repo, timeoutMs = 3000)
-    sleep(700)
-    release(lk)
+    try:
+      holderReady.send(repo)
+      let delay = releaseAfterMs.recv()
+      let started = getMonoTime()
+      while true:
+        let remaining = delay - int((getMonoTime() - started).inMilliseconds)
+        if remaining <= 0: break
+        sleep(remaining)
+    finally:
+      release(lk)
 
 block secondThreadCannotTakeTheLock:
   let r = setupRepo()
   var thr: Thread[string]
   createThread(thr, holder, r)
-  sleep(150)
+  doAssert holderReady.recv() == r
   var raised = false
   try:
     var mine = acquire(r, timeoutMs = 200)
     release(mine)
-  except CatchableError:
+  except NimvaultError as err:
+    doAssert err.msg == "FATAL: vault is locked by another nimvault call (waited 200 ms)"
     raised = true
-  joinThread(thr)
+  finally:
+    releaseAfterMs.send(0)
+    joinThread(thr)
   doAssert raised, "a second thread must not enter the vault while it is locked"
   var after = acquire(r, timeoutMs = 1000)
   release(after)
@@ -2109,17 +2129,23 @@ block pendingPromotionWaitsForTheLock:
   for name in ["check", "status", "get"]:
     var thr: Thread[string]
     createThread(thr, holder, r)
-    sleep(150)
-    let started = epochTime()
-    case name
-    of "check": discard checkVault(r, c)
-    of "status": discard statusReport(r, c)
-    else: doAssert get(r, f, c, allowUnsigned = true) == "promotion-under-lock"
-    let waited = epochTime() - started
-    joinThread(thr)
-    doAssert waited >= 0.4, &"{name} must wait for the vault lock (waited {waited:.2f}s)"
+    doAssert holderReady.recv() == r
+    let started = getMonoTime()
+    releaseAfterMs.send(700)
+    try:
+      case name
+      of "check": discard checkVault(r, c)
+      of "status": discard statusReport(r, c)
+      else: doAssert get(r, f, c, allowUnsigned = true) == "promotion-under-lock"
+      let waited = (getMonoTime() - started).inNanoseconds.float / 1e9
+      doAssert waited >= 0.4, &"{name} must wait for the vault lock (waited {waited:.2f}s)"
+    finally:
+      joinThread(thr)
   removeDir(r)
   echo "PASS: check, status and get wait for the vault lock"
+
+releaseAfterMs.close()
+holderReady.close()
 
 block listAndStatusVerifyRecordsBeforePendingPromotion:
   ## list/status must verify record signatures before trusting a record hash
