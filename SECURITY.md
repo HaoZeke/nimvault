@@ -19,9 +19,7 @@ The newest release on `main` receives security fixes. Check the
 
 ## Scope
 
-Report any disclosure of file names or contents without a key. Report
-any vault that can direct a write outside the project during recovery.
-
-The vault's use of encryption tools also falls within scope. This policy
-excludes defects in GnuPG itself and access to a key on an unlocked
-machine.
+Report any disclosure of file names or contents without a key and any
+write outside the project during recovery. Include problems with the
+way Nimvault calls its encryption tools. This policy excludes defects
+in GnuPG itself and access to a key on an unlocked machine.
