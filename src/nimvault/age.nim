@@ -18,7 +18,7 @@
 ## fails silently on some later morning.
 
 import std/[os, osproc, strformat, strutils]
-from ./gpg import GpgConfig, nvRaise, nvSpawn, withOwnedFd
+from ./gpg import GpgConfig, nvRaise, nvSpawn, withOwnedFd, readVaultBytes
 import ./fsat
 
 const
@@ -47,7 +47,7 @@ proc ageRecipientForIdentity*(identity: string): string =
   let p = nvSpawn(ageKeygenBinary(), @["-y"], {poUsePath})
   var secret = identity & "\n"
   let got = exchangeProcess(p, secret, -1)
-  if got.code != 0:
+  if got.code != 0 or got.writeErr != 0:
     var noise = got.output & got.err
     burnString(noise)
     nvRaise(&"FATAL: age-keygen -y failed (exit {got.code})")
@@ -91,17 +91,6 @@ proc ageEncrypt*(cfg: GpgConfig, inPath, outPath: string) =
       shredRegular(outPath)
       nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
 
-proc ageDecrypt*(cfg: GpgConfig, inPath, outPath: string) =
-  let ident = ageIdentityPath(cfg)
-  withOwnedFd(outPath, fd):
-    let p = nvSpawn(ageBinary(),
-      @["-d", "-i", ident, "--", inPath], {poUsePath})
-    var none = ""
-    let got = exchangeProcess(p, none, fd)
-    if got.code != 0 or got.writeErr != 0:
-      shredRegular(outPath)
-      nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
-
 proc ageDecryptBytesToString*(cfg: GpgConfig, cipher: string): string =
   ## Decrypt ciphertext bytes provided by the caller.
   let ident = ageIdentityPath(cfg)
@@ -110,32 +99,41 @@ proc ageDecryptBytesToString*(cfg: GpgConfig, cipher: string): string =
   # age copies plaintext out as it reads ciphertext. Writing the whole
   # buffer before reading stdout fills both pipes and the process never exits.
   var pending = cipher
-  let got = exchangeProcess(p, pending, -1)
-  if got.code != 0:
+  var got = exchangeProcess(p, pending, -1)
+  if got.code != 0 or got.writeErr != 0:
+    burnString(got.output)
+    if got.code == 0:
+      nvRaise("FATAL: age closed its input before the ciphertext was sent")
     nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
-  result = got.output
+  result = move(got.output)
 
 proc ageDecryptToString*(cfg: GpgConfig, inPath: string): string =
-  ageDecryptBytesToString(cfg, readFile(inPath))
+  ageDecryptBytesToString(cfg, readVaultBytes(inPath))
 
 ## --- detached signing over the manifest ---
+
+proc sshSigningKey*(cfg: GpgConfig): string =
+  ## The configured private key, or an error that says what is missing.
+  if cfg.signKey.len == 0:
+    nvRaise("FATAL: signer is ssh but no sign_key is configured")
+  result = expandTilde(cfg.signKey)
+  if not fileExists(result):
+    nvRaise(&"FATAL: ssh signing key not found: {result}")
 
 proc sshSign*(cfg: GpgConfig, path: string) =
   ## Write `<path>.sig`. The namespace is fixed so a signature made for this
   ## tool cannot be replayed as one made for git or anything else using the
   ## same key.
-  if cfg.signKey.len == 0:
-    nvRaise("FATAL: signer is ssh but no sign_key is configured")
-  let key = expandTilde(cfg.signKey)
-  if not fileExists(key):
-    nvRaise(&"FATAL: ssh signing key not found: {key}")
+  let key = sshSigningKey(cfg)
   # Remove any previous signature first. Both `add` and `seal` save the
   # manifest, and age encryption is non-deterministic, so the second save
   # produces different ciphertext from the first. A signature left in place
   # from the earlier save then describes content that no longer exists, and the
   # vault fails to verify while every individual command reports success.
+  # A symbolic link goes too, dangling or not: ssh-keygen would write the
+  # signature through it.
   let sigPath = path & ".sig"
-  if fileExists(sigPath):
+  if symlinkExists(sigPath) or fileExists(sigPath):
     removeFile(sigPath)
 
   # `--` keeps a path whose name is an ssh-keygen flag (`-A`, `--help`) from
@@ -178,11 +176,11 @@ proc sshVerifyPayload(cfg: GpgConfig, path, payload: string) =
       "-n", "nimvault", "-s", sig], {poUsePath})
   var body = payload
   let got = exchangeProcess(p, body, -1)
-  if got.code != 0:
+  if got.code != 0 or got.writeErr != 0:
     nvRaise(&"FATAL: signature verification failed for {path}:\n{got.output}{got.err}")
 
 proc sshVerify*(cfg: GpgConfig, path, payload: string) =
   sshVerifyPayload(cfg, path, payload)
 
 proc sshVerify*(cfg: GpgConfig, path: string) =
-  sshVerifyPayload(cfg, path, readFile(path))
+  sshVerifyPayload(cfg, path, readVaultBytes(path))

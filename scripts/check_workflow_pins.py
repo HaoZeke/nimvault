@@ -5,6 +5,7 @@ import re
 import sys
 
 USES_RE = re.compile(r"^\s*-?\s*uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)@([^\s#]+)")
+SOURCE_RE = re.compile(r"^\s*ref:\s*([^\s#]+)")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 def main() -> int:
@@ -17,6 +18,10 @@ def main() -> int:
     bad = []
     for path in files:
         for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if path.parent.name == "nim-deps" and line.lstrip().startswith("ref:"):
+                source = SOURCE_RE.match(line)
+                if not source or not SHA_RE.fullmatch(source.group(1)):
+                    bad.append(f"{path}:{lineno}: unpinned package source")
             m = USES_RE.match(line)
             if m and not SHA_RE.match(m.group(2)):
                 bad.append(f"{path}:{lineno}: {m.group(1)}@{m.group(2)}")

@@ -1,0 +1,1 @@
+An ``add`` or ``add-dir`` that fails takes its new payloads away again. They stayed under ``.vault/`` until the next ``gc``, with no record that names them.

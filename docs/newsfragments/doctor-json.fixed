@@ -1,0 +1,1 @@
+``doctor --json`` prints one object. With a problem it printed a second one that held the error.

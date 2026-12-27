@@ -1,149 +1,104 @@
-#+TITLE: Tutorial
+#+TITLE: Restore a file from a vault
 #+OPTIONS: toc:nil num:nil
 
-In this tutorial you will encrypt a secret file into a git-safe vault and
-restore it on a fresh clone. Here is the end result:
-
-#+begin_src text
-$ nimvault status
-------------------------------------------------------------------------
-  Vault status
-------------------------------------------------------------------------
-  [in-sync]   ~/.config/myapp/secrets.env
-#+end_src
-
-Your secrets are now committed as opaque GPG blobs. Clone on another machine,
-run ~nimvault unseal~, and the plaintext files reappear.
+This tutorial saves one file in a new Git repository. Move the file
+aside, restore it from the vault and compare the two copies byte for
+byte. All the example files stay in one temporary directory.
 
 * Install nimvault
 
+Use Bash, Git and GnuPG with a key that can sign and encrypt. To build
+the command with Nimble, install Nim 2.0 or later.
+
 #+begin_src bash
-# Requires Nim >= 2.0
 nimble install nimvault
 #+end_src
 
-Verify:
+Check the installed version. Run the remaining commands in the same
+shell so they share the path to the example.
 
 #+begin_src bash
 nimvault --version
-# nimvault 0.5.3
 #+end_src
 
-* Set up a test repo
+* Create a repository and choose a key
 
 #+begin_src bash
-# Create a throwaway repo to practice with
-mkdir /tmp/vault-demo && cd /tmp/vault-demo
-git init
+demo=$(mktemp -d)
+git init -q "$demo/vault"
+cd "$demo/vault"
+gpg --list-secret-keys --fingerprint
 #+end_src
 
-* Create a secret file
+Copy the full fingerprint of your key. Paste it at the prompt.
+The setting ~root = repo~ makes the stored path relative to the
+repository, so the file can move with the checkout.
 
 #+begin_src bash
-# This file will be encrypted into the vault
-mkdir -p ~/.config/myapp
-echo "DB_PASSWORD=hunter2" > ~/.config/myapp/secrets.env
+read -r -p 'Key fingerprint: ' recipient
+nimvault init --recipient "$recipient"
+printf 'root = repo\n' >> .vault/config
 #+end_src
 
-* Configure the vault recipient
+* Add a file
 
 #+begin_src bash
-# Find your GPG key ID
-gpg --list-keys --keyid-format long
-# pub   rsa4096/9CCCE36402CB49A6 2024-01-01 [SC]
-#                ^^^^^^^^^^^^^^^^ copy this
-
-# Tell nimvault which key to encrypt to
-mkdir -p .vault
-echo "recipient = 9CCCE36402CB49A6" > .vault/config
-# ^ replace with YOUR key ID
-#+end_src
-
-* Add the file to the vault
-
-#+begin_src bash
-nimvault add ~/.config/myapp/secrets.env
-# Added:
-#   id:   7f3a2b1c9e4d8f06
-#   path: ~/.config/myapp/secrets.env
-#   blob: .vault/7f3a2b1c9e4d8f06.gpg
-#+end_src
-
-The file path is stored with =~/= so it works on any machine. The ID is a
-random 16-char hex string.
-
-* Seal the vault
-
-#+begin_src bash
+printf 'colour=blue\n' > example.env
+nimvault add example.env
+git check-ignore example.env
 nimvault seal
-# Encrypting ~/.config/myapp/secrets.env
-# Sealed 1 file(s).
-#+end_src
-
-* Commit
-
-#+begin_src bash
-git add .vault/
-git commit -m "vault: add myapp secrets"
-#+end_src
-
-Only encrypted material is committed: the blobs, the signed manifest, and the
-data-key file that lets a second machine be added without re-encrypting
-everything. The original filename (~secrets.env~) never appears in git history.
-
-* Check status
-
-#+begin_src bash
 nimvault status
-# [in-sync]   ~/.config/myapp/secrets.env
 #+end_src
 
-~status~ compares the plaintext on this machine against the manifest. To check
-the vault itself is intact, use ~check~. It compares payload blobs to the
-digests in records this identity can open, reports how many records it could
-not open, and does not decrypt the payloads. The digests are stored in the
-encrypted records:
+~add~ encrypts the file and records the current settings. With the same
+settings and file content, ~seal~ has nothing to write. The status
+line for ~example.env~ should say ~[in-sync]~.
+
+* Save the vault
 
 #+begin_src bash
+git add .vault/ .gitignore
+git diff --cached --name-only
+#+end_src
+
+Inspect the list before committing. It should include ~.gitignore~
+and files under ~.vault/~. The ignore line names ~example.env~.
+The file itself stays outside the commit.
+
+#+begin_src bash
+git commit -m "chore(vault): save the example"
 nimvault check
-# 1 entries consistent with the manifest.
 #+end_src
 
-* Simulate a fresh checkout
+The commit includes an encrypted record in ~.vault/e/~. Each record
+lists the path, the data key and the payload digest. A writer can wrap
+the record for a new recipient and keep the same payload.
+~check~ compares each payload with the digest in its record. The
+recipient in ~.vault/config~ and the random identifiers and hashes
+in ~.vault/blob-index~ remain visible in Git.
+
+* Restore and compare
+
+Keep a copy outside the repository. The first status check should
+show ~[missing]~. With one entry, ~unseal~ restores just that file.
 
 #+begin_src bash
-# Delete the plaintext to simulate a new machine
-rm ~/.config/myapp/secrets.env
-
+mv example.env "$demo/original"
 nimvault status
-# [missing]   ~/.config/myapp/secrets.env
-
-# Restore from the vault
 nimvault unseal
-# Unsealing ~/.config/myapp/secrets.env
-# Unsealed 1 file(s).
-
-# Verify the file is back (permissions: 600)
-cat ~/.config/myapp/secrets.env
-# DB_PASSWORD=hunter2
-
-ls -la ~/.config/myapp/secrets.env
-# -rw------- 1 user user ... secrets.env
+cmp "$demo/original" example.env
+nimvault status
 #+end_src
 
-* Clean up
+~cmp~ prints nothing when the files match. The final status should
+show ~[in-sync]~. Run ~git status --short~ to confirm the restored
+file stays outside the index.
 
-#+begin_src bash
-# Remove the demo repo and test file
-rm -rf /tmp/vault-demo
-rm ~/.config/myapp/secrets.env
-rmdir ~/.config/myapp 2>/dev/null
-#+end_src
+* Read more
 
-* Next steps
-
-- [[file:tutorials/directory-support.org][Encrypting directories]] -- add entire directories with ~add-dir~
-- [[file:howto/chezmoi.org][chezmoi integration]] -- use nimvault to encrypt dotfiles secrets
-- [[file:reference/cli.org][CLI reference]] -- all commands and flags
-- [[file:reference/config.org][Configuration]] -- recipient resolution chain
-- [[file:reference/manifest.org][Manifest format]] -- how the encrypted index works
+- [[file:tutorials/directory-support.org][Encrypt a directory]] with ~add-dir~.
+- [[file:howto/chezmoi.org][Manage files with chezmoi]].
+- [[file:howto/vault-log.org][Start a signed vault log]] and check its history.
+- [[file:reference/cli.org][Look up a command or flag]].
+- [[file:reference/config.org][Set the recipient and the root directory]].
+- [[file:reference/manifest.org][Read about the manifest format]].

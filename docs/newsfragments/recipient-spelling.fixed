@@ -1,0 +1,1 @@
+The recipient counts as ``.vault/config`` spells it, also where ``--recipient`` or ``NIMVAULT_GPG_RECIPIENT`` names the same key another way, and so does ``identity`` with ``NIMVAULT_AGE_IDENTITY``. A machine with another spelling took the settings for changed and sealed the whole vault again, and so did the next machine after it.

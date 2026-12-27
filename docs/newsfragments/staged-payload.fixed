@@ -1,0 +1,2 @@
+``seal`` records the hash of the bytes the encryption process wrote.
+It stops if the staged file differs from those bytes.

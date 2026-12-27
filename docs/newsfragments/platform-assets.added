@@ -1,0 +1,2 @@
+Each platform runs its own binary and checks the version, file access,
+locking and pipes before upload.

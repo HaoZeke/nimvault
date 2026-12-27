@@ -1,0 +1,1 @@
+Two machines that add the same file leave two entries for one path after a merge. ``seal``, ``unseal``, ``get`` and ``mv`` refuse such a path, ``check`` reports it, and ``rm`` takes both entries out. ``unseal`` wrote one over the other, and ``get`` took the first.

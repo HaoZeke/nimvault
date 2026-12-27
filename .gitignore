@@ -43,10 +43,8 @@ Thumbs.db
 
 # Test artifacts
 tests/tmp/
-tests/tmanifest
-tests/tgpg
-tests/tcommands
-tests/tpatterns
+tests/t*
+!tests/t*.nim
 
 # Generated
 README.md

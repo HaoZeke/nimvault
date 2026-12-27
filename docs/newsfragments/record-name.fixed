@@ -1,0 +1,1 @@
+A record counts only under the name of its entry. One under another name is a copy: ``check`` reports it, and ``unseal`` refuses when an entry has such a copy and no record of its own. The signature verifies whatever the file is called, so an old record saved under a new name loaded as one more entry.

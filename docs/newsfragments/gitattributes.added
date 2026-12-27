@@ -1,0 +1,1 @@
+``nimvault init`` writes ``.vault/.gitattributes``, which keeps git from converting line ends in the files under ``.vault/``.

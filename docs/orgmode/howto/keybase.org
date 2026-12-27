@@ -116,7 +116,7 @@ keybase pgp export --secret | gpg --import
 # 3. Also export the public half
 keybase pgp export | gpg --import
 
-# 4. Set trust level to ultimate (required for encryption without prompts)
+# 4. Optional: set the trust level to ultimate, for gpg commands of your own
 gpg --edit-key YOUR_KEY_FINGERPRINT
 # At the gpg> prompt: trust -> 5 (ultimate) -> quit
 #+end_src
@@ -125,6 +125,7 @@ Replace =YOUR_KEY_FINGERPRINT= with the full fingerprint shown by
 ~keybase pgp list~, e.g. ~74B1F67D8E43A94A755407689CCCE36402CB49A6~.
 
 After this, ~nimvault unseal~ works immediately because GPG has the private key.
+nimvault names its recipients exactly and does not look at the trust level.
 
 * Complete workflow
 
@@ -134,7 +135,6 @@ A typical cross-machine workflow combining Keybase and nimvault:
 # Machine A: add secrets and push
 cd ~/dotfiles
 nimvault add ~/.config/secret/tokens.json
-nimvault seal
 git add .vault/ && git commit -m "vault: add tokens"
 git push
 
@@ -142,7 +142,6 @@ git push
 keybase login
 keybase pgp export --secret | gpg --import
 keybase pgp export | gpg --import
-gpg --edit-key 74B1F67D8E43A94A  # trust -> 5 -> quit
 
 cd ~/dotfiles
 git pull
@@ -157,12 +156,11 @@ After provisioning, verify everything works:
 #+begin_src bash
 # GPG key is present with secret material
 gpg --list-secret-keys --keyid-format long
-# Should show your key with [ultimate] trust
 
 # nimvault can read the manifest
 nimvault list
 
-# Encrypted blobs can be decrypted
+# The files on disk are what the vault holds
 nimvault status
 # All entries should show [in-sync] or [missing] (if not yet unsealed)
 #+end_src

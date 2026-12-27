@@ -28,8 +28,11 @@ mkrst = { cmd = "emacs --batch --load export.el", cwd = "docs" }
 sphinxbld = { cmd = "sphinx-build docs/source/ docs/build", depends-on = [
   "mkrst",
 ] }
-nimdoc = { cmd = "nim doc --project --index:on --outdir:docs/build/apidoc src/nimvault.nim" }
-docbld = { depends-on = ["sphinxbld", "nimdoc"] }
+nimdoc = { cmd = "nim doc --project --index:on --outdir:docs/build/apidoc --path:src src/nimvault.nim" }
+docbld = { cmd = "python docs/nimdoc_readers.py", depends-on = [
+  "sphinxbld",
+  "nimdoc",
+] }
 docdel = { cmd = "rm -rf build source/*.rst", cwd = "docs" }
 
 [environments]

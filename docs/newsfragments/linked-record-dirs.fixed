@@ -1,0 +1,1 @@
+``.vault/e`` or ``.vault/a`` as a symbolic link is refused with exit code 2. With ``a`` linked to ``e``, dropping an unsigned fragment removed the signed record.
