@@ -18,6 +18,8 @@ type
     ## cover every blob.
     backend*: string        ## "gpg" (default) | "age"
     identity*: string       ## age identity file; required when backend is age
+    configuredRecipient*: string  ## `recipient` as `.vault/config` has it
+    configuredIdentity*: string   ## `identity` as `.vault/config` has it
     signer*: string         ## "gpg" (default) | "ssh" | "none"
     signKey*: string        ## ssh private key used to sign the manifest
     allowedSigners*: string ## ssh allowed-signers file used to verify it
@@ -31,6 +33,32 @@ proc nvRaise*(msg: string, code = 1) =
   let e = newException(NimvaultError, msg)
   e.code = if code <= 0: 1 else: code
   raise e
+
+proc openVaultInput(path: string): File =
+  let fd = vaultInputFd(path)
+  if fd < 0:
+    nvRaise(&"FATAL: non-regular vault file or unreadable path: {path.escape()}", 2)
+  if not open(result, fd, fmRead):
+    discard posix.close(fd)
+    nvRaise(&"FATAL: cannot read vault file: {path.escape()}")
+
+proc readVaultBytes*(path: string): string =
+  ## Only the checked descriptor supplies bytes, even if its name moves.
+  let file = openVaultInput(path)
+  defer: file.close()
+  file.readAll()
+
+iterator recordPaths*(dir: string): string =
+  ## A claimed record or fragment that cannot be read is never an absent row.
+  for kind, path in walkDir(dir):
+    if path.endsWith(".age") or path.endsWith(".gpg"):
+      if kind != pcFile:
+        nvRaise(&"FATAL: non-regular record file: {path.escape()}", 2)
+      let fd = vaultInputFd(path)
+      if fd < 0:
+        nvRaise(&"FATAL: non-regular record file or unreadable path: {path.escape()}", 2)
+      discard posix.close(fd)
+      yield path
 
 proc scrubbedEnvKey(key: string): bool =
   ## Dynamic linker and proxychains knobs. A static nimvault ignores
@@ -52,50 +80,43 @@ proc nvSpawn*(command: string, args: openArray[string],
   ## `startProcess` with the loader/proxychains variables removed.
   startProcess(command, args = args, env = childEnv(), options = options)
 
-proc prepareOwnedFile*(path: string) =
-  ## Make `path` a regular file mode 0600. A symlink already there is removed
-  ## and not followed, so a backend's `-o path` cannot be aimed at an inode
-  ## a malicious checkout planted (for example `.vault/manifest.gpg.tmp`).
+proc openOwnedOutput*(path: string): cint =
+  ## Check and restrict the opened file before any write. Never open an
+  ## output again by name between the check and the child's first byte.
   if path.len == 0 or '\0' in path:
     nvRaise("FATAL: invalid output path")
-  if symlinkExists(path):
-    removeFile(path)
-  when defined(windows):
-    var fd = openOwnedWrite(path)
-    if fd < 0:
-      nvRaise(&"FATAL: refusing to write {path}")
-  else:
-    var fd = posix.open(path.cstring,
-      posix.O_WRONLY or posix.O_CREAT or posix.O_EXCL or posix.O_CLOEXEC or
-      ONoFollow, 0o600.Mode)
-    if fd < 0 and posix.errno == posix.EEXIST:
-      fd = posix.open(path.cstring,
-        posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-    if fd < 0:
-      nvRaise(&"FATAL: refusing to write {path}")
-    var st: Stat
-    if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode) or
-       posix.fchmod(fd, 0o600.Mode) != 0:
-      discard posix.close(fd)
-      nvRaise(&"FATAL: refusing to write {path}")
-  discard posix.close(fd)
+  result = privateOutput(path)
+  if result < 0:
+    nvRaise(&"FATAL: refusing to write {path}")
+
+proc copyVaultFile*(src, dest: string) =
+  ## Keep the opened input until EOF. A name change cannot change the stream.
+  let input = openVaultInput(src)
+  defer: input.close()
+  let fd = openOwnedOutput(dest)
+  var error: cint = 0
+  try:
+    var buf: array[65536, byte]
+    while true:
+      let n = input.readBuffer(addr buf[0], buf.len)
+      if n == 0: break
+      error = writeAll(fd, addr buf[0], n)
+      if error != 0: break
+  finally:
+    if posix.close(fd) != 0 and error == 0:
+      error = posix.errno
+  if error != 0:
+    nvRaise(&"FATAL: cannot copy {src.escape()}: {osErrorMsg(OSErrorCode(error))}")
+
+proc prepareOwnedFile*(path: string) =
+  ## Reserve a private regular file for a backend that needs an output name.
+  let fd = openOwnedOutput(path)
+  if posix.close(fd) != 0:
+    nvRaise(&"FATAL: cannot close {path}")
 
 template withOwnedFd*(path: string, fd: untyped, body: untyped) =
-  ## `fd` is the regular file `prepareOwnedFile` just created. The child is
-  ## not given `path`, so it cannot follow a symlink swapped in afterwards.
-  prepareOwnedFile(path)
-  when defined(windows):
-    let fd = openNoFollowWrite(path)
-  else:
-    let fd = posix.open(path.cstring,
-      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
-    nvRaise("FATAL: refusing to write " & path)
-  block:
-    var st: Stat
-    if posix.fstat(fd, st) != 0 or not posix.S_ISREG(st.st_mode):
-      discard posix.close(fd)
-      nvRaise("FATAL: refusing to write " & path)
+  ## Keep the verified descriptor for the entire operation.
+  let fd = openOwnedOutput(path)
   try:
     body
   finally:
@@ -215,24 +236,22 @@ proc parseVaultConfig(configFile: string): VaultConfigFile =
         continue
       if '\n' in val or '\r' in val:
         nvRaise(&"FATAL: {key} in .vault/config must be a single line")
+      template only(field: untyped) =
+        ## Of two lines that differ, a reader of the file sees the first and
+        ## the program would use the last: `signer = gpg` at the top and
+        ## `signer = none` further down.
+        if field.len > 0 and field != val:
+          nvRaise("FATAL: .vault/config has more than one " & key & " line")
+        field = val
       case key
-      of "recipient":
-        if result.recipient.len > 0 and result.recipient != val:
-          nvRaise("FATAL: .vault/config has more than one recipient line")
-        result.recipient = val
-      of "root":
-        if result.root.len > 0 and result.root != val:
-          nvRaise("FATAL: .vault/config has more than one root line")
-        result.root = val
-      of "backend":
-        if result.backend.len > 0 and result.backend != val:
-          nvRaise("FATAL: .vault/config has more than one backend line")
-        result.backend = val
-      of "identity": result.identity = val
-      of "signer": result.signer = val
-      of "sign_key": result.signKey = val
-      of "allowed_signers": result.allowedSigners = val
-      of "signer_identity": result.signerIdentity = val
+      of "recipient": only(result.recipient)
+      of "root": only(result.root)
+      of "backend": only(result.backend)
+      of "identity": only(result.identity)
+      of "signer": only(result.signer)
+      of "sign_key": only(result.signKey)
+      of "allowed_signers": only(result.allowedSigners)
+      of "signer_identity": only(result.signerIdentity)
       of "wrap": result.wraps.add(val)
       else: discard
 
@@ -288,6 +307,8 @@ proc initGpgConfig*(cliRecipient: string, repo: string): GpgConfig =
     recipient: recipient,
     root: root,
     configuredRoot: c.root,
+    configuredRecipient: c.recipient,
+    configuredIdentity: c.identity,
     backend: backend,
     identity: identity,
     signer: signer,
@@ -422,6 +443,11 @@ proc signerFingerprints*(specs: seq[string], secretOnly = false): seq[string] =
   ## of `specs` names. Email specs are exact (`<addr>`), and key IDs or
   ## fingerprints are exact hex matches against the primary key or a subkey;
   ## a vault may name the encryption subkey it is sealed to.
+  ##
+  ## Anybody can bind the public part of somebody else's key to a certificate
+  ## of their own as an encryption subkey. A hex spec therefore names the
+  ## certificate whose primary key it is when there is one, and a subkey that
+  ## several certificates carry names none of them.
   for raw in specs:
     let s = raw.strip()
     if s.len == 0 or s[0] == '-' or '\n' in s or '\r' in s or '\0' in s:
@@ -438,18 +464,46 @@ proc signerFingerprints*(specs: seq[string], secretOnly = false): seq[string] =
     var none = ""
     let got = exchangeProcess(p, none, -1)
     let listing = got.output & got.err
+    var named, bySubkey: seq[string] = @[]
     for key in parseListedKeys(listing):
       let fpr = normalizeHexSpec(if key.fpr.len > 0: key.fpr else: key.keyId)
-      let ok =
-        if email.len > 0:
-          key.emails.anyIt(it == email)
-        else:
-          hexNames(hex, (key.keyId, key.fpr)) or key.subkeys.anyIt(hexNames(hex, it))
-      if ok and fpr.len > 0 and fpr notin result:
+      if fpr.len == 0:
+        continue
+      if email.len > 0:
+        if email in key.emails:
+          named.add(fpr)
+      elif hexNames(hex, (key.keyId, key.fpr)):
+        named.add(fpr)
+      elif key.subkeys.anyIt(hexNames(hex, it)):
+        bySubkey.add(fpr)
+    if named.len == 0:
+      if bySubkey.len > 1:
+        nvRaise(&"FATAL: {s} is a subkey of {bySubkey.len} keys in this " &
+                "keyring.\n  Name the fingerprint of the primary key in " &
+                ".vault/config: " & bySubkey.join(" or "))
+      named = bySubkey
+    for fpr in named:
+      if fpr notin result:
         result.add(fpr)
 
 proc vaultSigners*(cfg: GpgConfig): seq[string] =
   signerFingerprints(vaultSignerSpecs(cfg))
+
+var respelled {.threadvar.}: tuple[configured, given: string, same: bool]
+
+proc settledRecipient*(cfg: GpgConfig): string =
+  ## The recipient as `.vault/config` spells it, also where a flag or the
+  ## environment names the same key another way. Two machines with two
+  ## spellings of one key would otherwise each take the records the other
+  ## wrote for ones sealed to somebody else, and write them all again.
+  let known = cfg.configuredRecipient
+  if known.len == 0 or known == cfg.recipient or cfg.backend == "age":
+    return cfg.recipient
+  if respelled.configured != known or respelled.given != cfg.recipient:
+    let keys = signerFingerprints(@[known])
+    respelled = (known, cfg.recipient,
+                 keys.len > 0 and keys == signerFingerprints(@[cfg.recipient]))
+  if respelled.same: known else: cfg.recipient
 
 proc exactKeySpec(s: string): bool =
   ## An email address, key ID or fingerprint. gpg matches any other string
@@ -521,13 +575,16 @@ proc gpgSignerProblem*(status, path: string, allowed: seq[string]): string =
 
 proc gpgEncrypt*(cfg: GpgConfig, inPath, outPath: string) =
   ## Encrypt and sign a file using GPG with the configured recipient.
+  ##
+  ## Without `--no-auto-key-locate` gpg looks up the key of an address it does
+  ## not have at the address's own domain, and takes what it finds there.
   if cfg.recipient.len == 0 or cfg.recipient[0] == '-' or
      '\n' in cfg.recipient or '\r' in cfg.recipient or '\0' in cfg.recipient:
     nvRaise("FATAL: invalid recipient")
   let signer = signingKey(cfg)
   var args = @[
     "--batch", "--yes", "--quiet", "--no-options", "--no-encrypt-to",
-    "--trust-model", "always",
+    "--trust-model", "always", "--no-auto-key-locate",
     "--local-user", signer,
     "--sign", "-e", "--recipient=" & cfg.recipient,
     "--set-filename", "", "-o", "-", "--", inPath]
@@ -631,11 +688,11 @@ proc gpgDecrypt*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
   var writeErr = 0
   withOwnedFd(outPath, fd):
     for attempt in 1 .. gpgDecryptAttempts:
-      if posix.lseek(fd, 0, SEEK_SET) < 0 or posix.ftruncate(fd, 0) != 0:
+      if not resetFile(fd):
         nvRaise(&"FATAL: cannot reset {outPath}")
       var args = @[
         "--batch", "--yes", "--quiet", "--status-fd", "2",
-        "-d", "-o", "-", "--", inPath]
+        "--no-auto-key-retrieve", "-d", "-o", "-", "--", inPath]
       pinentryInsert(args)
       let p = nvSpawn("gpg", args, {poUsePath})
       var none = ""
@@ -653,13 +710,18 @@ proc gpgDecrypt*(cfg: GpgConfig, inPath, outPath: string, verifySig = false) =
     nvRaise(&"FATAL: gpg decrypt failed writing {outPath}")
 
 proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
-                         checkPresent = false): string =
+                         checkPresent = false, limit = 0): string =
+  ## `limit` is the most bytes gpg may write, 0 for no limit. OpenPGP
+  ## compresses, so a small file can decrypt to any size.
   let allowed = if verifySig or checkPresent: vaultSigners(cfg) else: @[]
   var status = ""
   var code = 0
   for attempt in 1 .. gpgDecryptAttempts:
-    var args = @[
-      "--batch", "--yes", "--quiet", "--status-fd", "2", "-d", "-o", "-", "--", inPath]
+    var args = @["--batch", "--yes", "--quiet", "--status-fd", "2",
+                 "--no-auto-key-retrieve"]
+    if limit > 0:
+      args.add(@["--max-output", $limit])
+    args.add(@["-d", "-o", "-", "--", inPath])
     pinentryInsert(args)
     let p = nvSpawn("gpg", args, {poUsePath})
     var none = ""
@@ -675,6 +737,46 @@ proc gpgDecryptToString*(cfg: GpgConfig, inPath: string, verifySig = false,
     burnString(result)
     nvRaise(problem, gpgFailureCode(status))
 
+proc gpgDetachSign*(cfg: GpgConfig, inPath: string): string =
+  ## A binary detached signature over the file at `inPath`, made by a key
+  ## this vault allows to sign. The vault log signs its checkpoints this way:
+  ## they are plaintext, so there is no encryption for the signature to ride.
+  let signer = signingKey(cfg)
+  var args = @[
+    "--batch", "--yes", "--quiet", "--no-options",
+    "--local-user", signer,
+    "--detach-sign", "-o", "-", "--", inPath]
+  pinentryInsert(args)
+  let p = nvSpawn("gpg", args, {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  if got.code != 0 or got.output.len == 0:
+    nvRaise(&"FATAL: gpg sign failed (exit {got.code}):\n{got.err}",
+            gpgFailureCode(got.err))
+  got.output
+
+proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
+  ## Raise unless `sigPath` is a good signature over `dataPath` from a key
+  ## `cfg` names. `what` is how the message calls the signed thing.
+  ##
+  ## The keys are looked up before gpg reads the signature: a signature can
+  ## carry a key, and a gpg set up to import it would make that key one of an
+  ## address the config names.
+  let allowed = vaultSigners(cfg)
+  let args = @[
+    "--batch", "--quiet", "--status-fd", "2", "--no-auto-key-retrieve",
+    "--verify", "--", sigPath, dataPath]
+  let p = nvSpawn("gpg", args, {poUsePath})
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  let status = got.err
+  if got.code != 0 or gpgStatusHas(status, "BADSIG") or
+     gpgStatusHas(status, "ERRSIG") or not gpgStatusHas(status, "GOODSIG"):
+    nvRaise(&"FATAL: signature verification failed for {what}", 2)
+  let problem = gpgSignerProblem(status, what, allowed)
+  if problem.len > 0:
+    nvRaise(problem, 2)
+
 proc gpgParallelism*(): int =
   let raw = getEnv("NIMVAULT_GPG_PARALLEL")
   if raw.len == 0:
@@ -686,13 +788,11 @@ proc gpgParallelism*(): int =
   if result < 1: result = 1
   if result > 64: result = 64
 
-proc sha256sum*(path: string): string =
-  const chunk = 1024 * 1024
+proc streamDigest(f: File): string =
   var ctx = initSha_256()
-  var f: File
-  if not open(f, path, fmRead):
-    nvRaise(&"FATAL: cannot open for hashing: {path}")
-  defer: f.close()
+  # Most files here are records of under a kilobyte, so the buffer is no
+  # larger than the file.
+  let chunk = clamp(getFileSize(f), 4096, 1024 * 1024).int
   var buf = newString(chunk)
   while true:
     let n = f.readBuffer(addr buf[0], chunk)
@@ -707,6 +807,18 @@ proc sha256sum*(path: string): string =
     result.add toHex(int(d[i]), 2)
   result = result.toLowerAscii()
 
+proc sha256sum*(path: string): string =
+  var f: File
+  if not open(f, path, fmRead):
+    nvRaise(&"FATAL: cannot open for hashing: {path}")
+  defer: f.close()
+  streamDigest(f)
+
+proc vaultDigest*(path: string): string =
+  let f = openVaultInput(path)
+  defer: f.close()
+  streamDigest(f)
+
 proc sha256sumBytes*(data: string): string =
   var ctx = initSha_256()
   ctx.update(data)
@@ -714,3 +826,26 @@ proc sha256sumBytes*(data: string): string =
   for i in 0 ..< d.len:
     result.add toHex(int(d[i]), 2)
   result = result.toLowerAscii()
+
+proc trustSettings*(repo: string): seq[tuple[name, value: string]] =
+  ## The settings of `.vault/config` that decide who can read the vault, whose
+  ## signature counts and where plaintext goes. The file is plain text that
+  ## anybody who can push can edit, so a checkout with a vault log remembers
+  ## them (see `vaultlog`). Only the file is read: a flag or an environment
+  ## variable is the choice of whoever runs the command.
+  ##
+  ## `sign_key` is left out: it names a private key on this machine, and a
+  ## signature by the wrong one does not verify. For an ssh signer the keys in
+  ## the allowed-signers file count as well as its name.
+  let c = parseVaultConfig(repo / ".vault" / "config")
+  var allowed = c.allowedSigners
+  if allowed.len > 0 and (c.signer == "ssh" or
+                          (c.signer.len == 0 and c.backend == "age")):
+    let list = if allowed.startsWith("~/"): getHomeDir() / allowed[2 .. ^1]
+               else: allowed
+    allowed.add("\n" & (if fileExists(list): sha256sum(list) else: "missing"))
+  for (name, value) in {"backend": c.backend, "recipient": c.recipient,
+                        "wrap": c.wraps.join("\n"), "identity": c.identity,
+                        "signer": c.signer, "allowed_signers": allowed,
+                        "signer_identity": c.signerIdentity, "root": c.root}:
+    result.add((name, value))

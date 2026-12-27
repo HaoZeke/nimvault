@@ -1,0 +1,1 @@
+``who`` with no path verifies the records, and marks an unsigned fragment: ``unsigned`` in a fourth column, and ``signed`` in the JSON. It listed a fragment like any entry.

@@ -1,9 +1,11 @@
 ## Vault manifest operations: entry types, load/save, ID generation.
 
-import std/[os, strutils, strformat, sysrand, tables, sets, algorithm]
+import std/[os, strutils, strformat, sysrand, tables, sets, sequtils, algorithm,
+            options]
 import ./gpg
 import ./crypto
 import ./dek
+from ./tlog import shown
 
 type
   EntryKind* = enum
@@ -36,6 +38,13 @@ const AppendDirName* = "a"
   ## required, unless that load was asked to adopt them. The same id or path
   ## in `e/` always wins.
 const EntryHeader* = "# vault-entry-v7"
+const WrapHeader* = "# vault-wrap"
+  ## In a record: `wrapKey` of the settings it was sealed under. Every reader
+  ## skips it as a comment.
+const PartialHeader* = "# vault-unwrapped"
+  ## In the stub: some record that does not state its settings may be older
+  ## than the seal key says. The machine that changed the settings could not
+  ## open it.
 const BlobIndexName* = "blob-index"
 const BlobIndexHeader* = "# nimvault-blob-index-v1"
 const DigestHeader* = "# nimvault-digests-v1"
@@ -46,6 +55,15 @@ proc genId*(): string =
   doAssert urandom(buf)
   for b in buf:
     result.add(b.toHex(2).toLowerAscii())
+
+proc isId*(s: string): bool =
+  ## What `genId` returns. An id names files, so nothing else is one.
+  if s.len != 16:
+    return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}:
+      return false
+  true
 
 proc expandHome*(p: string): string =
   ## Expand ~ to $HOME in path strings.
@@ -68,49 +86,65 @@ proc storePath*(cfg: GpgConfig, absPath: string, repo: string): string =
   ## When cfg.root is set, stores relative to root.
   ## Otherwise, stores with ~/ prefix if under HOME.
   if cfg.root.len > 0:
-    relativePath(absPath, cfg.root)
+    relativePath(absPath, cfg.root, '/')
   elif absPath.startsWith(getHomeDir()):
-    "~/" & relativePath(absPath, getHomeDir())
+    "~/" & relativePath(absPath, getHomeDir(), '/')
   else:
     absPath
 
 proc isPathSafe*(cfg: GpgConfig, manifestPath: string): bool =
   ## Validate that a manifest path resolves within expected boundaries.
   ## Returns false for directory traversal attempts (e.g. ../../etc/passwd).
-  let resolved = normalizedPath(resolvePath(cfg, manifestPath))
-  if cfg.root.len > 0:
-    let root = normalizedPath(cfg.root)
-    resolved == root or resolved.startsWith(root & "/")
-  elif ".." in manifestPath.split('/'):
-    # No root bounds the result, so nothing short of the raw components can
-    # tell a deliberate absolute path from one that climbs out of it.
-    false
-  elif manifestPath.startsWith("~/"):
-    let home = normalizedPath(getHomeDir()).strip(leading = false, trailing = true, chars = {'/'})
-    resolved.startsWith(home & "/")
+  when defined(windows):
+    # A drive name is valid only on an explicit absolute path. A colon in a
+    # component names a separate stream even if the path looks contained.
+    let name = manifestPath.replace('\\', '/')
+    if name.len == 0 or '\0' in name or ".." in name.split('/'): return false
+    if name.isAbsolute:
+      return cfg.root.len == 0 and name.len >= 3 and
+        name[0].isAlphaAscii and name[1 .. 2] == ":/" and name.find(':', 2) < 0
+    if ':' in name or name.startsWith("/"): return false
+    let base = if cfg.root.len > 0: cfg.root else: getHomeDir()
+    if cfg.root.len == 0 and not name.startsWith("~/"): return false
+    let rel = relativePath(resolvePath(cfg, name), base, '/')
+    rel.len > 0 and not rel.isAbsolute and rel != ".." and not rel.startsWith("../")
   else:
-    true  # absolute paths: user explicitly provided, their responsibility
+    let resolved = normalizedPath(resolvePath(cfg, manifestPath))
+    if cfg.root.len > 0:
+      let root = normalizedPath(cfg.root)
+      resolved == root or resolved.startsWith(root & "/")
+    elif ".." in manifestPath.split('/'):
+      # No root bounds the result, so nothing short of the raw components can
+      # tell a deliberate absolute path from one that climbs out of it.
+      false
+    elif manifestPath.startsWith("~/"):
+      let home = normalizedPath(getHomeDir()).strip(leading = false, trailing = true, chars = {'/'})
+      resolved.startsWith(home & "/")
+    else:
+      true  # absolute paths: user explicitly provided, their responsibility
 
 proc vaultDir*(repo: string): string =
   ## Path to the .vault directory within a repo.
   repo / ".vault"
 
+proc realDir(path: string): string =
+  ## `path`, unless a symbolic link sits there. A commit can add `a` as a
+  ## link to `e`, and dropping a fragment then removes a signed record.
+  if symlinkExists(path):
+    nvRaise(&"FATAL: {path} is a symbolic link; it has to be a directory", 2)
+  path
+
 proc entryDir*(repo: string): string =
-  vaultDir(repo) / EntryDirName
+  realDir(vaultDir(repo) / EntryDirName)
 
 proc appendDir*(repo: string): string =
-  vaultDir(repo) / AppendDirName
+  realDir(vaultDir(repo) / AppendDirName)
 
 proc dirHasCipher(dir: string): bool =
   if not dirExists(dir):
     return false
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if name.endsWith(".gpg") or name.endsWith(".age"):
-      return true
-  false
+  for path in recordPaths(dir):
+    return true
 
 proc hasSplitEntries*(repo: string): bool =
   dirHasCipher(entryDir(repo))
@@ -136,15 +170,8 @@ proc cipherIds(dir: string): HashSet[string] =
   result = initHashSet[string]()
   if not dirExists(dir):
     return
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if name.endsWith(".sig"):
-      continue
-    if not (name.endsWith(".gpg") or name.endsWith(".age")):
-      continue
-    result.incl(name.rsplit('.', maxsplit = 1)[0])
+  for path in recordPaths(dir):
+    result.incl(path.splitFile.name)
 
 proc splitRecordIds*(repo: string): HashSet[string] =
   cipherIds(entryDir(repo))
@@ -157,10 +184,9 @@ proc dropEntryRecord*(repo: string, cfg: GpgConfig, id: string) =
   let path = findEntryFile(repo, cfg, id)
   if path.len == 0:
     return
-  removeFile(path)
-  let sig = path & ".sig"
-  if fileExists(sig):
-    removeFile(sig)
+  removeNoted(path)
+  removeNoted(path & ".sig")
+  syncParentDir(path)
 
 proc appendFile*(repo: string, cfg: GpgConfig, id: string): string =
   appendDir(repo) / (id & cfg.blobExt)
@@ -180,51 +206,82 @@ proc dropAppendRecord*(repo: string, cfg: GpgConfig, id: string) =
   let path = findAppendFile(repo, cfg, id)
   if path.len == 0:
     return
-  removeFile(path)
-  let sig = path & ".sig"
-  if fileExists(sig):
-    removeFile(sig)
+  removeNoted(path)
+  removeNoted(path & ".sig")
+  syncParentDir(path)
 
 proc sealKey*(cfg: GpgConfig): string =
-  ## Fingerprint of everything that decides what a blob is encrypted to.
+  ## Fingerprint of everything that decides what a vault is encrypted to.
   ##
   ## `seal` may only skip a file whose plaintext is unchanged; that is sound
   ## for content, and wrong the moment the recipient, backend or signer moves,
-  ## because then unchanged plaintext still owes a fresh blob under the new
-  ## key. Recording this alongside the entries turns a key rotation into a
-  ## full re-seal instead of a vault half-sealed to a key that is gone.
+  ## because then an unchanged file still owes a fresh record, or a fresh
+  ## payload where that names the recipient itself. The stub records this key,
+  ## and it speaks for each entry whose record does not state its own
+  ## `wrapKey`.
+  ##
+  ## The recipient and the identity count as `.vault/config` has them, so a
+  ## machine that overrides their spelling does not look like a new recipient.
   let backend = if cfg.backend.len > 0: cfg.backend else: "gpg"
+  let identity = if cfg.configuredIdentity.len > 0: cfg.configuredIdentity
+                 else: cfg.identity
   sha256sumBytes(
-    backend & "\n" & cfg.recipient & "\n" & cfg.identity & "\n" &
+    backend & "\n" & settledRecipient(cfg) & "\n" & identity & "\n" &
     cfg.effectiveSigner & "\n" & cfg.signKey & "\n" & cfg.allowedSigners & "\n" &
     cfg.signerIdentity & "\n" & cfg.wraps.join("\n"))
 
-proc parseEntryPlain(plain: string): tuple[ok: bool, entry: VaultEntry, dek: string] =
-  var got = false
+proc wrapKey*(cfg: GpgConfig, path: string): string =
+  ## Fingerprint of what the record of `path` is sealed to: the recipients the
+  ## wrap rules give that one path, the backend, and the key that signs.
+  ## `sealKey` moves with every rule; this moves only for the entries a change
+  ## concerns. What only verifies a signature (`allowed_signers`,
+  ## `signer_identity`) is no part of a record, so it is not in here.
+  let backend = if cfg.backend.len > 0: cfg.backend else: "gpg"
+  let settled = settledRecipient(cfg)
+  let group = groupId(recipientsFor(cfg, path).mapIt(
+    if it == cfg.recipient: settled else: it))
+  sha256sumBytes(backend & "\n" & group & "\n" & cfg.effectiveSigner & "\n" &
+                 cfg.signKey)[0 ..< 16]
+
+type EntryPlain = tuple[ok: bool, entry: VaultEntry, dek, wrap: string]
+
+proc parseEntryPlain(plain: string): EntryPlain =
+  ## The entry line of a record or a fragment, and the settings it was sealed
+  ## under. An id that is not one leaves the record unread: the id becomes a
+  ## file name, and `../x` would name a file outside the vault.
   for line in plain.splitLines:
     # A pre-v6 entry has no data key, so its record ends in a tab.
     let stripped = line.strip(chars = Whitespace - {'\t'})
+    if stripped.startsWith(WrapHeader & " "):
+      result.wrap = stripped[WrapHeader.len .. ^1].strip()
+      continue
     if stripped.len == 0 or stripped.startsWith("#"):
       continue
     let parts = stripped.split('\t')
     if parts.len < 5:
       continue
+    if not isId(parts[0]):
+      return
     let kind = if parts[3] == "dir": ekDir else: ekFile
     result.entry = (parts[0], parts[1], parts[2], kind, parts[4])
     result.dek = if parts.len > 5: parts[5] else: ""
     result.ok = true
-    got = true
-    break
-  if not got:
-    result.ok = false
+    return
 
 proc loadSplitEntries*(repo: string, cfg: GpgConfig,
                        verifySig = false,
                        checkPresent = false): tuple[entries: seq[VaultEntry],
                                                     deks: DekTable,
-                                                    unread, unparsed: int] =
+                                                    wraps: Table[string, string],
+                                                    unread, unparsed: int,
+                                                    misnamed: seq[tuple[name, id: string]]] =
   ## Union of every per-entry record this machine can open. `unparsed` counts
-  ## records that opened and verified but hold no entry line.
+  ## records that opened and verified but hold no entry line. `wraps` holds
+  ## the `wrapKey` of each record that states one.
+  ##
+  ## A record is named after its entry. One under another name is `misnamed`
+  ## and no entry: it is a copy, possibly of an old version, and its signature
+  ## verifies whatever the file is called.
   let dir = entryDir(repo)
   if not dirExists(dir):
     return
@@ -242,14 +299,7 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
     else:
       gpgNoSecretKey(msg)
   var paths: seq[string] = @[]
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if not (name.endsWith(".gpg") or name.endsWith(".age")):
-      continue
-    if name.endsWith(".sig"):
-      continue
+  for path in recordPaths(dir):
     paths.add(path)
   var plains = newSeq[string](paths.len)
   var errs = newSeq[string](paths.len)
@@ -264,11 +314,7 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
       plains[i] = cached
     else:
       pending.add(i)
-  if pending.len > 0 and not cfg.usesAge and cfg.effectiveSigner == "gpg":
-    # The signature is inside the ciphertext, so one gpg reads each record
-    # once and there is no detached file to keep in step with it. The
-    # allowed signers are resolved once for the batch, and the records are
-    # decrypted `gpgParallelism()` at a time.
+  if pending.len > 0:
     var batch: seq[string] = @[]
     for i in pending:
       batch.add(paths[i])
@@ -276,22 +322,6 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
     for k, i in pending:
       plains[i] = got[k].plain
       errs[i] = got[k].err
-  else:
-    for i in pending:
-      let path = paths[i]
-      let work = privateWorkDir()
-      let snap = work / ("record" &
-        (if path.endsWith(".age"): ".age" else: ".gpg"))
-      try:
-        writeFile(snap, readFile(path))
-        let sig = path & ".sig"
-        if fileExists(sig):
-          writeFile(snap & ".sig", readFile(sig))
-        plains[i] = verifyAndDecryptToString(cfg, snap, verifySig, checkPresent)
-      except CatchableError as problem:
-        errs[i] = problem.msg
-      finally:
-        discardPrivate(work)
   for i, path in paths:
     let err = errs[i]
     if err.len > 0:
@@ -304,12 +334,16 @@ proc loadSplitEntries*(repo: string, cfg: GpgConfig,
     let plain = plains[i]
     rememberRecord(cfg, path, plain)
     let parsed = parseEntryPlain(plain)
-    if parsed.ok:
+    if not parsed.ok:
+      result.unparsed.inc
+    elif parsed.entry.id != path.splitFile.name:
+      result.misnamed.add((path.extractFilename, parsed.entry.id))
+    else:
       result.entries.add(parsed.entry)
       if parsed.dek.len > 0:
         result.deks[parsed.entry.id] = parsed.dek
-    else:
-      result.unparsed.inc
+      if parsed.wrap.len > 0:
+        result.wraps[parsed.entry.id] = parsed.wrap
 
 proc saveEntryRecord*(repo: string, cfg: GpgConfig, e: VaultEntry, dek: string) =
   ## Write one signed encrypted record. A different id is a different path,
@@ -320,15 +354,19 @@ proc saveEntryRecord*(repo: string, cfg: GpgConfig, e: VaultEntry, dek: string) 
   let plainPath = work / "entry.plain"
   let dest = entryFile(repo, cfg, e.id)
   var content = EntryHeader & "\n"
+  if dek.len > 0:
+    # Without a data key the payload names its recipients itself, and what
+    # this record is sealed to says nothing about them.
+    content.add(&"{WrapHeader} {wrapKey(cfg, e.path)}\n")
   content.add(&"{e.id}\t{e.path}\t{e.hash}\t{e.kind}\t{e.contentHash}\t{dek}\n")
-  writeFile(plainPath, content)
-  setFilePermissions(plainPath, {fpUserRead, fpUserWrite})
+  writePrivateFile(plainPath, content)
   let tmp = dest & ".tmp"
+  var emitted: string
   try:
-    encryptFileTo(cfg, recips, plainPath, tmp, sign = not cfg.usesAge)
+    emitted = encryptFileHash(cfg, recips, plainPath, tmp, sign = not cfg.usesAge)
   finally:
     discardPrivate(work)
-  publishSigned(cfg, tmp, dest)
+  publishSigned(cfg, tmp, dest, emitted)
   rememberRecord(cfg, dest, content)
 
 proc entryRecordUnchanged(repo: string, cfg: GpgConfig, e: VaultEntry,
@@ -373,15 +411,14 @@ proc saveAppendRecord*(repo: string, cfg: GpgConfig, e: VaultEntry, dek: string)
   var content = EntryHeader & "\n"
   content.add("# vault-append\n")
   content.add(&"{e.id}\t{e.path}\t{e.hash}\t{e.kind}\t{e.contentHash}\t{dek}\n")
-  writeFile(plainPath, content)
-  setFilePermissions(plainPath, {fpUserRead, fpUserWrite})
+  writePrivateFile(plainPath, content)
   let tmp = dest & ".tmp"
   try:
     encryptFileTo(cfg, recips, plainPath, tmp, sign = false)
   finally:
     discardPrivate(work)
   syncPath(tmp)
-  moveFile(tmp, dest)
+  renameReplace(tmp, dest)
   syncParentDir(dest)
   rememberRecord(cfg, dest, content)
 
@@ -407,74 +444,146 @@ proc loadAppendEntries(repo: string, cfg: GpgConfig): tuple[entries: seq[VaultEn
                                                            deks: DekTable,
                                                            unread: int] =
   ## Public-key fragments this identity can decrypt. No signature is checked:
-  ## the writer did not have one. A fragment this identity cannot decrypt
-  ## increments `unread` and is not returned. Callers that require a signature
-  ## must not treat `entries` as a signed record.
+  ## the writer did not have one. A fragment this identity cannot decrypt, or
+  ## whose id is not its file name, increments `unread` and is not returned.
+  ## Callers that require a signature must not treat `entries` as a signed
+  ## record.
   let dir = appendDir(repo)
   if not dirExists(dir):
     return
-  for kind, path in walkDir(dir):
-    if kind != pcFile:
-      continue
-    let name = path.extractFilename
-    if name.endsWith(".sig"):
-      continue
-    if not (name.endsWith(".gpg") or name.endsWith(".age")):
-      continue
-    var plain = recalledRecord(cfg, path)
-    if plain.len == 0:
-      try:
-        plain = decryptToString(cfg, path, false)
-      except CatchableError:
+  var paths, plains, batch: seq[string] = @[]
+  for path in recordPaths(dir):
+    paths.add(path)
+    plains.add(recalledRecord(cfg, path))
+    if plains[^1].len == 0:
+      batch.add(path)
+  let got = decryptManyToString(cfg, batch)
+  var next = 0
+  for i, path in paths:
+    if plains[i].len == 0:
+      plains[i] = got[next].plain
+      let failed = got[next].err.len > 0
+      inc next
+      if failed:
         result.unread.inc
         continue
-      rememberRecord(cfg, path, plain)
-    let parsed = parseEntryPlain(plain)
-    if parsed.ok:
-      result.entries.add(parsed.entry)
-      if parsed.dek.len > 0:
-        result.deks[parsed.entry.id] = parsed.dek
+      rememberRecord(cfg, path, plains[i])
+    let parsed = parseEntryPlain(plains[i])
+    if not parsed.ok or parsed.entry.id != path.splitFile.name:
+      result.unread.inc
+      continue
+    result.entries.add(parsed.entry)
+    if parsed.dek.len > 0:
+      result.deks[parsed.entry.id] = parsed.dek
+
+proc staleWraps*(cfg: GpgConfig, entries: seq[VaultEntry],
+                 wraps: Table[string, string], moved: bool): HashSet[string] =
+  ## The ids whose record names other recipients or another signer than the
+  ## configuration does now. A record says what it was sealed under; one that
+  ## an older version wrote does not, and goes by `moved`: whether the
+  ## settings of the vault as a whole have changed.
+  for e in entries:
+    let stale = if e.id in wraps: wraps[e.id] != wrapKey(cfg, e.path)
+                else: moved
+    if stale:
+      result.incl(e.id)
 
 proc saveSplitEntries*(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
-                       deks: DekTable, force = false) =
+                       deks: DekTable,
+                       rewrap = initHashSet[string]()) =
   ## Write the records this identity can open. Unchanged stems stay as
   ## they are on disk so a sibling add is a new path, not a rewrite.
-  ## `force` is for rotate, which must rewrap even when the fields match.
+  ## The ids in `rewrap` are written although their fields match: a record
+  ## names its recipients and its signer in the ciphertext, not in the fields.
   ## Unread stems stay; `dropEntryRecord` is the only remover.
   ##
   ## Unsigned fragments are not in `entries` unless the caller adopted them.
-  ## `force` (rotate --adopt, or a rewrap) rewrites every listed entry as a
-  ## signed `e/` record and deletes the fragment. `seal` does not pass
-  ## unadopted fragments in, so an unchanged fragment stays unsigned.
+  ## One that is, and is in `rewrap`, becomes a signed `e/` record and the
+  ## fragment goes. `seal` does not pass unadopted fragments in, so an
+  ## unchanged fragment stays unsigned.
   createDir(entryDir(repo))
   for e in entries:
     let dek = deks.getOrDefault(e.id)
-    if not force and entryRecordUnchanged(repo, cfg, e, dek):
-      dropAppendRecord(repo, cfg, e.id)
-      continue
-    if not force and appendRecordUnchanged(repo, cfg, e, dek):
-      continue
+    if e.id notin rewrap:
+      if entryRecordUnchanged(repo, cfg, e, dek):
+        dropAppendRecord(repo, cfg, e.id)
+        continue
+      if appendRecordUnchanged(repo, cfg, e, dek):
+        continue
     saveEntryRecord(repo, cfg, e, dek)
-    dropAppendRecord(repo, cfg, e.id)
+    if findAppendFile(repo, cfg, e.id).len > 0:
+      # The signed record takes the payload over from the fragment, so the
+      # vault log has to name the payload from here on.
+      noteWritten(findBlob(repo, cfg, e.id))
+      dropAppendRecord(repo, cfg, e.id)
   # Do not delete stems that are missing from `entries`. That list is
   # only what this identity could open; unread wrap-private records
   # stay until dropEntryRecord names them.
 
+type ManifestMeta* = object
+  entries*: seq[VaultEntry]
+  sealKey*: string       ## what the vault was last sealed under, "" when unknown
+  envelope*: bool        ## payloads sit under their own data keys
+  partial*: bool         ## the seal key may not speak for every record
+  stubUnread*: bool      ## no secret key here opens the combined manifest
+  unopened*: int         ## records no secret key here opens
+  unparsed*: int         ## records and rows that open and hold no entry
+  misnamed*: seq[tuple[name, id: string]]
+    ## record files that hold the entry `id` under another name
+  deks*: DekTable        ## from the records, never from a key file
+  wraps*: Table[string, string]    ## `wrapKey` of each record that states one
+  rows*: bool            ## the combined manifest still lists entries
+  unmoved*: int          ## rows among `entries`: they have no record yet
+  adopted*: seq[AppendSkip]        ## fragments this load took in
+  skippedAppends*: seq[AppendSkip] ## fragments it did not
+
+type Combined = object
+  sealKey: string
+  envelope, partial: bool
+  rows: seq[VaultEntry]
+  unparsed: int
+
+proc parseCombined(plain: string): Combined =
+  ## The combined manifest. Since v7 it is a stub that holds header lines and
+  ## no rows.
+  for line in plain.splitLines:
+    let stripped = line.strip()
+    if stripped.startsWith(SealKeyHeader):
+      result.sealKey = stripped[SealKeyHeader.len .. ^1].strip()
+      continue
+    if stripped.startsWith(EnvelopeHeader):
+      result.envelope = true
+      continue
+    if stripped.startsWith(PartialHeader):
+      result.partial = true
+      continue
+    if stripped.len == 0 or stripped.startsWith("#"):
+      continue
+    let parts = stripped.split('\t')
+    if parts.len < 2:
+      result.unparsed.inc
+      continue
+    # v1: id, path. v2 adds the blob hash, v3 the kind, v4 the content hash.
+    result.rows.add((parts[0], parts[1],
+                     if parts.len > 2: parts[2] else: "",
+                     if parts.len > 3 and parts[3] == "dir": ekDir else: ekFile,
+                     if parts.len > 4: parts[4] else: ""))
+
 proc loadManifestMeta*(repo: string, verifySig = false,
                        cfg = GpgConfig(),
                        checkPresent = false,
-                       adoptUnsigned = false): tuple[entries: seq[VaultEntry],
-                                                    sealKey: string,
-                                                    envelope: bool,
-                                                    unopened, unparsed: int,
-                                                    deks: DekTable,
-                                                    skippedAppends: seq[AppendSkip]] =
+                       adoptUnsigned = false): ManifestMeta =
   ## Decrypt and parse the vault manifest, with the seal key it was written
   ## under (empty for v4 and earlier, which did not record one).
-  ## Returns empty seq if no manifest exists. `unparsed` counts records and
-  ## manifest lines that opened but hold no entry this binary can read.
-  ## Supports v1–v5 (v4 adds plaintext contentHash for fast `status`;
-  ## v5 adds the `# vault-seal-key` header).
+  ## Returns no entries if no manifest exists. Supports v1 to v5 (v4 adds
+  ## plaintext contentHash for fast `status`; v5 adds the `# vault-seal-key`
+  ## header) and the per-entry records of v7.
+  ##
+  ## Moving a combined manifest to records writes one record per entry, and
+  ## can stop in between. A row that has no record and whose payload is on
+  ## disk is therefore an entry too; the next write gives it its record.
+  ## `rm` takes the payload away, so a row an older version left behind for a
+  ## removed entry does not come back.
   ##
   ## `cfg` is optional so the many call sites that only read a gpg vault stay
   ## unchanged. `findManifest` still refuses to report a vault sealed by the
@@ -488,100 +597,85 @@ proc loadManifestMeta*(repo: string, verifySig = false,
   ## while `verifySig` is set, those fragments are listed in `skippedAppends`
   ## and are not entries. A duplicate id or path is always a skip: the signed
   ## entry wins.
-  let sealed = hasSplitEntries(repo) or hasAppendEntries(repo)
-  if publicKeyOnly(cfg) and (sealed or findManifest(repo, cfg).len > 0):
+  let split = hasSplitEntries(repo)
+  let sealed = split or hasAppendEntries(repo)
+  let enc = findManifest(repo, cfg)
+  if publicKeyOnly(cfg) and (sealed or enc.len > 0):
     nvRaise("FATAL: no secret key; cannot read sealed entries.\n" &
             "  A public-key writer can add and seal new entries, and check " &
             "without a key.", 3)
-  if sealed:
-    if hasSplitEntries(repo):
-      let split = loadSplitEntries(repo, cfg, verifySig, checkPresent)
-      result.entries = split.entries
-      result.unopened = split.unread
-      result.unparsed = split.unparsed
-      result.deks = split.deks
-    result.envelope = true
-    var seen = initHashSet[string]()
-    var seenPaths: seq[string] = @[]
-    for e in result.entries:
-      seen.incl(e.id)
-      seenPaths.add(e.path)
-    # Signed records win. An append fragment is unsigned, so a load that
-    # requires a signature does not trust it unless this call is adopting.
-    let appended = loadAppendEntries(repo, cfg)
-    for e in appended.entries:
-      var dupPath = false
-      for p in seenPaths:
-        if p == e.path or resolvePath(cfg, p) == resolvePath(cfg, e.path):
-          dupPath = true
-          break
-      if e.id in seen or dupPath:
-        let why = if e.id in seen: "signed id" else: "signed path " & e.path
-        result.skippedAppends.add((e.id, e.path,
-          &"unsigned append fragment {e.id} duplicates {why}; signed entry kept"))
-        continue
-      if verifySig and not adoptUnsigned:
-        result.skippedAppends.add((e.id, e.path,
-          &"unsigned append fragment {e.id} for {e.path} is not signed and was not adopted"))
-        continue
-      result.entries.add(e)
-      seen.incl(e.id)
-      seenPaths.add(e.path)
-      if e.id in appended.deks:
-        result.deks[e.id] = appended.deks[e.id]
-    if (verifySig or adoptUnsigned) and appended.unread > 0:
-      result.skippedAppends.add(("", "",
-        &"{appended.unread} unsigned append fragment(s) could not be opened"))
-    # Seal key still lives on the stub combined manifest when one exists.
-    let encStub = findManifest(repo, cfg)
-    if encStub.len > 0:
+  if split:
+    let got = loadSplitEntries(repo, cfg, verifySig, checkPresent)
+    result.entries = got.entries
+    result.unopened = got.unread
+    result.unparsed = got.unparsed
+    result.misnamed = got.misnamed
+    result.deks = got.deks
+    result.wraps = got.wraps
+  if enc.len > 0:
+    # Like the records: a load that verifies always decrypts, and one that
+    # does not takes what this process read before from the same file.
+    var plain = if verifySig or checkPresent: "" else: recalledRecord(cfg, enc)
+    if plain.len == 0:
       try:
-        let stub = verifyAndDecryptToString(cfg, encStub, verifySig, checkPresent)
-        for line in stub.splitLines:
-          let stripped = line.strip()
-          if stripped.startsWith(SealKeyHeader):
-            result.sealKey = stripped[SealKeyHeader.len .. ^1].strip()
-          if stripped.startsWith(EnvelopeHeader):
-            result.envelope = true
+        plain = verifyAndDecryptToString(cfg, enc, verifySig, checkPresent)
+        rememberRecord(cfg, enc, plain)
       except CatchableError as err:
+        # A machine that is only a wrap recipient cannot open the stub, and
+        # its records say all it needs.
         let msg = err.msg.toLowerAscii()
-        if "signature verification failed" in msg or
-           "missing signature" in msg or
-           "signature required" in msg:
+        if not sealed or "signature verification failed" in msg or
+           "missing signature" in msg or "signature required" in msg:
           raise
-        discard
+        result.stubUnread = true
+    let combined = parseCombined(plain)
+    result.sealKey = combined.sealKey
+    result.envelope = combined.envelope
+    result.partial = combined.partial
+    result.rows = combined.rows.len > 0
+    if split:
+      let recorded = splitRecordIds(repo)
+      for row in combined.rows:
+        if row.id notin recorded and payloadOnDisk(repo, row.id):
+          result.entries.add(row)
+          result.unmoved.inc
+    else:
+      result.entries = combined.rows
+      result.unparsed = combined.unparsed
+  if not sealed:
     return
-  let enc = findManifest(repo, cfg)
-  if enc.len == 0:
-    return
-  let plain = verifyAndDecryptToString(cfg, enc, verifySig, checkPresent)
-  for line in plain.splitLines:
-    let stripped = line.strip()
-    if stripped.startsWith(SealKeyHeader):
-      result.sealKey = stripped[SealKeyHeader.len .. ^1].strip()
+  result.envelope = true
+  var seen = initHashSet[string]()
+  var seenPaths = initHashSet[string]()
+  proc spelled(path: string): string =
+    ## One spelling per file, so `/x/./y` does not pass for a second path.
+    normalizedPath(absolutePath(resolvePath(cfg, path)))
+  for e in result.entries:
+    seen.incl(e.id)
+    seenPaths.incl(spelled(e.path))
+  # Signed records win. An append fragment is unsigned, so a load that
+  # requires a signature does not trust it unless this call is adopting.
+  let appended = loadAppendEntries(repo, cfg)
+  for e in appended.entries:
+    let path = shown(e.path)
+    if e.id in seen or spelled(e.path) in seenPaths:
+      let why = if e.id in seen: "signed id" else: "signed path " & path
+      result.skippedAppends.add((e.id, e.path,
+        &"unsigned append fragment {e.id} duplicates {why}; signed entry kept"))
       continue
-    if stripped.startsWith(EnvelopeHeader):
-      result.envelope = true
+    if verifySig and not adoptUnsigned:
+      result.skippedAppends.add((e.id, e.path,
+        &"unsigned append fragment {e.id} for {path} is not signed and was not adopted"))
       continue
-    if stripped.len == 0 or stripped.startsWith("#"):
-      continue
-    let parts = stripped.split('\t')
-    if parts.len < 2:
-      result.unparsed.inc
-    elif parts.len == 2:
-      # v1: id\tpath
-      result.entries.add((parts[0], parts[1], "", ekFile, ""))
-    elif parts.len == 3:
-      # v2: id\tpath\thash
-      result.entries.add((parts[0], parts[1], parts[2], ekFile, ""))
-    elif parts.len == 4:
-      # v3: id\tpath\thash\tkind
-      let kind = if parts[3] == "dir": ekDir else: ekFile
-      result.entries.add((parts[0], parts[1], parts[2], kind, ""))
-    elif parts.len >= 5:
-      # v4: id\tpath\thash\tkind\tcontentHash
-      let kind = if parts[3] == "dir": ekDir else: ekFile
-      result.entries.add((parts[0], parts[1], parts[2], kind, parts[4]))
+    result.entries.add(e)
+    result.adopted.add((e.id, e.path, ""))
+    seen.incl(e.id)
+    seenPaths.incl(spelled(e.path))
+    if e.id in appended.deks:
+      result.deks[e.id] = appended.deks[e.id]
+  if (verifySig or adoptUnsigned) and appended.unread > 0:
+    result.skippedAppends.add(("", "",
+      &"{appended.unread} unsigned append fragment(s) could not be opened"))
 
 proc loadManifest*(repo: string, verifySig = false,
                    cfg = GpgConfig(), checkPresent = false): seq[VaultEntry] =
@@ -591,31 +685,50 @@ proc loadManifest*(repo: string, verifySig = false,
 proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
                    sealKey = "", envelope = false,
                    knownDeks: DekTable = initTable[string, string](),
-                   haveDeks = false, splitEntries = true) =
+                   haveDeks = false, splitEntries = true,
+                   rewrap = initHashSet[string](), restub = false,
+                   partial = false,
+                   changed = none(seq[string])) =
   ## Serialize entries (v4: blob hash, kind, plaintext content hash) and encrypt.
   ## A non-empty `sealKey` records what the blobs are encrypted to (v5), which
   ## is what lets a later `seal` skip unchanged files without going stale
   ## across a recipient change.
+  ##
+  ## `rewrap` names the records to write although their fields match, see
+  ## `saveSplitEntries`. `restub` writes the combined stub again although it
+  ## says the same: it carries a signature and recipients of its own, and one
+  ## by a key that is about to leave the config would stop every later load.
+  ## `partial` goes into the stub: `sealKey` may not speak for a record this
+  ## machine could not open.
+  ##
+  ## With `changed` only the records of those ids are written, as long as
+  ## every entry has a record. Two machines that each add a file must not both
+  ## write the record of a third entry, whatever this one thinks of it.
   ensureVaultDir(repo)
-  let work = privateWorkDir()
-  let plainPath = work / "manifest.plain"
   let encPath = manifestPath(repo, cfg)
   var content = "# vault-manifest-v" & (if sealKey.len > 0: "5" else: "4") & "\n"
   if sealKey.len > 0:
     content.add(&"{SealKeyHeader} {sealKey}\n")
   if envelope:
     content.add(&"{EnvelopeHeader} 1\n")
+  if partial:
+    content.add(&"{PartialHeader} 1\n")
   if envelope and splitEntries:
     # Split records are the mergeable trust root. The combined file is a
     # stub: seal-key plus envelope mark, no rows. Rewriting it on every add
     # would recreate the last-writer-wins hole, so the stub is only written
-    # when it is missing or the seal key changed.
+    # when it is missing, still has rows, or the seal key changed. The records
+    # are down by then, so a stop in between loses no row. A stub that no
+    # key here opens stays: what it says cannot be carried over.
     let existing = loadManifestMeta(repo, cfg = cfg)
     let deks = if haveDeks: knownDeks else: loadDeks(repo, cfg)
-    saveSplitEntries(repo, cfg, entries, deks)
-    if existing.sealKey == sealKey and findManifest(repo, cfg).len > 0 and
-       existing.envelope:
-      discardPrivate(work)
+    let fewer = changed.isSome and hasSplitEntries(repo) and existing.unmoved == 0
+    saveSplitEntries(repo, cfg,
+      if fewer: entries.filterIt(it.id in changed.get) else: entries, deks, rewrap)
+    let current = findManifest(repo, cfg).len > 0 and existing.envelope and
+      existing.sealKey == sealKey and existing.partial == partial and
+      not existing.rows
+    if existing.stubUnread or (current and not restub):
       return
     # Fall through and write a rowless stub so old readers see an explicit
     # empty combined manifest rather than a missing one.
@@ -623,15 +736,18 @@ proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
     if envelope and splitEntries:
       break
     content.add(&"{e.id}\t{e.path}\t{e.hash}\t{e.kind}\t{e.contentHash}\n")
-  writeFile(plainPath, content)
-  setFilePermissions(plainPath, {fpUserRead, fpUserWrite})
+  let work = privateWorkDir()
+  let plainPath = work / "manifest.plain"
+  writePrivateFile(plainPath, content)
   # Encrypt beside the real manifest and rename over it. Writing encPath in
   # place leaves a window where it is half a file, and a reader that lands in
   # that window sees the trust root for every blob truncated. Rename within one
   # directory is atomic, so a reader sees either the old manifest or the new.
   let tmpEnc = encPath & ".tmp"
+  var emitted: string
   try:
-    encryptFile(cfg, plainPath, tmpEnc)
+    emitted = encryptFileHash(cfg, @[cfg.recipient], plainPath, tmpEnc,
+                              sign = not cfg.usesAge)
   finally:
     discardPrivate(work)
   # Durability, which rename alone does not give: flush the bytes before the
@@ -639,15 +755,31 @@ proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
   # leave the trust root present and empty. See `syncPath`.
   # The manifest is the trust root: its hashes are what vouch for every blob,
   # so it is the one thing that has to be signed when the backend cannot.
-  publishSigned(cfg, tmpEnc, encPath)
+  publishSigned(cfg, tmpEnc, encPath, emitted)
 
 proc saveManifestKeep*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
-                       envelope = false) =
-  ## Rewrite the entry list without dropping the seal key or the envelope
-  ## mark. add/rm/mv/addDir used to call `saveManifest` with the defaults
-  ## and so forced the next seal to re-encrypt every blob.
+                       envelope = false,
+                       knownDeks: DekTable = initTable[string, string](),
+                       haveDeks = false,
+                       changed = none(seq[string])) =
+  ## Rewrite the entry list and keep the seal key and the envelope mark, or
+  ## the next seal would take the settings for changed. `changed` holds the
+  ## ids the command touched, see `saveManifest`.
+  ##
+  ## `knownDeks` with `haveDeks` hands over the data keys the caller holds,
+  ## the key of a payload it has just written among them. Without it the keys
+  ## are read back from the vault, which finds a new one only if something
+  ## else stored it first.
+  ##
+  ## The first entry of a vault records the seal key at once: every record
+  ## there is then sealed under it.
+  let first = findManifest(repo, cfg).len == 0 and
+    not hasSplitEntries(repo) and not hasAppendEntries(repo)
   let meta = loadManifestMeta(repo, cfg = cfg)
-  saveManifest(repo, entries, cfg, meta.sealKey, meta.envelope or envelope)
+  let key = if first: sealKey(cfg) else: meta.sealKey
+  saveManifest(repo, entries, cfg, key, meta.envelope or envelope,
+               knownDeks = knownDeks, haveDeks = haveDeks,
+               partial = meta.partial, changed = changed)
 
 proc blobIndexPath(repo: string): string =
   vaultDir(repo) / BlobIndexName
@@ -655,19 +787,23 @@ proc blobIndexPath(repo: string): string =
 proc blobIndexExists*(repo: string): bool =
   fileExists(blobIndexPath(repo))
 
+proc isSha256*(s: string): bool =
+  ## Lower-case hex, as every hash in a vault is written.
+  s.len == 64 and s.allIt(it in {'0'..'9', 'a'..'f'})
+
 proc readBlobIndex*(repo: string): Table[string, string] =
   ## Payload id to ciphertext sha256. No paths. Empty when the file is absent.
+  ##
+  ## The file is plain text in a repository others push to, and every write
+  ## carries its rows over. Only what `writeBlobIndex` writes is taken, and
+  ## nothing through a symbolic link: it could name any file of this user.
   let path = blobIndexPath(repo)
-  if not fileExists(path):
+  if symlinkExists(path) or not fileExists(path):
     return
   for line in lines(path):
-    let s = line.strip()
-    if s.len == 0 or s.startsWith("#"):
-      continue
-    let sp = s.rfind(' ')
-    if sp <= 0:
-      continue
-    result[s[0 ..< sp]] = s[sp + 1 .. ^1]
+    let row = line.strip().split(' ')
+    if row.len == 2 and isId(row[0]) and isSha256(row[1]):
+      result[row[0]] = row[1]
 
 proc writeBlobIndex(repo: string, rows: Table[string, string]) =
   ensureVaultDir(repo)
@@ -678,18 +814,18 @@ proc writeBlobIndex(repo: string, rows: Table[string, string]) =
   var content = BlobIndexHeader & "\n"
   for id in ids:
     content.add(id & " " & rows[id] & "\n")
-  let dest = blobIndexPath(repo)
-  let tmp = dest & ".tmp"
-  writeFile(tmp, content)
-  setFilePermissions(tmp, {fpUserRead, fpUserWrite})
-  syncPath(tmp)
-  moveFile(tmp, dest)
-  syncParentDir(dest)
+  writeAtomic(blobIndexPath(repo), content)
+
+proc logReplacesIndex(repo: string): bool =
+  ## A vault with a signed log (`vaultlog`) records every ciphertext hash
+  ## there, one appended line per change. The blob-index would say the same
+  ## unsigned and be written whole each time.
+  dirExists(vaultDir(repo) / "log")
 
 proc noteBlob*(repo, id, hash: string) =
   ## Record one payload hash and leave every other id alone. A writer who
   ## cannot read those entries must not drop their lines.
-  if id.len == 0 or hash.len == 0:
+  if id.len == 0 or hash.len == 0 or logReplacesIndex(repo):
     return
   var rows = readBlobIndex(repo)
   if rows.getOrDefault(id) == hash:
@@ -698,15 +834,17 @@ proc noteBlob*(repo, id, hash: string) =
   writeBlobIndex(repo, rows)
 
 proc forgetBlob*(repo, id: string) =
+  if logReplacesIndex(repo):
+    return
   var rows = readBlobIndex(repo)
   if id notin rows:
     return
   rows.del(id)
   writeBlobIndex(repo, rows)
 
-proc payloadBlobHashes*(repo: string): Table[string, string] =
-  ## Top-level `.vault/<16 hex>.gpg` files. Key files are `keys.<id>.gpg`
-  ## and are not payloads.
+proc payloadFiles*(repo: string): Table[string, string] =
+  ## Id to path of the top-level `.vault/<16 hex>.gpg` files. Key files are
+  ## `keys.<id>.gpg` and are not payloads.
   let dir = vaultDir(repo)
   if not dirExists(dir):
     return
@@ -720,15 +858,13 @@ proc payloadBlobHashes*(repo: string): Table[string, string] =
     if ext.len == 0:
       continue
     let stem = name[0 ..< name.len - ext.len]
-    if stem.len != 16:
-      continue
-    var hexOk = true
-    for c in stem:
-      if c notin {'0'..'9', 'a'..'f'}:
-        hexOk = false
-        break
-    if hexOk:
-      result[stem] = sha256sum(path)
+    if isId(stem):
+      result[stem] = path
+
+proc payloadBlobHashes*(repo: string): Table[string, string] =
+  ## Id to SHA-256 of the `payloadFiles`.
+  for id, path in payloadFiles(repo):
+    result[id] = vaultDigest(path)
 
 proc readDigestFile*(path: string): Table[string, string] =
   if not fileExists(path):
@@ -748,11 +884,7 @@ proc writeDigestFile*(path: string, rows: seq[(string, string)]) =
   var content = DigestHeader & "\n"
   for (rel, hash) in rows:
     content.add(rel & " " & hash & "\n")
-  let tmp = path & ".tmp"
-  writeFile(tmp, content)
-  setFilePermissions(tmp, {fpUserRead, fpUserWrite})
-  syncPath(tmp)
-  moveFile(tmp, path)
+  writeUserFile(path, content)
 
 proc vaultCipherDigests*(repo: string): seq[(string, string)] =
   ## Every file under `.vault/` except plaintext `config` and temp files.
@@ -761,8 +893,8 @@ proc vaultCipherDigests*(repo: string): seq[(string, string)] =
   if not dirExists(dir):
     return
   for path in walkDirRec(dir, yieldFilter = {pcFile}):
-    let rel = relativePath(path, dir)
+    let rel = relativePath(path, dir, '/')
     if rel == "config" or rel.endsWith(".tmp"):
       continue
-    result.add((rel, sha256sum(path)))
+    result.add((rel, vaultDigest(path)))
   result.sort(proc (a, b: (string, string)): int = cmp(a[0], b[0]))

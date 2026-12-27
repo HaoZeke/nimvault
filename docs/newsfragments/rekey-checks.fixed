@@ -1,0 +1,1 @@
+``rotate --rekey`` stops when a file on disk is not what the vault holds, and lists it. It sealed an edit, or an old copy after a pull, along with the new keys. Without a secret key it exits 3; it changed nothing there and said that every payload was encrypted again.

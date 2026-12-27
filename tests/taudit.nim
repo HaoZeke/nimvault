@@ -2,7 +2,8 @@
 ##
 ## Throwaway GPG home. No long-lived key material.
 
-import std/[os, osproc, posix, strutils, strformat, streams, tables, tempfiles, times]
+import std/[os, osproc, posix, strutils, strformat, streams, tables, sets, tempfiles, times,
+            monotimes]
 import nimvault/[gpg, manifest, commands, crypto, dek, lock]
 
 proc gpgHome(tag: string): string =
@@ -658,7 +659,7 @@ if [ -n "$decrypt" ] && [ -n "${NIMVAULT_SWAP_CMD:-}" ] &&
     *)
       case "$base" in
         [0-9a-f]*.gpg)
-          sh -c "$NIMVAULT_SWAP_CMD"
+          NIMVAULT_DECRYPT_TARGET="$last" sh -c "$NIMVAULT_SWAP_CMD"
           : >"$NIMVAULT_SWAP_MARKER"
           ;;
       esac
@@ -1209,6 +1210,69 @@ block gitignoreLineIsLiteral:
     "ignoring one file must not ignore every file the glob would match"
   removeDir(r)
   echo "PASS: gitignore lines match the path literally"
+
+block ignoreLineGoesWhereTheFileIs:
+  ## A stored path is relative to `root`. Read as one below the directory of
+  ## the vault, the line names another file and git still picks the plaintext up.
+  proc ignored(repo, path: string): bool =
+    gitCode(repo, @["check-ignore", "-q", "--", path]) == 0
+  proc ignoreFile(repo: string): string =
+    if fileExists(repo / ".gitignore"): readFile(repo / ".gitignore") else: ""
+
+  # A root below the top of the repository the vault is in.
+  let r = setupRepo()
+  createDir(r / "sub")
+  writeFile(r / "a.txt", "public")
+  doAssert gitCode(r, @["add", "--", "a.txt"]) == 0
+  writeFile(r / "sub" / "a.txt", "secret")
+  let below = GpgConfig(recipient: keyId, root: r / "sub")
+  add(r, r / "sub" / "a.txt", below)
+  doAssert ignored(r, "sub/a.txt"), "the vaulted file is not ignored"
+  doAssert ignoreFile(r) == "/sub/a.txt\n", ignoreFile(r)
+  move(r, r / "sub" / "a.txt", r / "sub" / "c.txt", below)
+  doAssert ignored(r, "sub/c.txt"), "mv left its target visible to git"
+  writeFile(r / "sub" / "b.txt", "tracked")
+  doAssert gitCode(r, @["add", "--", "sub/b.txt"]) == 0
+  var msg = ""
+  try:
+    add(r, r / "sub" / "b.txt", below)
+  except CatchableError as e:
+    msg = e.msg
+  doAssert "already tracked by git" in msg, "got: " & msg
+
+  # A root in another repository, with one more repository inside it.
+  let v = setupRepo()
+  let g = setupRepo()
+  let across = GpgConfig(recipient: keyId, root: g)
+  writeFile(g / "token", "secret")
+  add(v, g / "token", across)
+  doAssert ignored(g, "token"), "the vaulted file is not ignored"
+  let inner = g / "inner"
+  createDir(inner)
+  doAssert gitCode(inner, @["init", "-q"]) == 0
+  writeFile(inner / "key", "secret")
+  add(v, inner / "key", across)
+  doAssert ignoreFile(inner) == "", "that repository is not the vault's to change"
+  doAssert ignoreFile(g) == "/token\n", ignoreFile(g)
+  doAssert ignoreFile(v) == "", "the vault's own .gitignore names no file of it"
+
+  # A root in no repository.
+  let lone = setupRepo()
+  let plain = createTempDir("nimvault_audit_", "_plain")
+  writeFile(plain / "config", "secret")
+  add(lone, plain / "config", GpgConfig(recipient: keyId, root: plain))
+  doAssert ignoreFile(lone) == "", ignoreFile(lone)
+  doAssert not fileExists(plain / ".gitignore")
+
+  # A last line that has no line end stays a line of its own.
+  let t = setupRepo()
+  writeFile(t / ".gitignore", "*.log")
+  writeFile(t / "s.txt", "secret")
+  add(t, t / "s.txt", GpgConfig(recipient: keyId, root: t))
+  doAssert ignoreFile(t) == "*.log\n/s.txt\n", ignoreFile(t)
+  for dir in [r, v, g, lone, plain, t]:
+    removeDir(dir)
+  echo "PASS: the ignore line goes into the repository that holds the file"
 
 block gpgOperandDashDash:
   ## An input path that looks like a flag must not become a flag. gpg --help
@@ -1890,8 +1954,8 @@ block corruptSessionKeyForAHeldKeyFails:
     "the record does not open with a session-key packet"
   bytes[100] = char(ord(bytes[100]) xor 1)
   writeFile(rec, bytes)
-  let (gpgStatus, _) = execCmdEx("gpg --batch --quiet --status-fd 1 -o /dev/null -d " &
-                                 rec.quoteShell & " 2>/dev/null")
+  let (gpgStatus, _) = execCmdEx("gpg --batch --quiet --status-fd 2 -d -o - -- " &
+                                 rec.quoteShell & " >/dev/null")
   doAssert "[GNUPG:] NO_SECKEY" in gpgStatus, gpgStatus
   doAssert "pkdecrypt_failed" in gpgStatus, gpgStatus
   var msg = ""
@@ -2010,24 +2074,43 @@ block getDoesNotWritePlaintextToTheRuntimeDir:
   removeDir(shm)
   echo "PASS: get keeps the plaintext off disk"
 
+# The worker reports the locked repository and keeps it locked until the
+# caller finishes its refusal check or starts timing a blocking operation.
+var
+  holderReady: Channel[string]
+  releaseAfterMs: Channel[int]
+holderReady.open()
+releaseAfterMs.open()
+
 proc holder(repo: string) {.thread.} =
   {.cast(gcsafe).}:
     var lk = acquire(repo, timeoutMs = 3000)
-    sleep(700)
-    release(lk)
+    try:
+      holderReady.send(repo)
+      let delay = releaseAfterMs.recv()
+      let started = getMonoTime()
+      while true:
+        let remaining = delay - int((getMonoTime() - started).inMilliseconds)
+        if remaining <= 0: break
+        sleep(remaining)
+    finally:
+      release(lk)
 
 block secondThreadCannotTakeTheLock:
   let r = setupRepo()
   var thr: Thread[string]
   createThread(thr, holder, r)
-  sleep(150)
+  doAssert holderReady.recv() == r
   var raised = false
   try:
     var mine = acquire(r, timeoutMs = 200)
     release(mine)
-  except CatchableError:
+  except NimvaultError as err:
+    doAssert err.msg == "FATAL: vault is locked by another nimvault call (waited 200 ms)"
     raised = true
-  joinThread(thr)
+  finally:
+    releaseAfterMs.send(0)
+    joinThread(thr)
   doAssert raised, "a second thread must not enter the vault while it is locked"
   var after = acquire(r, timeoutMs = 1000)
   release(after)
@@ -2046,17 +2129,23 @@ block pendingPromotionWaitsForTheLock:
   for name in ["check", "status", "get"]:
     var thr: Thread[string]
     createThread(thr, holder, r)
-    sleep(150)
-    let started = epochTime()
-    case name
-    of "check": discard checkVault(r, c)
-    of "status": discard statusReport(r, c)
-    else: doAssert get(r, f, c, allowUnsigned = true) == "promotion-under-lock"
-    let waited = epochTime() - started
-    joinThread(thr)
-    doAssert waited >= 0.4, &"{name} must wait for the vault lock (waited {waited:.2f}s)"
+    doAssert holderReady.recv() == r
+    let started = getMonoTime()
+    releaseAfterMs.send(700)
+    try:
+      case name
+      of "check": discard checkVault(r, c)
+      of "status": discard statusReport(r, c)
+      else: doAssert get(r, f, c, allowUnsigned = true) == "promotion-under-lock"
+      let waited = (getMonoTime() - started).inNanoseconds.float / 1e9
+      doAssert waited >= 0.4, &"{name} must wait for the vault lock (waited {waited:.2f}s)"
+    finally:
+      joinThread(thr)
   removeDir(r)
   echo "PASS: check, status and get wait for the vault lock"
+
+releaseAfterMs.close()
+holderReady.close()
 
 block listAndStatusVerifyRecordsBeforePendingPromotion:
   ## list/status must verify record signatures before trusting a record hash
@@ -2286,8 +2375,8 @@ block recordSignedByAnotherKeyIsRefused:
       " --sign -e --recipient=" & vaultKey.quoteShell &
       " --set-filename '' -o " & rec.quoteShell & " -- " & plain.quoteShell)
     doAssert scode == 0, signed
-    let (status, _) = execCmdEx("gpg --batch --status-fd 1 -d -o /dev/null -- " &
-                                rec.quoteShell)
+    let (status, _) = execCmdEx("gpg --batch --status-fd 2 -d -o - -- " &
+                                rec.quoteShell & " >/dev/null")
     doAssert "[GNUPG:] GOODSIG" in status,
       "the forged record carries a good signature from the other key"
     removeDir(work)
@@ -2699,6 +2788,898 @@ block subkeyRecipientOpensTheVault:
     doAssert get(r, r / "s.txt", c) == "subkey-secret"
     removeDir(r)
   echo "PASS: a recipient that names the encryption subkey opens the vault"
+
+proc plantUnsignedDekFile(r: string, c: GpgConfig, id, dek: string) =
+  let work = createTempDir("nimvault_audit_", "_keys")
+  let plain = work / "keys.plain"
+  writeFile(plain, "# vault-keys-v6\n" & id & "\t" & dek & "\n")
+  encryptFileTo(c, @[keyId], plain, r / ".vault" / "keys.evil.gpg", sign = false)
+  removeDir(work)
+
+proc signedRecordDek(r: string, c: GpgConfig, id: string): string =
+  loadManifestMeta(r, verifySig = true, cfg = c).deks.getOrDefault(id)
+
+proc entryByPath(entries: seq[VaultEntry], path: string): VaultEntry =
+  for e in entries:
+    if e.path == path:
+      return e
+  doAssert false, "missing entry for " & path
+
+proc assertKeysPreserved(before, after: DekTable, why: string) =
+  for id, key in before:
+    doAssert after.getOrDefault(id) == key, why & " for " & id
+
+block unsealVerifiesAllDirectSignaturesBeforePlacement:
+  ## For direct gpg blobs, every in-band signature must pass before any file
+  ## is restored.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let aPath = r / "a.txt"
+  let bPath = r / "b.txt"
+  writeFile(aPath, "first")
+  writeFile(bPath, "second")
+  createDir(r / ".vault")
+  let aId = "1111111111111111"
+  let bId = "2222222222222222"
+  let aBlob = crypto.blobPath(r, c, aId)
+  let bBlob = crypto.blobPath(r, c, bId)
+  encryptFile(c, aPath, aBlob)
+  encryptFileTo(c, @[c.recipient], bPath, bBlob, sign = false)
+  saveManifest(r, @[
+    (aId, "a.txt", sha256sum(aBlob), ekFile, sha256sum(aPath)),
+    (bId, "b.txt", sha256sum(bBlob), ekFile, sha256sum(bPath)),
+  ], c, sealKey(c))
+  removeFile(aPath)
+  removeFile(bPath)
+  var raised = false
+  try:
+    unseal(r, c)
+  except NimvaultError as failure:
+    doAssert "missing signature" in failure.msg and "b.txt" in failure.msg, failure.msg
+    raised = true
+  doAssert raised, "unseal must fail when one direct blob signature is missing"
+  doAssert not fileExists(aPath),
+    "unseal must not place any file when a later direct signature fails"
+  doAssert not fileExists(bPath),
+    "unseal must not place an entry whose signature fails"
+  removeDir(r)
+  echo "PASS: direct unseal verifies every signature before placement"
+
+block loadDeksRefusesUnsignedRecordAfterUnverifiedRead:
+  ## A prior unverified read must not let loadDeks skip signature checks.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "unsigned-record-cache")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let forged = createTempDir("nimvault_audit_", "_unsigned_record")
+  let plain = forged / "record.plain"
+  let badDek = repeat('a', 64)
+  writeFile(plain, EntryHeader & "\n" &
+    &"{entry.id}\t{entry.path}\t{entry.hash}\tfile\t{entry.contentHash}\t{badDek}\n")
+  encryptFileTo(c, @[c.recipient], plain, entryFile(r, c, entry.id), sign = false)
+  let unverified = loadManifestMeta(r, verifySig = false, cfg = c)
+  doAssert unverified.deks[entry.id] == badDek
+  var raised = false
+  try:
+    discard loadDeks(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised,
+    "loadDeks must reject unsigned records after unverified reads"
+  removeDir(forged)
+  removeDir(r)
+  echo "PASS: loadDeks rejects unsigned records after an unverified read"
+
+block payloadDecryptRequiresSymmetricCiphertext:
+  ## A literal packet whose hash is signed into the record must not decrypt on
+  ## the DEK path.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "real-secret")
+  add(r, f, c)
+  seal(r, c)
+  let original = loadManifest(r, cfg = c)[0]
+  let dek = signedRecordDek(r, c, original.id)
+  doAssert dek.len > 0
+
+  let forged = createTempDir("nimvault_audit_", "_literal_payload")
+  let plain = forged / "payload.txt"
+  writeFile(plain, "attacker-literal")
+  let blob = crypto.blobPath(r, c, original.id)
+  let (storeOut, storeCode) = execCmdEx("gpg --batch --yes --quiet --store " &
+    "-o " & blob.quoteShell & " -- " & plain.quoteShell)
+  doAssert storeCode == 0, storeOut
+  var forgedEntry = original
+  forgedEntry.hash = sha256sum(blob)
+  saveEntryRecord(r, c, forgedEntry, dek)
+
+  check(r, c)
+
+  var raised = false
+  try:
+    discard get(r, f, c)
+  except CatchableError as e:
+    raised = true
+    doAssert "symmetric data key" in e.msg, e.msg
+  doAssert raised, "get must reject a literal packet on the DEK path"
+
+  removeFile(f)
+  raised = false
+  try:
+    unseal(r, c)
+  except CatchableError as e:
+    raised = true
+    doAssert "symmetric data key" in e.msg, e.msg
+  doAssert raised, "unseal must reject a literal packet on the DEK path"
+  doAssert not fileExists(f),
+    "a refused unseal must not restore literal-packet plaintext"
+
+  removeDir(forged)
+  removeDir(r)
+  echo "PASS: DEK payload decrypt rejects literal packets"
+
+block getDecryptsVerifiedSnapshotBytes:
+  ## A blob swap hook can only target a path argument. `get` must decrypt the
+  ## bytes it already hashed, not reopen a path the hook can replace.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  let plain = "ORIGINAL-PLAINTEXT"
+  writeFile(f, plain)
+  add(r, f, c)
+  seal(r, c)
+  removeFile(f)
+  let entry = loadManifest(r, cfg = c)[0]
+  let dek = loadDeks(r, c)[entry.id]
+  let forged = createTempDir("nimvault_audit_", "_forged")
+  let payload = forged / "payload.txt"
+  writeFile(payload, "unverified replacement")
+  let badBlob = forged / "blob.gpg"
+  encryptWithDek(c, dek, payload, badBlob)
+  writeFile(r / ".vault" / "config", &"recipient = {keyId}\nroot = repo\n")
+
+  let wrapBin = createTempDir("nimvault_audit_", "_gpgwrap")
+  let marker = wrapBin / "swapped"
+  writeFile(wrapBin / "gpg", payloadDecryptHook(findExe("gpg")))
+  setFilePermissions(wrapBin / "gpg", {fpUserRead, fpUserWrite, fpUserExec})
+  let swapCmd = "cat " & badBlob.quoteShell & " > \"$NIMVAULT_DECRYPT_TARGET\""
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapBin & ":" & oldPath)
+  putEnv("NIMVAULT_SWAP_CMD", swapCmd)
+  putEnv("NIMVAULT_SWAP_MARKER", marker)
+  let got = runCli(r, @["get", "secret.txt"])
+  putEnv("PATH", oldPath)
+  delEnv("NIMVAULT_SWAP_CMD")
+  delEnv("NIMVAULT_SWAP_MARKER")
+  doAssert got.code == 0, got.outp
+  doAssert got.outp == plain,
+    "get must return the original plaintext after a swap attempt:\n" & got.outp
+  doAssert not fileExists(marker),
+    "the decrypt hook should see no blob path reopen during get"
+  removeDir(r)
+  removeDir(forged)
+  removeDir(wrapBin)
+  echo "PASS: get decrypts the verified snapshot bytes"
+
+block checkFailsFastOnFifoRecord:
+  ## A FIFO in place of a record must fail quickly, not block on a reader.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "fifo-record-secret")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let recPath = entryFile(r, c, entry.id)
+  removeFile(recPath)
+  let (mkOut, mkCode) = execCmdEx("mkfifo " & recPath.quoteShell)
+  doAssert mkCode == 0, mkOut
+  let oldRecipient = getEnv("NIMVAULT_GPG_RECIPIENT")
+  putEnv("NIMVAULT_GPG_RECIPIENT", keyId)
+  let p = startProcess(cliExe(), workingDir = r, args = @["check"],
+                       options = {poUsePath, poStdErrToStdOut})
+  let deadline = epochTime() + 3.0
+  while p.running and epochTime() < deadline:
+    sleep(50)
+  if p.running:
+    p.kill()
+    doAssert false, "check hung on a FIFO record path"
+  let outp = p.outputStream.readAll()
+  let code = p.waitForExit()
+  p.close()
+  if oldRecipient.len > 0:
+    putEnv("NIMVAULT_GPG_RECIPIENT", oldRecipient)
+  else:
+    delEnv("NIMVAULT_GPG_RECIPIENT")
+  doAssert code in [1, 2], "check must fail on a FIFO record path"
+  doAssert "non-regular record file" in outp or "non-regular vault file" in outp,
+    "check must report a non-regular record file:\n" & outp
+  removeFile(recPath)
+  removeDir(r)
+  echo "PASS: check fails fast on FIFO record files"
+
+block symlinkedRecordCannotBeSkipped:
+  ## Replacing a record with a symlink must fail loudly, not silently skip it.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  writeFile(r / "a.txt", "alpha")
+  writeFile(r / "b.txt", "beta")
+  add(r, r / "a.txt", c)
+  add(r, r / "b.txt", c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  doAssert entries.len == 2
+  let keepRec = entryFile(r, c, entries[0].id)
+  let victimRec = entryFile(r, c, entries[1].id)
+  removeFile(victimRec)
+  createSymlink(keepRec, victimRec)
+  var raised = false
+  try:
+    check(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "check must fail on a symlinked record path"
+  if symlinkExists(victimRec):
+    removeFile(victimRec)
+  removeDir(r)
+  echo "PASS: symlinked records are never skipped"
+
+block recordIdMustMatchItsFilename:
+  ## Copying one signed record over another id must fail at load/check.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  writeFile(r / "a.txt", "alpha")
+  writeFile(r / "b.txt", "beta")
+  add(r, r / "a.txt", c)
+  add(r, r / "b.txt", c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  doAssert entries.len == 2
+  let first = entryFile(r, c, entries[0].id)
+  let second = entryFile(r, c, entries[1].id)
+  writeFile(second, readFile(first))
+  var raised = false
+  try:
+    check(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "check must fail when a record id does not match its filename"
+  removeDir(r)
+  echo "PASS: record ids must match their filenames"
+
+block rmDoesNotResignUnsignedLegacyDek:
+  ## rm may rewrite the manifest but must not sign a DEK from keys.evil.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let legacy = r / "legacy.txt"
+  let victim = r / "victim.txt"
+  writeFile(legacy, "legacy")
+  writeFile(victim, "victim")
+  add(r, legacy, c)
+  add(r, victim, c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  var legacyEntry = entries[0]
+  for e in entries:
+    if e.path == "legacy.txt":
+      legacyEntry = e
+  saveEntryRecord(r, c, legacyEntry, "")
+  plantUnsignedDekFile(r, c, legacyEntry.id, repeat('e', 64))
+  remove(r, victim, c)
+  doAssert signedRecordDek(r, c, legacyEntry.id).len == 0,
+    "rm must not sign a DEK loaded only from unsigned keys.*"
+  removeDir(r)
+  echo "PASS: rm does not re-sign unsigned legacy DEKs"
+
+block moveRefusesUnsignedLegacyDek:
+  ## Moving a legacy record whose only DEK is in keys.evil must be refused.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let legacy = r / "legacy.txt"
+  let renamed = r / "renamed.txt"
+  writeFile(legacy, "legacy")
+  add(r, legacy, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  saveEntryRecord(r, c, entry, "")
+  plantUnsignedDekFile(r, c, entry.id, repeat('e', 64))
+  writeFile(r / ".vault" / "config", &"recipient = {keyId}\nroot = repo\n")
+  let original = readFile(entryFile(r, c, entry.id))
+  let oldRecipient = getEnv("NIMVAULT_GPG_RECIPIENT")
+  putEnv("NIMVAULT_GPG_RECIPIENT", keyId)
+  var got: tuple[outp: string, code: int]
+  var checked: tuple[outp: string, code: int]
+  try:
+    got = runCli(r, @["mv", "legacy.txt", "renamed.txt"])
+    checked = runCli(r, @["check"])
+  finally:
+    if oldRecipient.len > 0:
+      putEnv("NIMVAULT_GPG_RECIPIENT", oldRecipient)
+    else:
+      delEnv("NIMVAULT_GPG_RECIPIENT")
+  doAssert got.code != 0, "move must refuse key-file-only legacy DEKs"
+  doAssert "nimvault seal --force" in got.outp, got.outp
+  doAssert fileExists(legacy), "a refused move must keep plaintext at old path"
+  doAssert not fileExists(renamed), "a refused move must not create new path"
+  doAssert loadManifest(r, cfg = c)[0].path == "legacy.txt",
+    "a refused move must not rewrite the record path"
+  doAssert readFile(entryFile(r, c, entry.id)) == original
+  doAssert checked.code == 0,
+    "a refused move should leave the vault consistent"
+  doAssert signedRecordDek(r, c, entry.id).len == 0,
+    "move must not sign an unsigned legacy DEK"
+  putEnv("NIMVAULT_GPG_RECIPIENT", keyId)
+  let recovered = runCli(r, @["seal", "--force"])
+  if oldRecipient.len > 0:
+    putEnv("NIMVAULT_GPG_RECIPIENT", oldRecipient)
+  else:
+    delEnv("NIMVAULT_GPG_RECIPIENT")
+  doAssert recovered.code == 0, recovered.outp
+  doAssert get(r, legacy, c) == "legacy"
+  doAssert signedRecordDek(r, c, entry.id) != repeat('e', 64)
+  removeDir(r)
+  echo "PASS: move refuses unsigned legacy DEKs"
+
+block rotateRefusesUnsignedLegacyDek:
+  ## rotate must refuse key-file-only DEKs unless the caller rekeys explicitly.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "legacy.txt"
+  writeFile(f, "legacy")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  saveEntryRecord(r, c, entry, "")
+  plantUnsignedDekFile(r, c, entry.id, repeat('e', 64))
+  var raised = false
+  try:
+    rotate(r, c)
+  except CatchableError as e:
+    raised = true
+    doAssert "seal --force" in e.msg, e.msg
+  doAssert raised, "rotate must refuse key-file-only legacy DEKs"
+  doAssert signedRecordDek(r, c, entry.id).len == 0,
+    "rotate must not sign an unsigned legacy DEK"
+  removeDir(r)
+  echo "PASS: rotate refuses unsigned legacy DEKs"
+
+block unsealRecordOnlySwapKeepsOriginalPlaintext:
+  ## Swapping only the record after verify must not redirect plaintext writes.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "ORIGINAL-PLAINTEXT")
+  add(r, f, c)
+  seal(r, c)
+  removeFile(f)
+  let entry = loadManifest(r, cfg = c)[0]
+  let dek = loadDeks(r, c)[entry.id]
+  let forged = createTempDir("nimvault_audit_", "_record_only_forged")
+  let badPath = "evil.txt"
+  let plain = forged / "record.plain"
+  writeFile(plain, EntryHeader & "\n" &
+    &"{entry.id}\t{badPath}\t{entry.hash}\tfile\t{entry.contentHash}\t{dek}\n")
+  let badRec = forged / "record.gpg"
+  encryptFileTo(c, @[c.recipient], plain, badRec, sign = false)
+  writeFile(r / ".vault" / "config", &"recipient = {keyId}\nroot = repo\n")
+
+  let wrapBin = createTempDir("nimvault_audit_", "_gpgwrap_record_only")
+  let marker = wrapBin / "swapped"
+  writeFile(wrapBin / "gpg", payloadDecryptHook(findExe("gpg")))
+  setFilePermissions(wrapBin / "gpg", {fpUserRead, fpUserWrite, fpUserExec})
+  let swapCmd = "cat " & badRec.quoteShell & " > " & entryFile(r, c, entry.id).quoteShell
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapBin & ":" & oldPath)
+  putEnv("NIMVAULT_SWAP_CMD", swapCmd)
+  putEnv("NIMVAULT_SWAP_MARKER", marker)
+  let got = runCli(r, @["unseal"])
+  putEnv("PATH", oldPath)
+  delEnv("NIMVAULT_SWAP_CMD")
+  delEnv("NIMVAULT_SWAP_MARKER")
+  doAssert fileExists(marker), "test wrapper did not swap the split record:\n" & got.outp
+  let planted = r / badPath
+  if got.code == 0:
+    doAssert fileExists(f), got.outp
+    doAssert readFile(f) == "ORIGINAL-PLAINTEXT",
+      "a post-verify record swap must keep the original plaintext:\n" & got.outp
+    doAssert not fileExists(planted),
+      "record-only swap must not redirect plaintext writes:\n" & got.outp
+  else:
+    doAssert not fileExists(f), "a refused unseal must not write the original path"
+    doAssert not fileExists(planted), "a refused unseal must not write the swapped path"
+  removeDir(r)
+  removeDir(forged)
+  removeDir(wrapBin)
+  echo "PASS: record-only swaps after verify keep original plaintext"
+
+block plantedKeysTmpSymlinkStaysSafe:
+  ## A planted `.vault/keys.*.tmp` symlink must not be written through.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  ensureVaultDir(r)
+  let gid = groupId(recipientsFor(c, "secret.txt"))
+  let keysTmp = groupKeysPath(r, c, gid) & ".tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim_keys")
+  let victim = victimDir / "victim.txt"
+  let untouched = "keys-tmp-victim"
+  writeFile(victim, untouched)
+  createSymlink(victim, keysTmp)
+
+  let f = r / "secret.txt"
+  writeFile(f, "keys-link-secret")
+  var raised = false
+  try:
+    add(r, f, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "add should refuse a planted keys tmp symlink"
+  doAssert readFile(victim) == untouched,
+    "add must not write through a planted keys tmp symlink"
+  doAssert symlinkExists(keysTmp)
+  let id = genId()
+  var files: DekTable
+  files[id] = newDek(c)
+  raised = false
+  try:
+    saveDeksGrouped(r, c, files, {id: gid}.toTable, {gid: @[keyId]}.toTable)
+  except CatchableError as err:
+    raised = keysTmp in err.msg
+  doAssert raised and symlinkExists(keysTmp)
+  doAssert readFile(victim) == untouched
+  removeFile(keysTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted keys tmp symlinks are refused safely"
+
+block plantedPendingTmpSymlinkStaysSafe:
+  ## A planted `.vault/<id>.gpg.pending.tmp` symlink must not be written
+  ## through while seal stages payload ciphertext.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "pending-link-secret")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let pendingTmp = crypto.blobPath(r, c, entry.id) & ".pending.tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim_pending")
+  let victim = victimDir / "victim.txt"
+  let untouched = "pending-tmp-victim"
+  writeFile(victim, untouched)
+  createSymlink(victim, pendingTmp)
+  writeFile(f, "pending-link-secret-updated")
+  var raised = false
+  try:
+    seal(r, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "seal should refuse a planted pending tmp symlink"
+  doAssert readFile(victim) == untouched,
+    "seal must not write through a planted pending tmp symlink"
+  if symlinkExists(pendingTmp):
+    removeFile(pendingTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted pending tmp symlinks are refused safely"
+
+block plantedManifestTmpSymlinkStaysSafe:
+  ## A planted `.vault/manifest.gpg.tmp` symlink must not be written through.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  ensureVaultDir(r)
+  let manifestTmp = manifestPath(r, c) & ".tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim_manifest")
+  let victim = victimDir / "victim.txt"
+  let untouched = "manifest-tmp-victim"
+  writeFile(victim, untouched)
+  createSymlink(victim, manifestTmp)
+  let f = r / "secret.txt"
+  writeFile(f, "manifest-link-secret")
+  var raised = false
+  try:
+    add(r, f, c)
+  except CatchableError:
+    raised = true
+  doAssert raised, "add should refuse a planted manifest tmp symlink"
+  doAssert readFile(victim) == untouched,
+    "add must not write through a planted manifest tmp symlink"
+  if symlinkExists(manifestTmp):
+    removeFile(manifestTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted manifest tmp symlinks are refused safely"
+
+block plantedRecordTmpSymlinkStaysSafe:
+  ## A planted `.vault/e/<id>.gpg.tmp` symlink must not be written through.
+  ## An add that leaves the record alone may still succeed.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let tracked = r / "secret.txt"
+  writeFile(tracked, "tmp-link-secret")
+  add(r, tracked, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let recTmp = entryFile(r, c, entry.id) & ".tmp"
+  let victimDir = createTempDir("nimvault_audit_", "_victim")
+  let victim = victimDir / "victim.txt"
+  let untouched = "victim-must-stay-plain"
+  writeFile(victim, untouched)
+  proc plantTmpLink() =
+    if fileExists(recTmp) or symlinkExists(recTmp):
+      removeFile(recTmp)
+    createSymlink(victim, recTmp)
+  proc assertVictimSafe(why: string) =
+    doAssert readFile(victim) == untouched, why
+
+  plantTmpLink()
+  var rotateRaised = false
+  try:
+    rotate(r, c)
+  except CatchableError:
+    rotateRaised = true
+  doAssert rotateRaised, "rotate should refuse a planted record temp symlink"
+  assertVictimSafe("rotate must not write through a planted record temp symlink")
+  if symlinkExists(recTmp): removeFile(recTmp)
+
+  writeFile(r / "later.txt", "tmp-link-later")
+  plantTmpLink()
+  var addRaised = false
+  try:
+    add(r, r / "later.txt", c)
+  except CatchableError:
+    addRaised = true
+  assertVictimSafe("add must not write through a planted record temp symlink")
+  if not addRaised:
+    check(r, c)
+  if symlinkExists(recTmp): removeFile(recTmp)
+
+  writeFile(tracked, "tmp-link-secret-edited")
+  plantTmpLink()
+  var sealRaised = false
+  try:
+    seal(r, c)
+  except CatchableError:
+    sealRaised = true
+  doAssert sealRaised, "seal should refuse a planted record temp symlink"
+  assertVictimSafe("seal must not write through a planted record temp symlink")
+  if symlinkExists(recTmp): removeFile(recTmp)
+  removeDir(victimDir)
+  removeDir(r)
+  echo "PASS: planted record temp symlinks are refused safely"
+
+proc makeForgedRecord(c: GpgConfig, entry: VaultEntry, badDek: string,
+                      sign: bool): tuple[dir, record: string] =
+  result.dir = createTempDir("nimvault_audit_", "_recordswap")
+  let plain = result.dir / "record.plain"
+  writeFile(plain, EntryHeader & "\n" &
+    &"{entry.id}\t{entry.path}\t{entry.hash}\tfile\t{entry.contentHash}\t{badDek}\n")
+  result.record = result.dir / "record.gpg"
+  encryptFileTo(c, @[c.recipient], plain, result.record, sign = sign)
+
+proc preserveGroupKeys(r: string, cfg: GpgConfig): DekTable =
+  ## Give the migration a real legacy group with a key for every row.
+  let meta = loadManifestMeta(r, verifySig = true, cfg = cfg)
+  var groups: Table[string, string]
+  var recipients: Table[string, seq[string]]
+  for entry in meta.entries:
+    let names = recipientsFor(cfg, entry.path)
+    groups[entry.id] = groupId(names)
+    recipients[groups[entry.id]] = names
+  saveDeksGrouped(r, cfg, meta.deks, groups, recipients)
+  result = loadDeksFromKeys(r, cfg)
+  doAssert result.len == meta.entries.len and result == meta.deks
+
+proc changeRecordsDuringRead(count: int, signed: bool, pair = false,
+                             directory = false, logged = true) =
+  ## Seal a set and keep its group keys. Replace one record in place, and
+  ## optionally a sibling by rename, while the first decrypt is in flight.
+  let r = setupRepo()
+  defer: removeDir(r)
+  let c = GpgConfig(recipient: keyId, root: r)
+  for name in ["anchor.txt", "sibling.txt", "third.txt"][0 ..< count]:
+    writeFile(r / name, "original-" & name)
+    add(r, r / name, c)
+  seal(r, c)
+  let entries = loadManifest(r, cfg = c)
+  doAssert entries.len == count
+  let beforeKeys = preserveGroupKeys(r, c)
+  let beforeGroup = groupKeysPath(r, c, groupId(recipientsFor(c, entries[0].path)))
+  let beforeBytes = readFile(beforeGroup)
+  let prior = getEnv("NIMVAULT_STATE_DIR")
+  let hadState = existsEnv("NIMVAULT_STATE_DIR")
+  putEnv("NIMVAULT_STATE_DIR", r / "test-state")
+  defer:
+    if hadState: putEnv("NIMVAULT_STATE_DIR", prior)
+    else: delEnv("NIMVAULT_STATE_DIR")
+  if logged:
+    doAssert logInit(r, c) > 0
+  check(r, c)
+  let wrap = createTempDir("nimvault_audit_", "_during_read")
+  defer: removeDir(wrap)
+  let marker = wrap / "swapped"
+  let seen = wrap / "seen"
+  let wrapper = wrap / "gpg"
+  let real = findExe("gpg")
+  doAssert real.len > 0
+  let victim = entryByPath(entries, "sibling.txt")
+  let first = makeForgedRecord(c, victim, repeat(if signed: 'b' else: 'a', 64), signed)
+  defer: removeDir(first.dir)
+  let rec = entryFile(r, c, victim.id)
+  var swap = "cat " & first.record.quoteShell & " > " & rec.quoteShell & "\n"
+  var otherDir, otherPath, otherRecord: string
+  if pair:
+    let other = entryByPath(entries, "third.txt")
+    let second = makeForgedRecord(c, other, repeat('c', 64), signed)
+    otherDir = second.dir
+    otherRecord = second.record
+    otherPath = entryFile(r, c, other.id)
+    let tmp = otherPath & ".race.tmp"
+    swap.add("cp " & otherRecord.quoteShell & " " & tmp.quoteShell & "\n" &
+             "mv " & tmp.quoteShell & " " & otherPath.quoteShell & "\n")
+  defer:
+    if otherDir.len > 0: removeDir(otherDir)
+  # No polling process. The invocation itself makes both changes before
+  # returning to the parent. In the directory case, verify the first row
+  # before swapping the record on disk.
+  let invoke = real.quoteShell & " \"$@\"\n"
+  writeFile(wrapper, "#!/bin/sh\nset -eu\n" &
+    "case \" $* \" in\n  *' -d '*)\n" &
+    "    if [ ! -e " & marker.quoteShell & " ]; then\n" &
+    "      : >" & seen.quoteShell & "\n" &
+    (if directory: invoke else: "") & swap &
+    "      : >" & marker.quoteShell & "\n" &
+    (if directory: "      exit 0\n" else: "") &
+    "    fi ;;\nesac\nexec " & invoke)
+  doAssert execCmdEx("sh -n " & wrapper.quoteShell).exitCode == 0
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  let incoming = r / "incoming"
+  createDir(incoming)
+  let later = incoming / "later.txt"
+  writeFile(later, "later")
+  let oldPath = getEnv("PATH")
+  let oldParallel = getEnv("NIMVAULT_GPG_PARALLEL")
+  let hadParallel = existsEnv("NIMVAULT_GPG_PARALLEL")
+  putEnv("PATH", wrap & ":" & oldPath)
+  putEnv("NIMVAULT_GPG_PARALLEL", "1")
+  var refusal = ""
+  try:
+    if directory: addDir(r, incoming, c)
+    else: add(r, later, c)
+  except NimvaultError as err:
+    refusal = err.msg
+  finally:
+    putEnv("PATH", oldPath)
+    if hadParallel: putEnv("NIMVAULT_GPG_PARALLEL", oldParallel)
+    else: delEnv("NIMVAULT_GPG_PARALLEL")
+  doAssert fileExists(seen) and fileExists(marker)
+  doAssert readFile(rec) == readFile(first.record)
+  if pair:
+    doAssert readFile(otherPath) == readFile(otherRecord)
+  doAssert "record changed during read" in refusal, refusal
+  doAssert splitRecordIds(r).len == count
+  doAssert readFile(beforeGroup) == beforeBytes
+  let afterKeys = loadDeksFromKeys(r, c)
+  assertKeysPreserved(beforeKeys, afterKeys, "a change during add rewrote a key")
+  doAssert afterKeys == beforeKeys
+  if logged or not signed:
+    var refused = false
+    try:
+      check(r, c)
+    except NimvaultError as err:
+      if signed:
+        refused = err.code == 2 and "vault is inconsistent" in err.msg
+      else:
+        refused = "missing signature" in err.msg
+    doAssert refused, "check must detect the changed signed set or missing signature"
+
+block addHandlesUnreadSiblingSwapAtDecryptOne:
+  for count in [2, 3]:
+    for signed in [true, false]:
+      changeRecordsDuringRead(count, signed)
+      changeRecordsDuringRead(count, signed, logged = false)
+  echo "PASS: add refuses a sibling replaced during the first decrypt"
+
+block addKeepsOriginalKeysAcrossSnapshotCopyRace:
+  changeRecordsDuringRead(3, signed = true, pair = true)
+  echo "PASS: replacing two records preserves all original group keys"
+
+block addDirRefusesARecordDekSwappedAfterVerify:
+  changeRecordsDuringRead(2, signed = false, directory = true)
+  echo "PASS: directory add refuses a changed record after verification"
+
+proc pendingTmpCipherSwapHook(realBin, replacement, marker: string): string =
+  ## Swap `.pending.tmp` after gpg writes it and before nimvault hashes the
+  ## published pending path.
+  result = "#!/bin/sh\n" &
+    "set -eu\n" &
+    "out=\"\"\n" &
+    "prev=\"\"\n" &
+    "for arg in \"$@\"; do\n" &
+    "  if [ \"$prev\" = \"-o\" ]; then out=\"$arg\"; fi\n" &
+    "  prev=\"$arg\"\n" &
+    "done\n" &
+    "set +e\n" &
+    realBin.quoteShell & " \"$@\"\n" &
+    "code=$?\n" &
+    "set -e\n" &
+    "if [ \"$code\" -eq 0 ] && [ ! -e " & marker.quoteShell & " ]; then\n" &
+    "  case \"${out##*/}\" in\n" &
+    "    *.pending.tmp)\n" &
+    "      if [ -f \"$out\" ]; then\n" &
+    "        cat " & replacement.quoteShell & " > \"$out\"\n" &
+    "        : >" & marker.quoteShell & "\n" &
+    "      fi\n" &
+    "      ;;\n" &
+    "  esac\n" &
+    "fi\n" &
+    "exit \"$code\"\n"
+
+block sealHashesTheCipherItProduced:
+  ## Swapping `.pending.tmp` must not leave the manifest hash matching the
+  ## swapped bytes.
+  let r = setupRepo()
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "seal-hash-before")
+  add(r, f, c)
+  seal(r, c)
+  writeFile(f, "seal-hash-after")
+
+  let swapDir = createTempDir("nimvault_audit_", "_pending_swap")
+  let badPlain = swapDir / "bad.txt"
+  writeFile(badPlain, "attacker-pending-bytes")
+  let badPass = swapDir / "pass.txt"
+  writeFile(badPass, repeat('f', 64) & "\n")
+  let badCipher = swapDir / "bad.gpg"
+  let (encOut, encCode) = execCmdEx("gpg --batch --yes --quiet --symmetric " &
+    "--cipher-algo AES256 --passphrase-file " & badPass.quoteShell &
+    " --pinentry-mode loopback --set-filename '' -o " & badCipher.quoteShell &
+    " -- " & badPlain.quoteShell)
+  doAssert encCode == 0 and fileExists(badCipher), encOut
+
+  let wrapBin = createTempDir("nimvault_audit_", "_pending_swap_wrap")
+  let marker = wrapBin / "swapped"
+  let wrapper = wrapBin / "gpg"
+  let realGpg = findExe("gpg")
+  doAssert realGpg.len > 0
+  writeFile(wrapper, pendingTmpCipherSwapHook(realGpg, badCipher, marker))
+  let (lint, lintCode) = execCmdEx("sh -n " & wrapper.quoteShell)
+  doAssert lintCode == 0, lint
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapBin & ":" & oldPath)
+  try:
+    seal(r, c)
+  finally:
+    putEnv("PATH", oldPath)
+
+  if fileExists(marker):
+    var checkFailed = false
+    try:
+      check(r, c)
+    except CatchableError:
+      checkFailed = true
+    doAssert checkFailed,
+      "a swapped pending temp must not leave check green"
+  else:
+    check(r, c)
+    doAssert get(r, f, c) == "seal-hash-after"
+
+  removeDir(wrapBin)
+  removeDir(swapDir)
+  removeDir(r)
+  echo "PASS: seal hashes produced ciphertext, not swapped pending paths"
+
+block sealChecksPendingOutputBeforePublishing:
+  ## Replace a pending name while the backend still has its output pipe.
+  ## A read by name alone would bless the replacement.
+  let r = setupRepo()
+  defer: removeDir(r)
+  let c = GpgConfig(recipient: keyId, root: r)
+  let f = r / "secret.txt"
+  writeFile(f, "original")
+  add(r, f, c)
+  seal(r, c)
+  let entry = loadManifest(r, cfg = c)[0]
+  let live = crypto.blobPath(r, c, entry.id)
+  let record = entryFile(r, c, entry.id)
+  let tmp = live & ".pending.tmp"
+  let oldRecord = readFile(record)
+  let oldBlob = readFile(live)
+  let wrap = createTempDir("nimvault_audit_", "_pending_edit")
+  defer: removeDir(wrap)
+  let marker = wrap / "observed"
+  let wrapper = wrap / "gpg"
+  let real = findExe("gpg")
+  doAssert real.len > 0
+  writeFile(wrapper, "#!/bin/sh\nset -eu\n" &
+    "case \" $* \" in\n" &
+    "  *' --symmetric '*)\n" &
+    "    test -f " & tmp.quoteShell & "\n" &
+    "    mv " & tmp.quoteShell & " " & (tmp & ".aside").quoteShell & "\n" &
+    "    printf replacement >" & tmp.quoteShell & "\n" &
+    "    : >" & marker.quoteShell & " ;;\nesac\n" &
+    "exec " & real.quoteShell & " \"$@\"\n")
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  writeFile(f, "revised")
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrap & ":" & oldPath)
+  var refused = false
+  try:
+    seal(r, c)
+  except NimvaultError as err:
+    refused = err.code == 2 and "changed before publication" in err.msg
+  finally:
+    putEnv("PATH", oldPath)
+  doAssert fileExists(marker) and refused
+  doAssert readFile(live) == oldBlob and readFile(record) == oldRecord
+  doAssert get(r, f, c) == "original"
+  doAssert readFile(f) == "revised"
+  echo "PASS: seal refuses a replaced staging file and preserves the last version"
+
+proc exerciseStaleGroup(directory: bool) =
+  ## Leave a complete staged key file for the exact id being added. Only
+  ## the in-memory data key that encrypted the payload belongs in its record.
+  let r = setupRepo()
+  defer: removeDir(r)
+  let c = GpgConfig(recipient: keyId, root: r)
+  let dir = if directory: r / "incoming" else: r
+  createDir(dir)
+  let f = dir / "later.txt"
+  let content = if directory: "add-dir-real-secret" else: "add-real-secret"
+  let badDek = repeat(if directory: 'c' else: 'd', 64)
+  writeFile(f, content)
+  let wrapperDir = createTempDir("nimvault_audit_", "_stale_group")
+  defer: removeDir(wrapperDir)
+  let wrapper = wrapperDir / "gpg"
+  let wroteGroup = wrapperDir / "wrote-group"
+  let marker = wrapperDir / "staged"
+  let path = if directory: "incoming/later.txt" else: "later.txt"
+  let tmp = groupKeysPath(r, c, groupId(recipientsFor(c, path))) & ".tmp"
+  let real = findExe("gpg")
+  doAssert real.len > 0
+  writeFile(wrapper, "#!/bin/sh\nset -eu\n" &
+    "for arg in \"$@\"; do last=$arg; done\ncase \"$last\" in\n" &
+    "  */keys.plain) : >" & wroteGroup.quoteShell & " ;;\n" &
+    "  */entry.plain)\n" &
+    "    { echo '# vault-keys-v6'; awk -F '\\t' '!/^#/ && NF>=6 {print $1 \"\\t" &
+    badDek & "\"}' \"$last\"; } | " & real.quoteShell &
+    " --batch --yes --trust-model always --no-encrypt-to -r " & keyId.quoteShell &
+    " -o " & tmp.quoteShell & " -e\n" &
+    "    : >" & marker.quoteShell & " ;;\nesac\n" &
+    "exec " & real.quoteShell & " \"$@\"\n")
+  doAssert execCmdEx("sh -n " & wrapper.quoteShell).exitCode == 0
+  setFilePermissions(wrapper, {fpUserRead, fpUserWrite, fpUserExec})
+  let oldPath = getEnv("PATH")
+  putEnv("PATH", wrapperDir & ":" & oldPath)
+  try:
+    if directory: addDir(r, dir, c)
+    else: add(r, f, c)
+  finally:
+    putEnv("PATH", oldPath)
+  doAssert not fileExists(wroteGroup)
+  doAssert fileExists(marker)
+  let entry = entryByPath(loadManifest(r, cfg = c), path)
+  let stale = decryptToString(c, tmp)
+  doAssert stale == "# vault-keys-v6\n" & entry.id & "\t" & badDek & "\n"
+  doAssert loadDeksFromKeys(r, c).len == 0
+  let signedKey = signedRecordDek(r, c, entry.id)
+  doAssert signedKey.len > 0 and signedKey != badDek
+  let blob = crypto.blobPath(r, c, entry.id)
+  doAssert decryptWithDekToString(c, signedKey, blob) == content
+  doAssert get(r, f, c) == content
+
+block addDoesNotSignDekSwappedInKeysTmp:
+  exerciseStaleGroup(false)
+  echo "PASS: add keeps the data key that wrote the payload"
+
+block addDirDoesNotSignDekSwappedInKeysTmp:
+  exerciseStaleGroup(true)
+  echo "PASS: directory add ignores a staged group key for the same id"
 
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)

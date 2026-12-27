@@ -1,0 +1,1 @@
+``gc`` drops the ``.vault/blob-index`` line of a payload it removes. ``check --public-only`` reported that payload as missing.

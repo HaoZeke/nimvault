@@ -1,0 +1,1 @@
+A write that finds no room on the disk is an error. The error of the last flush was dropped, so an empty record could be encrypted, signed and put over the good one.

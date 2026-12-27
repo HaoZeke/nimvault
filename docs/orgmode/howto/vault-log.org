@@ -1,0 +1,618 @@
+#+TITLE: Keep a signed log of the vault
+#+OPTIONS: toc:t num:nil
+
+A record signs one entry. The vault log records the hashes and removals
+of the encrypted files and signatures. A checkout that remembers its
+checkpoints can spot an older entry, a missing file, a restored deletion
+or a rollback of the entire vault.
+
+The log also keeps the audit trail in the working tree. Each changed file
+adds one line of about 110 bytes, and one signed checkpoint covers every
+line. What each file hashed to after each write stays readable and signed,
+so that history does not depend on keeping every old ciphertext object in
+git.
+
+The format is in the [[file:../reference/log.org][vault log reference]].
+
+* Turn it on
+
+Update every machine that writes the vault first. A binary without log
+support changes files and appends nothing, and the next command on an
+updated machine refuses what that binary changed, added or removed.
+
+#+begin_src bash
+nimvault check          # the log signs this state, so check it first
+nimvault log init
+# Vault log started: 12 file(s) signed.
+git add .vault/
+git commit -m "vault: start the log"
+#+end_src
+
+~log init~ needs the signing key. Check the files first. It signs the
+encrypted files and signatures listed in the [[file:../reference/log.org][reference]], creates a fresh
+epoch and writes the first checkpoint under ~.vault/log/<writer>/~.
+A failed signature leaves the vault alone. The log can sign regular files
+only.
+
+Once the log is on disk, ~log init~ removes ~.vault/blob-index~, because the
+log holds the same hashes with a signature. The log does not cover that file.
+If a binary without log support writes it back, ~nimvault log~ does not list
+it and no command compares a payload with it. The log does not cover
+~.vault/config~ either, so review each change to that file yourself.
+
+The other checkouts need no ~init~. The directory arrives with the next
+pull, and each checkout starts its own log at its first write.
+
+* Daily use
+
+The commands stay the same. ~seal~, ~add~, ~add-dir~, ~rm~, ~mv~, ~rotate~
+and ~gc~ append one line per file they changed to this checkout's log, and
+sign a new checkpoint with the vault's signer. That is one more signature
+for each command that changes a file. Commit ~.vault/log/~ with the rest of
+~.vault/~.
+
+#+begin_src bash
+nimvault seal
+git add .vault/
+git commit -m "vault: update"
+#+end_src
+
+~nimvault log~ prints the epoch, the size and root of each writer's log,
+and the files that differ from the log.
+
+#+begin_src text
+vault log 962f82cf20d19b61: 2 writer(s), 412 leaves, 398 file(s)
+  3f9c2a71d05be846  300 leaves  root 9f2b6c1d0a3e4f57  (this checkout)
+  a40e7716c2d95b03  112 leaves  root 1c7d9e0f2a4b6c8d
+every file under .vault matches the log
+#+end_src
+
+It exits 0 whatever it lists. ~nimvault check~ is the gate: it exits 2 when
+a file differs from the log, and 1 when a record itself does not verify.
+
+Check the keys and the first checkpoint against a trusted checkout before
+using a new clone. Its first successful read remembers the epoch, the
+settings that govern trust and the checkpoints. A shorter log, a changed
+prefix or a different epoch stops the next read. Even a new clone refuses
+two epochs side by side.
+
+* When a command refuses the vault
+
+Check ~nimvault log~ and ~nimvault check~ before signing a change.
+The [[file:../reference/log.org][reference]] lists the files the log covers. These four differences in
+records or key files stop a guarded command with exit code 2. A payload
+is also checked against its record when read. Run ~nimvault check~ to
+compare every payload.
+
+- changed :: the file is not the version the log signed last
+- missing :: the log holds the file and it is gone
+- removed and back :: the log records the file as removed and it is there
+- not in the log :: no signed line names the file
+
+#+begin_src text
+FATAL: 3 file(s) under .vault do not match the signed vault log:
+  changed e/0123456789abcdef.gpg
+  removed and back e/fedcba9876543210.gpg
+  not in the log e/76543210fedcba98.gpg
+  `nimvault check` reports this too. `nimvault log accept` signs the files as they are:
+  after a merge you resolved by hand, or after a command that was stopped before it
+  could log what it wrote.
+#+end_src
+
+~status~, ~list~ and ~who~ stop as well as the commands that read or write
+an entry. ~check~ and ~nimvault log~ go on and list the files. The reference
+has the table.
+
+A file in that list that you did not expect is the case the log is there
+for. Look at ~git status~ and ~git log -- .vault/~ before you accept
+anything. To undo the change, put a file that is changed or missing back from
+a commit you trust, and remove one that is back or that no line names. When
+you know where the files come from, sign them with ~nimvault log accept~:
+
+- a command was stopped before it could log what it wrote: see the next
+  section
+- you resolved a merge by hand: see After a merge
+- a binary without log support wrote to the vault
+
+A symbolic link never matches the log, and ~log accept~ does not sign one.
+Remove it or put the file back.
+
+A fifth kind stops no command: an unsigned ~a/~ fragment and its payload,
+which a writer with no secret key leaves. ~nimvault log~ lists such a file as
+~unsigned, not in the log~, and a ~check~ with a secret key reports it. See A
+public-key writer below.
+
+* After a command was stopped
+
+A command logs its writes when it ends. Ctrl-C, a kill or a lost connection
+stops it before that. A cancelled passphrase prompt has the same effect: the
+checkpoint needs a signature, and the command ends with the signer's error
+and no line in the log. A command that was already failing prints its own
+error, and a warning about the log:
+
+#+begin_src text
+warning: the vault log was not updated: <reason>
+#+end_src
+
+The files the command wrote are on disk then, and the next command refuses
+them. Look at the list, sign it, and check:
+
+#+begin_src bash
+nimvault log            # lists what the command wrote
+nimvault log accept     # signs it
+nimvault check
+#+end_src
+
+Then run the stopped command again. When its work was complete, ~add~ answers
+~Already in vault~, and ~rm~ and ~mv~ answer ~Not in vault~.
+
+~add-dir~ is different. It answers ~Already in vault~ at the first file that
+has a record and records none of the others. When it was stopped between two
+records, compare ~nimvault list~ with the directory, and ~nimvault add~ each
+file that the list lacks. ~nimvault gc~ then removes the payloads that no
+record names.
+
+The list should hold only files that the stopped command writes:
+
+- ~seal~ :: ~changed~ for the record and the payload of a file it sealed. A
+  payload that still waits as ~<id>.gpg.pending~ is not listed. The ~check~
+  above moves it into place and logs it.
+- ~add~, ~add-dir~ :: ~not in the log~ for a new payload and its record. A
+  payload whose record was not written yet belongs to no entry. ~check~ names
+  it as an added blob, and ~nimvault gc~ removes it and logs that. Then add
+  the file again.
+- ~rm~ :: ~missing~ for the payload and the record, or for the payload alone.
+- ~mv~, ~rotate~ :: ~changed~ for records, and ~not in the log~ for a record
+  that ~rotate --adopt~ made and for its payload.
+- ~gc~ :: ~missing~ for the payloads it removed.
+
+Two more files can appear. ~keys.<group>.gpg~ is ~missing~ when the command
+removed an older key file. ~manifest.gpg~, the manifest stub, is ~changed~
+when ~seal~ or ~rotate~ recorded a changed seal key, and ~not in the log~ when
+the first ~add~ of an empty vault made it.
+
+With ~signer = ssh~ each record comes with its ~.sig~ file, and so does the
+stub. If the list has the ~.sig~ and not the file it signs, the command was
+stopped between two renames. Finish the write before you accept it:
+
+#+begin_src bash
+mv .vault/e/0123456789abcdef.age.tmp .vault/e/0123456789abcdef.age
+#+end_src
+
+When ~nimvault log~ prints ~every file under .vault matches the log~, the
+command stopped before it wrote anything the log covers, or after it had
+logged everything. Run it again.
+
+* After a merge
+
+Two checkouts write to two logs, so a merge does not conflict inside
+~.vault/log/~. That holds for two machines, two clones and two worktrees. Two
+branches that one checkout wrote are another case, see Merge two branches of
+one checkout.
+
+A merge in which the two sides changed different entries needs nothing: every
+file still matches the latest line for its path.
+
+A merge in which both sides changed the same file is different. git stops
+on the conflict, you keep one side, and the log may hold the other side's
+line as the latest. The next command refuses the file as changed. When one
+side removed the entry and you keep the other side's file, the removal may
+be the latest line, and the file is refused as removed and back. When you
+keep the removal, the file may be refused as missing. Look at the list, then
+sign what is on disk:
+
+#+begin_src bash
+# the same side for the payload and its record
+git checkout --theirs .vault/0123456789abcdef.gpg .vault/e/0123456789abcdef.gpg
+nimvault log                 # every file that differs, and how
+nimvault log accept e/0123456789abcdef.gpg 0123456789abcdef.gpg
+#   signed 0123456789abcdef.gpg
+#   signed e/0123456789abcdef.gpg
+# 2 leaf(s) appended to the vault log.
+nimvault check
+git add .vault/
+git commit
+#+end_src
+
+With no path ~log accept~ signs every file that differs: a missing file as
+removed, every other file as it is. It prints ~signed <path>~ or
+~signed the removal of <path>~ for each, and the count. It signs what is on
+disk and does not judge it, so read the list first.
+
+Paths are relative to ~.vault/~, spelled as ~nimvault log~ prints them. A
+path that does not differ from the log is an error, and nothing is signed.
+One with ~.vault/~ in front is such a path:
+
+#+begin_src text
+FATAL: .vault/0123456789abcdef.gpg does not differ from the vault log.
+  Name files relative to .vault/, as `nimvault log` lists them.
+#+end_src
+
+A file whose name holds a control character or is over 4096 bytes cannot be
+logged. Naming it is an error too, and ~log accept~ with no path leaves it
+out. The file stops commands until you rename or remove it.
+
+* Switch branches, stash and bisect
+
+What a checkout remembers does not follow the branch. There is one set of
+remembered checkpoints per checkout, so a commit with a shorter log looks
+like a rollback. A command that reads the log refuses it with exit code 2:
+
+#+begin_src text
+FATAL: vault log 3f9c2a71d05be846 went back from 300 leaves to 288.
+  This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
+#+end_src
+
+That happens after:
+
+- ~git switch~ to a branch that does not have the latest writes
+- ~git stash~, when ~.vault/~ has writes that are not committed
+- each step of ~git bisect~
+
+A commit from before the first write of another checkout does not have that
+checkout's log, and the message says so:
+
+#+begin_src text
+FATAL: vault log a40e7716c2d95b03 is gone; this machine verified it at 112 leaves.
+  If it was removed on purpose, `nimvault log repin` accepts that.
+#+end_src
+
+A commit from before ~log init~ has no log at all:
+
+#+begin_src text
+FATAL: this vault had a signed log on this machine and has none now.
+  If it was removed on purpose, `nimvault log repin` accepts that.
+#+end_src
+
+A refused command does not change what the checkout remembers. When you only
+pass through such a commit, do nothing: on the branch with the longer log,
+and after ~git stash pop~, the commands run again. ~nimvault check~ fails on
+such a commit too, so the ~pre-push~ hook that ~nimvault hook~ installs
+refuses a push from there.
+
+~git stash~ puts tracked files back, the log among them, and leaves untracked
+files where they are. Commit ~.vault/~ before you stash or switch, so that
+the files and the log move together.
+
+** Read an older commit
+
+Give the command an empty state directory. It then accepts every log that
+verifies, as a new clone does, and leaves what this checkout remembers alone:
+
+#+begin_src bash
+NIMVAULT_STATE_DIR=$(mktemp -d) nimvault get ~/.config/myapp/secrets.env
+#+end_src
+
+Use a new directory for each step of a bisect, because the directory
+remembers the step before. ~git bisect run~ takes exit code 2 for a bad
+commit, so a script that calls nimvault needs this as well.
+
+** Write on a branch with a shorter log
+
+Run ~nimvault log repin~ on that branch first. It forgets the checkpoints of
+every log this checkout remembers and takes the ones on this branch, so look
+at ~git log -- .vault/log/~ before you run it.
+
+#+begin_src bash
+git switch topic
+nimvault log repin
+# This checkout trusts the vault log as it stands.
+nimvault seal
+#+end_src
+
+A switch back to a branch whose log starts with the same lines and is longer
+needs nothing. Once both branches have written, a switch between them ends in
+~went back~ or ~no longer starts with~ and needs ~log repin~ each time, and
+their merge needs the steps of the next section.
+
+A worktree avoids all of this. It has a path of its own, so it is a checkout
+with its own writer id and its own remembered checkpoints. What it writes
+goes to a second log, and the two branches merge as two machines do:
+
+#+begin_src bash
+git worktree add ../vault-topic topic
+#+end_src
+
+* Merge two branches of one checkout
+
+When one of two branches wrote from this checkout, a merge takes its log and
+needs nothing. When both wrote, both added lines to the same log,
+~.vault/log/<writer>/~, and git stops the merge with a conflict in its ~tail~
+and ~checkpoint~, and in a segment that both filled. Until that is settled, a
+command that reads the log fails:
+
+#+begin_src text
+FATAL: vault log 3f9c2a71d05be846: the checkpoint is not a signed note
+#+end_src
+
+Do not join the two files by hand: a signature covers one history. Keep the
+log of the branch you are on, and sign the files the merge brought in as new
+lines.
+
+1. Merge, and settle the entries that both branches changed. Take the same
+   side for a payload and its record.
+2. Put the log directory back as this branch has it.
+3. Run ~nimvault log~. It lists what the other branch wrote. When it stops
+   with ~went back~ or ~no longer starts with~, the last nimvault command ran
+   on the other branch: run ~nimvault log repin~ and look again.
+4. Sign the files with ~nimvault log accept~.
+5. Run ~nimvault check~, then commit the merge.
+
+#+begin_src bash
+git merge topic
+# CONFLICT in .vault/log/3f9c2a71d05be846/tail and checkpoint
+git restore --source=HEAD --staged --worktree -- .vault/log/3f9c2a71d05be846
+nimvault log
+nimvault log accept
+nimvault check
+git add .vault/
+git commit
+#+end_src
+
+~git restore~ with ~--source=HEAD~ matters in step 2. It also removes a full
+segment, ~seg/<n>~, that only the other branch has. ~git checkout --ours~
+settles the two conflicts and leaves that file, and the log then fails to
+load:
+
+#+begin_src text
+FATAL: vault log 3f9c2a71d05be846: the leaves do not hash to the signed root
+#+end_src
+
+The lines of the other branch stay in git history and are not in the merged
+log. A checkout that has loaded that branch remembers them, and needs
+~nimvault log repin~ after it pulls the merge.
+
+A rebase stops at each commit that wrote the log. ~HEAD~ is then the branch
+you rebase onto, with the commits replayed so far. The same steps apply up to
+~git add~, and ~git rebase --continue~ takes the place of ~git commit~.
+
+* A public-key writer
+
+A writer with no secret key cannot sign a checkpoint. A public-only
+~add~, ~add-dir~ or ~seal~ still compares the settings with the ones the
+checkout remembers. It stops if they differ or a remembered log directory
+is gone. It can encrypt new files without reading the logs. Run
+~nimvault check --public-only~ to verify them with the public keys.
+
+The files it writes are not logged, and the command says so:
+
+#+begin_src text
+note: 2 change(s) are not in the vault log; a machine with the signing key adds them with `nimvault rotate --adopt` or `nimvault log accept`
+#+end_src
+
+The payload and the ~a/~ fragment stay out of the log until a machine with
+the signing key takes them in. They stop no command there. ~nimvault log~
+lists them:
+
+#+begin_src text
+  unsigned, not in the log 0123456789abcdef.gpg
+  unsigned, not in the log a/0123456789abcdef.gpg
+#+end_src
+
+To take them in:
+
+#+begin_src bash
+git pull
+nimvault rotate --adopt
+nimvault check
+git add .vault/
+git commit -m "vault: adopt"
+#+end_src
+
+~rotate --adopt~ replaces the unsigned fragment with a signed record, and
+logs the record and the payload together. ~log accept~ signs the two files
+as they are and leaves the fragment unsigned, so ~check~ keeps failing on
+the fragment. See [[file:machine-writers.org][machine writers]].
+
+* Check in CI
+
+#+begin_src yaml
+- name: Check the vault against its signed log
+  env:
+    NIMVAULT_NONINTERACTIVE: "1"
+  run: nimvault check --json --public-only
+#+end_src
+
+The job needs public keys only. With ~signer = gpg~ its ~GNUPGHOME~ has
+imported every key the config names: a log signed by a key that is missing
+there does not verify. With ~signer = ssh~ the job needs the
+~allowed_signers~ file the config points at.
+
+In a vault with a log, ~check --public-only~ compares the files under
+~.vault/~ with the signed log, and ~anchor~ in the JSON is ~log~. A file
+that was altered, removed, or put back after its removal fails the check. So
+does a planted ~e/~ record under any name, and a planted payload with no
+fragment, because nobody without a signing key can add a line for it. The
+blob-index comparison of a vault without a log detects accidental drift only.
+
+The log is the anchor whenever ~.vault/log/~ exists. When a log does not
+verify, that is the one problem in the list and ~anchor~ is still ~log~: the
+check does not fall back to the blob-index.
+
+One kind of file passes without a line: an unsigned ~a/~ fragment and its
+payload, which is what the append of a public-key writer looks like. A
+~check~ with a secret key reports them until they are adopted.
+
+The job exits 2 when a file differs from the log or a log does not verify.
+
+A fresh runner has no remembered checkpoints. Each run then accepts any log
+that verifies, and a vault rolled back to an older signed state passes. To
+keep the rollback check, point ~NIMVAULT_STATE_DIR~ at a directory the runner
+keeps between runs, and check the repository out at the same path each
+time. On a runner with a read-only home and no such directory, the comparison
+with the log is complete all the same, and the job prints a warning:
+
+#+begin_src text
+warning: cannot write <dir>; this checkout will not notice a vault log that goes back
+#+end_src
+
+* Move a checkout
+
+The writer id, epoch, settings and checkpoints belong to the real path of
+the checkout. A checkout at a new path, moved or cloned again, starts
+with none of them. Its first command accepts the logs that verify, and its
+first write starts a new log under a new writer id. The log of the old writer
+id stays in the vault and stays valid.
+
+To carry the state over, rename its directory before the first command at
+the new path. The directory is named by the first 16 hex digits of the
+SHA-256 of the checkout's real path:
+
+#+begin_src bash
+# at the root of the repository, with the old real path spelled out
+state=${NIMVAULT_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/nimvault}
+old=$(printf %s /old/path/to/repo | sha256sum | cut -c1-16)
+new=$(printf %s "$(realpath .)" | sha256sum | cut -c1-16)
+mv "$state/$old" "$state/$new"
+#+end_src
+
+Otherwise, compare the epoch, sizes and roots at the new path with a
+checkout you trust. Check the config and the keys as well.
+
+* Rotate a signer
+
+Each writer has a checkpoint. Rotating the key on one machine leaves
+the other writers' signatures in place. Keep the old verification key
+until a key that stays has signed both the records and a new checkpoint
+for the whole vault.
+
+1. Pull all writers' changes. Check the log against a trusted checkout
+   and run ~nimvault check~. Resolve any missing files or changed bytes
+   before continuing. Arrange for the other writers to pause.
+2. Add the new key while the old one still counts. With ~signer = gpg~,
+   name the new ~recipient~ first. Gpg uses the first configured key for
+   which this machine holds the secret part. Keep the old key in a
+   ~wrap~ rule. A rule matching no entries lets it verify signatures
+   without granting access to new entries. With ~signer = ssh~, point
+   ~sign_key~ at the new key and list both public keys in
+   ~allowed_signers~.
+3. Review the settings and the actual key fingerprints. If the settings
+   changed, run ~nimvault log repin~ to verify the logs under both keys.
+   Run ~nimvault rotate~ and check which key signed the records and the
+   manifest. If a wrap group belongs to another machine, let it pull
+   these settings, verify and repin, rewrap its records and push them.
+   Pull those changes before proceeding.
+4. Check the files again. To keep the old logs, run
+   ~nimvault log export --dir DIR~ now. Run ~nimvault log init --reset~
+   on the machine with the new signing key. Check that only its log
+   remains. A fresh checkout with the new verification key must be able
+   to verify every record it opens and the new checkpoint.
+5. Remove the old key from the config or the allowed signers. Review the
+   change, run ~nimvault log repin~ and run ~nimvault rotate~ again.
+   A full ~nimvault seal~ also rewraps records when settings change.
+   It needs the plaintext of each entry this machine can open. Check
+   ~nimvault status~ for missing files.
+6. Run ~nimvault check~ and commit the vault, including the new log.
+   On every other checkout, pull, compare the new epoch, keys and roots
+   with the writer, then run ~nimvault log repin~ and ~nimvault check~.
+
+For a single machine that can open all entries, the order is
+
+#+begin_src bash
+git pull
+nimvault log
+nimvault check
+# Configure both keys and verify their fingerprints.
+nimvault log repin
+nimvault rotate
+nimvault check
+# Verify the signatures and export any history to keep.
+nimvault log init --reset
+nimvault log
+# Remove the old key and review the resulting settings.
+nimvault log repin
+nimvault rotate
+nimvault check
+#+end_src
+
+If you remove the old key too soon, a checkout with pins refuses the
+changed settings. A new clone or ~log repin~ can still find a checkpoint
+that needs the old key. For example, Gpg reports
+
+#+begin_src text
+FATAL: signature verification failed for vault log a40e7716c2d95b03:
+  no signature line is from a signer in .vault/config
+#+end_src
+
+Restore the reviewed two-key settings and check the files. Replacing a
+checkpoint alone cannot repair a record signed by the wrong key. A
+record that still needs the old key can give this error.
+
+#+begin_src text
+FATAL: signature verification failed for <file>: signed by <fingerprint>, which is not a key this vault is configured for.
+  Signers are the recipient and the wrap-rule recipients in .vault/config.
+#+end_src
+
+** What a reset accepts
+
+~log init --reset~ signs the covered files as they stand. It can replace
+a damaged log even when the old signatures cannot be checked. Inspect
+any warnings. Recover missing files from a trusted copy first.
+
+The new epoch starts at clock 1. Putting a writer from the old epoch
+beside the new one stops reads and repinning. Recover a consistent set
+of logs before trying again. A new clone cannot detect a wholesale
+replacement by a complete older vault on its own.
+
+~log repin~ checks the logs and the current settings before replacing
+the remembered state. It also accepts an intentionally removed log.
+Use it only when you know which change to trust. It gives up the old
+rollback check for that step.
+
+* Export tiles
+
+#+begin_src bash
+nimvault log export --dir /tmp/vault-tiles
+# /tmp/vault-tiles/3f9c2a71d05be846
+# /tmp/vault-tiles/a40e7716c2d95b03
+#+end_src
+
+Each log becomes a tile tree
+([[https://c2sp.org/tlog-tiles][c2sp.org/tlog-tiles]]) in its own directory.
+~--writer ID~ exports one log. A log of 300 lines gives:
+
+#+begin_src text
+/tmp/vault-tiles/3f9c2a71d05be846/
+  checkpoint
+  tile/0/000
+  tile/0/001.p/44
+  tile/1/000.p/1
+  tile/entries/000
+  tile/entries/001.p/44
+#+end_src
+
+The export is a set of static files. It holds what the log holds: file names
+under ~.vault/~ and ciphertext hashes, no entry path and no plaintext
+digest.
+
+* Read the export with another tool
+
+A tile reader takes ~DIR/<writer>~ as the log's prefix. Check the origin
+~nimvault.invalid/log/<epoch>/<writer>~ against the expected epoch and
+writer. The reader recomputes the root and builds inclusion and
+consistency proofs without nimvault. The ~rfc9162~ crates at
+[[https://github.com/stackhands/rfc9162][github.com/stackhands/rfc9162]] are
+one such reader.
+
+These readers do not know the signature type the log uses. They check the
+tree against the checkpoint text and treat the signature line as one from an
+unknown key. The signature is checked with the signer's own tool. With
+~signer = gpg~:
+
+#+begin_src bash
+cd /tmp/vault-tiles/3f9c2a71d05be846
+head -n 3 checkpoint > text
+sed -n 5p checkpoint | cut -d' ' -f3 | base64 -d | tail -c +5 > text.sig
+gpg --verify text.sig text
+#+end_src
+
+The first three lines are the signed text. The fifth line is the signature
+line, and its last field decodes to a four-byte key id followed by a
+detached signature. ~gpg --verify~ says which key signed. nimvault also
+requires that key to be one the config names.
+
+With ~signer = ssh~ the same bytes are an ssh signature:
+
+#+begin_src bash
+ssh-keygen -Y verify -f allowed_signers -I IDENTITY -n nimvault -s text.sig < text
+#+end_src

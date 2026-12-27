@@ -23,20 +23,24 @@ worse than one that was never configured, because it still looks configured.
 #+begin_src dot :file ../images/service_vault.svg :exports results
 digraph G {
     rankdir=LR;
-    node [shape=box, style=filled, fillcolor="white", fontname="Jost", fontsize=12, color="#004D40", fontcolor="#004D40"];
-    edge [fontname="Jost", fontsize=11, color="#004D40", fontcolor="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fillcolor="white", fontname="Atkinson Hyperlegible Next", fontsize=12, color="#004D40", fontcolor="#004D40"];
+    edge [fontname="Atkinson Hyperlegible Next", fontsize=11, color="#004D40", fontcolor="#004D40"];
+    graph [fontname="Atkinson Hyperlegible Next"];
 
     personal [label="personal vault\n~/.vault\npassphrase key"];
     service  [label="service vault\n~/svc/.vault\nunattended key", fillcolor="#F1DB4B"];
     timer    [label="systemd timer\n04:00"];
-    secret   [label="one credential", fillcolor="#FF655D", fontcolor="white", color="#FF655D"];
+    secret   [label="one credential", fillcolor="#FF655D", fontcolor="black", color="#FF655D"];
 
     personal -> service [label="never shares a key", style=dashed];
     timer -> service [label="nimvault get"];
     service -> secret;
 }
 #+end_src
+
+#+attr_rst: :alt At 04:00 a timer reads one credential from the service vault. The personal vault has a separate key.
+#+RESULTS:
+[[file:../images/service_vault.svg]]
 
 Two vaults, two recipients, two blast radii. The service vault holds only what
 its services need, so a key that can open it unattended can open nothing else.

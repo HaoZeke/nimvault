@@ -8,9 +8,11 @@
 ## second machine read, and a diff nobody can review.
 ##
 ## v6 hoists the key out of the payload. Each blob is encrypted under its own
-## random data key; the data keys live together in one small file encrypted to
-## the recipients. Adding a machine or rotating a recipient key then rewrites
-## that one file and leaves every payload alone.
+## random data key, and the data key travels in the entry's record, which is
+## encrypted to the recipients. Adding a machine or rotating a recipient key
+## then rewrites records of a few hundred bytes and leaves every payload
+## alone. Before there were records, and still in a vault that has none, the
+## data keys live together in one small file per recipient group.
 ##
 ## What that gives, precisely: rotation of the *wrapping*. A data key that has
 ## already leaked stays useful to whoever holds it, because the old ciphertext
@@ -33,7 +35,7 @@
 ## no new dependency and no hand-rolled primitive.
 
 import std/[os, osproc, streams, strutils, strformat, sysrand, tables,
-            algorithm, sets, posix]
+            algorithm, sets, sequtils, posix]
 import ./gpg
 from ./age import ageKeygenBinary, ageRecipientForIdentity, ageBinary
 import ./crypto
@@ -189,17 +191,6 @@ proc keyFiles*(repo: string, cfg: GpgConfig): seq[string] =
 proc keysPath*(repo: string, cfg: GpgConfig): string =
   repo / ".vault" / (KeysFileStem & cfg.blobExt)
 
-proc findKeysFile*(repo: string, cfg: GpgConfig): string =
-  ## Read whichever backend wrote it, so a vault mid-migration still opens.
-  let mine = keysPath(repo, cfg)
-  if fileExists(mine):
-    return mine
-  let other = repo / ".vault" / (KeysFileStem &
-              (if cfg.usesAge: ".gpg" else: ".age"))
-  if fileExists(other):
-    return other
-  return ""
-
 proc newDek*(cfg: GpgConfig): string =
   ## Fresh data key for one entry.
   if cfg.usesAge:
@@ -260,74 +251,147 @@ proc loadDeksFromKeys*(repo: string, cfg: GpgConfig): DekTable =
       if parts.len >= 2:
         result[parts[0]] = parts[1]
 
-proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
-  ## Merge every data-key this machine can actually open.
+type RecordKey* = tuple[hash, dek: string]
+  ## Digest of a payload and its data key from a checked or newly written record.
+
+proc loadRecordKeys(repo: string, cfg: GpgConfig): Table[string, RecordKey] =
+  ## What the per-entry records carry, and nothing from a key file.
   ##
   ## Per-entry records under `.vault/e/` are the mergeable source.
   ## `.vault/a/` holds the same line, written by a public-key writer that
-  ## could not sign. `a/` is read first and `e/` overwrites it, so a signed
-  ## record wins when both exist. Grouped `keys.*` files still fill ids whose
-  ## record carries no data key, or that have no record yet. A file that will
-  ## not decrypt is not an error: it belongs to a group this machine is not in.
+  ## could not sign. In a vault with a signer nothing here reads it: the next
+  ## signed record of an entry would carry a key that anybody may have
+  ## planted. Without a signer `a/` is read first and `e/` overwrites it.
   let dir = repo / ".vault"
   if not dirExists(dir):
     return
-  for sub in ["a", "e"]:
-    # `a/` is unsigned on purpose. `e/` is the signed record. A seal verifies
-    # the manifest, then calls this. A cache miss on `e/` must check the
-    # signature: otherwise a record swapped in between those calls is the
-    # data key the next signed record stores, and the old blob cannot be
-    # opened. A decrypt failure that is not a signature failure is another
-    # wrap group and is skipped.
-    let verify = sub == "e" and cfg.effectiveSigner != "none"
+  let signed = cfg.effectiveSigner != "none"
+  for sub in (if signed: @["e"] else: @["a", "e"]):
+    # Signature checks use the current verifier and keyring. The record
+    # cache also holds unverified reads, so it cannot authorize a key.
     let edir = dir / sub
+    if symlinkExists(edir):
+      nvRaise(&"FATAL: {edir} is a symbolic link; it has to be a directory", 2)
     if not dirExists(edir):
       continue
     var paths: seq[string] = @[]
-    for kind, path in walkDir(edir):
-      if kind != pcFile:
-        continue
-      let name = path.extractFilename
-      if name.endsWith(".sig"):
-        continue
-      if not (name.endsWith(".gpg") or name.endsWith(".age")):
-        continue
+    for path in recordPaths(edir):
       paths.add(path)
-    # A hit is plaintext already read for this inode (dev, ino, size, mtime
-    # and ctime). A miss is decrypted below.
-    var plains = newSeq[string](paths.len)
-    var missing: seq[int] = @[]
+    let got = decryptManyToString(cfg, paths, verifySig = signed)
     for i, path in paths:
-      plains[i] = recalledRecord(cfg, path)
-      if plains[i].len == 0:
-        missing.add(i)
-    if missing.len > 0:
-      var batch: seq[string] = @[]
-      for i in missing:
-        batch.add(paths[i])
-      let got = decryptManyToString(cfg, batch, verify)
-      for k, i in missing:
-        if got[k].err.len == 0:
-          plains[i] = got[k].plain
-          rememberRecord(cfg, paths[i], plains[i])
-        elif verify and ("signature verification failed" in got[k].err or
-                         "missing signature" in got[k].err or
-                         "signature required" in got[k].err):
-          nvRaise(got[k].err)
-    for plain in plains:
-      for line in plain.splitLines:
-        let s = line.strip()
-        if s.len == 0 or s.startsWith("#"):
+      let err = got[i].err
+      if err.len > 0:
+        # Another wrap group's record does not authorize a key here.
+        if signed and ("signature verification failed" in err or
+                       "missing signature" in err or
+                       "signature required" in err):
+          nvRaise(err, gpgFailureCode(err))
+        continue
+      for line in got[i].plain.splitLines:
+        let row = line.strip(chars = Whitespace - {'\t'})
+        if row.len == 0 or row.startsWith("#"):
           continue
-        let parts = s.split('\t')
-        if parts.len >= 6 and parts[5].len > 0:
-          result[parts[0]] = parts[5]
+        let parts = row.split('\t')
+        # Only the first row of a record can name a key, and the file
+        # name must agree with the entry in the authenticated row.
+        if parts.len >= 6 and parts[0] == path.splitFile.name and parts[5].len > 0:
+          result[parts[0]] = (parts[2], parts[5])
+        break
+
+proc loadRecordDeks*(repo: string, cfg: GpgConfig): DekTable =
+  ## The data keys the per-entry records carry, and nothing from a key file.
+  for id, key in loadRecordKeys(repo, cfg):
+    result[id] = key.dek
+
+proc loadDeks*(repo: string, cfg: GpgConfig): DekTable =
+  ## Merge every data-key this machine can actually open.
+  ##
+  ## The records come first ([loadRecordDeks]). Grouped `keys.*` files still
+  ## fill ids whose record carries no data key, or that have no record yet. A
+  ## file that will not decrypt is not an error: it belongs to a group this
+  ## machine is not in.
+  result = loadRecordDeks(repo, cfg)
+  if not dirExists(repo / ".vault"):
+    return
   for id, key in loadDeksFromKeys(repo, cfg):
     if id notin result:
       # A key file is not signed, so a data key in a record wins. The key
       # file fills any id the records left without one: an id with no record
       # (a v6 vault mid-migration) and a record whose data-key field is empty.
       result[id] = key
+
+proc payloadsOnDisk(repo, id: string): seq[string] =
+  ## The live and the pending payload of `id`, written by either backend.
+  for ext in [".gpg", ".age", ".gpg.pending", ".age.pending"]:
+    let path = repo / ".vault" / (id & ext)
+    if fileExists(path):
+      result.add(path)
+
+proc payloadOnDisk*(repo, id: string): bool =
+  payloadsOnDisk(repo, id).len > 0
+
+proc spentKeyFiles*(repo: string, cfg: GpgConfig,
+                    groups: seq[string] = @[],
+                    snapshot = initTable[string, RecordKey]()): seq[string] =
+  ## The data-key files whose keys the records already carry.
+  ##
+  ## A split record holds its entry's data key under a signature. The grouped
+  ## key file repeats those keys with no signature, and it is one ciphertext
+  ## over every key of its group, so one changed entry replaces the whole
+  ## file. A vault with split records therefore keeps no key file.
+  ##
+  ## A file is not spent while it holds the only copy of a key some payload on
+  ## disk still needs. A file this identity cannot open belongs to another
+  ## wrap group and is left for a machine in that group.
+  ##
+  ## With `groups` only the files of those recipient groups are looked at, and
+  ## one that holds the key of an id with no record is kept whatever is on
+  ## disk: a command that was told to touch some entries prunes nothing else.
+  let files = if groups.len == 0: keyFiles(repo, cfg)
+              else: groups.mapIt(groupKeysPath(repo, cfg, it)).filterIt(fileExists(it))
+  if files.len == 0:
+    return
+  # A seal holds the lock across verification, publication and retirement.
+  # Other callers have no such snapshot and verify the records here.
+  let recorded = if snapshot.len > 0: snapshot else: loadRecordKeys(repo, cfg)
+  proc needed(id, key: string): bool =
+    if id notin recorded:
+      return groups.len > 0 or payloadOnDisk(repo, id)
+    if recorded[id].dek == key:
+      return false
+    # A merge can take the record of one side and the payload of the other.
+    # The key of that payload is then here and not in the record.
+    let there = payloadsOnDisk(repo, id)
+    there.len > 0 and not there.anyIt(vaultDigest(it) == recorded[id].hash)
+  for path in files:
+    var plain = ""
+    try:
+      plain = decryptToString(cfg, path, false)
+    except CatchableError:
+      continue
+    var keep = false
+    for line in plain.splitLines:
+      let s = line.strip()
+      if s.len == 0 or s.startsWith("#"):
+        continue
+      let parts = s.split('\t')
+      if parts.len >= 2 and needed(parts[0], parts[1]):
+        keep = true
+        break
+    burnString(plain)
+    if not keep:
+      result.add(path)
+
+proc retireKeyFiles*(repo: string, cfg: GpgConfig,
+                     groups: seq[string] = @[],
+                     snapshot = initTable[string, RecordKey]()): int =
+  ## Remove the `spentKeyFiles` and return how many went.
+  let spent = spentKeyFiles(repo, cfg, groups, snapshot)
+  for path in spent:
+    removeNoted(path)
+  if spent.len > 0:
+    syncParentDir(repo / ".vault" / "x")
+  spent.len
 
 proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
                       groupOf: Table[string, string],
@@ -370,8 +434,7 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
     var content = "# vault-keys-v6\n"
     for l in groupLines:
       content.add(l & "\n")
-    withPrivateUmask:
-      writeFile(plainPath, content)
+    writePrivateFile(plainPath, content)
     let tmp = path & ".tmp"
     try:
       encryptFileTo(cfg, recipsOf.getOrDefault(gid, @[cfg.recipient]),
@@ -400,13 +463,13 @@ proc saveDeksGrouped*(repo: string, cfg: GpgConfig, deks: DekTable,
       # group files, so keeping it would leave a second copy of every key
       # readable by the default recipient alone.
       if byGroup.len > 0:
-        removeFile(path)
+        removeNoted(path)
     elif gid notin byGroup:
       # A wrap-subset machine cannot see every group. Leave a file
       # this identity cannot decrypt.
       try:
         discard decryptToString(cfg, path, false)
-        removeFile(path)
+        removeNoted(path)
       except CatchableError:
         discard
 
@@ -417,21 +480,23 @@ proc ensurePlainDir(dir: string) =
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
   if not dirExists(dir):
     when defined(windows):
-      createDir(dir)
-      if not dirExists(dir):
+      let fd = privateDirFd(dir, true, false)
+      if fd < 0:
         nvRaise(&"FATAL: cannot create {dir}")
+      discard posix.close(fd)
     else:
       if posix.mkdir(dir.cstring, 0o700.Mode) != 0 and posix.errno != posix.EEXIST:
         nvRaise(&"FATAL: cannot create {dir}")
   if symlinkExists(dir) or not dirExists(dir):
     nvRaise(&"FATAL: refusing to write under a symlink: {dir}")
 
-proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
+proc encryptWithDekHash*(cfg: GpgConfig, dek, inPath, outPath: string): string =
   ## Encrypt a payload under its data key. No recipient is involved, which is
   ## the whole point. Write beside the live blob and rename so a crash
   ## does not truncate the last sealed copy.
   ensurePlainDir(outPath.parentDir)
   let tmp = outPath & ".tmp"
+  var digest = beginOutput()
   if cfg.usesAge:
     let recip = ageRecipientForIdentity(dek)
     if recip.len == 0 or recip[0] == '-' or '\0' in recip or '\n' in recip:
@@ -439,7 +504,7 @@ proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
     withOwnedFd(tmp, fd):
       let p = nvSpawn(ageBinary(), @["-r", recip, "--", inPath], {poUsePath})
       var none = ""
-      let got = exchangeProcess(p, none, fd)
+      let got = exchangeProcess(p, none, fd, addr digest)
       if got.code != 0 or got.writeErr != 0:
         shredRegular(tmp)
         nvRaise(&"FATAL: age encrypt failed (exit {got.code}):\n{got.err}")
@@ -453,33 +518,39 @@ proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
           "--set-filename", "", "-o", "-", "--", inPath],
         {poUsePath})
       var secret = dek & "\n"
-      let got = exchangeProcess(p, secret, fd)
+      let got = exchangeProcess(p, secret, fd, addr digest)
       if got.code != 0 or got.writeErr != 0:
         shredRegular(tmp)
         nvRaise(&"FATAL: gpg symmetric encrypt failed (exit {got.code}):\n{got.err}")
   syncPath(tmp)
+  result = checkedOutput(tmp, digest)
   renameReplace(tmp, outPath)
   syncParentDir(outPath)
 
-proc writePrivateFile(path, data: string) =
-  ## Create `path` as a regular file mode 0600 and write `data` through that
-  ## descriptor. `writeFile` is mode 0666 masked by umask and follows a symlink.
-  prepareOwnedFile(path)
-  when defined(windows):
-    let fd = openNoFollowWrite(path)
-  else:
-    let fd = posix.open(path.cstring,
-      posix.O_WRONLY or posix.O_TRUNC or posix.O_CLOEXEC or ONoFollow)
-  if fd < 0:
-    nvRaise(&"FATAL: cannot write {path}")
-  var payload = data
-  var rc = 0
-  if payload.len > 0:
-    rc = writeAll(fd, addr payload[0], payload.len)
-  burnString(payload)
-  discard posix.close(fd)
-  if rc != 0:
-    nvRaise(&"FATAL: cannot write {path}")
+proc encryptWithDek*(cfg: GpgConfig, dek, inPath, outPath: string) =
+  ## Encrypt and publish a payload without returning its digest.
+  discard encryptWithDekHash(cfg, dek, inPath, outPath)
+
+proc dekStatusProblem*(cfg: GpgConfig, status: string): string =
+  ## A successful exit alone also describes an unencrypted literal packet.
+  ## Require the backend's symmetric passphrase request and the matching
+  ## successful decryption before releasing any output.
+  if not cfg.usesAge and (not gpgStatusHas(status, "NEED_PASSPHRASE_SYM") or
+      not gpgStatusHas(status, "DECRYPTION_OKAY") or
+      gpgStatusHas(status, "DECRYPTION_KEY") or
+      gpgStatusHas(status, "DECRYPTION_FAILED")):
+    return "FATAL: payload did not decrypt with the entry's symmetric data key"
+
+proc symmetricReader(dek, source: string): Process =
+  # The first input line belongs to the passphrase. Never allow a record
+  # to contribute any bytes to the ciphertext that follows that line.
+  if dek.len == 0 or dek.len > 1024 or dek.find({'\r', '\n', '\0'}) >= 0:
+    nvRaise("FATAL: invalid symmetric data key")
+  nvSpawn("gpg",
+    @["--batch", "--yes", "--quiet", "--decrypt", "--status-fd", "2",
+      "--no-auto-key-retrieve", "--no-symkey-cache",
+      "--passphrase-fd", "0", "--pinentry-mode", "loopback",
+      "-o", "-", "--", source], {poUsePath})
 
 proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
                            work: var string): Process =
@@ -494,11 +565,7 @@ proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
     result = nvSpawn(ageBinary(),
       @["-d", "-i", identFile, "--", inPath], {poUsePath})
   else:
-    result = nvSpawn("gpg",
-      @["--batch", "--yes", "--quiet", "--decrypt",
-        "--passphrase-fd", "0", "--pinentry-mode", "loopback",
-        "-o", "-", "--", inPath],
-      {poUsePath})
+    result = symmetricReader(dek, inPath)
     # A gpg that exits before reading the key fails on its own; the caller
     # still has to reap it, so a closed pipe is not raised from here.
     var secret = dek & "\n"
@@ -512,32 +579,37 @@ proc decryptWithDekStream*(cfg: GpgConfig, dek, inPath: string,
     except IOError, OSError:
       discard
 
-proc decryptWithDekToString*(cfg: GpgConfig, dek, inPath: string): string =
-  ## Plaintext in memory. The data key for age still needs an identity file;
-  ## the plaintext itself is not written.
-  if cfg.usesAge:
-    let work = privateWorkDir()
-    let identFile = work / "identity"
-    writePrivateFile(identFile, dek & "\n")
-    defer:
+proc decryptWithDekBytesToString*(cfg: GpgConfig, dek, cipher: string): string =
+  ## Feed exactly the bytes whose digest the caller checked. Only an age
+  ## identity needs a private file. No payload is opened by name.
+  var work = ""
+  defer:
+    if work.len > 0:
       discardPrivate(work)
-    let p = nvSpawn(ageBinary(),
-      @["-d", "-i", identFile, "--", inPath], {poUsePath})
-    var none = ""
-    let got = exchangeProcess(p, none, -1)
-    if got.code != 0:
-      nvRaise(&"FATAL: age decrypt failed (exit {got.code}):\n{got.err}")
-    result = got.output
+  var pending: string
+  var p: Process
+  if cfg.usesAge:
+    work = privateWorkDir()
+    let ident = work / "identity"
+    writePrivateFile(ident, dek & "\n")
+    pending = cipher
+    p = nvSpawn(ageBinary(), @["-d", "-i", ident, "--", "-"], {poUsePath})
   else:
-    let p = nvSpawn("gpg",
-      @["--batch", "--yes", "--quiet", "--decrypt",
-        "--passphrase-fd", "0", "--pinentry-mode", "loopback",
-        "-o", "-", "--", inPath],
-      {poUsePath})
-    var secret = dek & "\n"
-    let got = exchangeProcess(p, secret, -1)
-    if got.code != 0:
-      var dropped = got.output
-      burnString(dropped)
-      nvRaise(&"FATAL: gpg symmetric decrypt failed (exit {got.code}):\n{got.err}")
-    result = got.output
+    p = symmetricReader(dek, "-")
+    pending = dek & "\n" & cipher
+  var got = exchangeProcess(p, pending)
+  if got.code != 0 or got.writeErr != 0:
+    burnString(got.output)
+    let backend = if cfg.usesAge: "age" else: "gpg symmetric"
+    if got.code == 0:
+      nvRaise(&"FATAL: {backend} decrypt failed while sending ciphertext")
+    nvRaise(&"FATAL: {backend} decrypt failed (exit {got.code}):\n{got.err}")
+  let problem = dekStatusProblem(cfg, got.err)
+  if problem.len > 0:
+    burnString(got.output)
+    nvRaise(problem)
+  result = move(got.output)
+
+proc decryptWithDekToString*(cfg: GpgConfig, dek, inPath: string): string =
+  ## Open one file for library callers that do not have its bytes.
+  decryptWithDekBytesToString(cfg, dek, readVaultBytes(inPath))

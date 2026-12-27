@@ -1,9 +1,9 @@
 ## Metadata locks: package version is one number, and the docs workflow
 ## must not grant write on a pull_request job.
 ##
-## These are the two tickets that are true of the public tree without
-## needing GPG: nimvault-w24f (pixi.toml still 0.3.0) and nimvault-qscx
-## (ci_docs.yml contents: write on the PR-triggered job).
+## Both hold of the public tree and take no GPG key to check: pixi.toml can
+## stay behind the package version, and ci_docs.yml can give the job that a
+## pull request triggers `contents: write`.
 
 import std/[os, strutils, strformat]
 
@@ -29,7 +29,7 @@ block versionsAgree:
   doAssert nimble.len > 0, "nimvault.nimble has no version"
   doAssert cli == nimble, &"cli Version {cli} != nimble {nimble}"
   doAssert pixi == nimble,
-    &"pixi.toml version {pixi} != nimble {nimble} (nimvault-w24f)"
+    &"pixi.toml version {pixi} != nimble {nimble}"
   let lib = readFile(Root / "src" / "libnimvault.nim")
   doAssert "0.4.2-lib" notin lib, "libnimvault still reports 0.4.2-lib"
   doAssert "cstring(Version)" in lib or nimble in lib,
@@ -50,7 +50,7 @@ block docsWorkflowDoesNotWriteOnPullRequest:
   doAssert buildAt >= 0
   let buildChunk = y[buildAt ..< deployAt]
   doAssert "contents: write" notin buildChunk,
-    "build_docs must not hold contents: write (nimvault-qscx)"
+    "build_docs must not hold contents: write"
   doAssert "peaceiris/actions-gh-pages" notin buildChunk,
     "gh-pages deploy must not run in the PR-triggered job"
   echo "PASS: docs workflow isolates write to a push-only deploy job"
@@ -72,6 +72,10 @@ block releaseWorkflowAssets:
   doAssert "macos-15-intel" in y
   doAssert "windows-latest" in y
   doAssert "os: macos-13" notin y
-  echo "PASS: release workflow keeps current assets and adds macos amd64, windows, checksums"
+  doAssert "tests/tplatform.nim" in y
+  doAssert "if: github.ref_type == 'tag'\n    needs: build" in y
+  doAssert "if-no-files-found: error" in y
+  doAssert "nimvault-windows-amd64.zip" in y
+  echo "PASS: native checks cover five targets before signed releases"
 
 echo "All metadata tests passed."
