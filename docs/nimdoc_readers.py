@@ -7,6 +7,12 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 DOCS = Path(__file__).resolve().parent
 BUILD = DOCS / "build"
+INDEX_THEME = """<label for="theme-select">Theme</label>
+<select id="theme-select" onchange="setTheme(this.value)">
+  <option value="auto">Match system</option>
+  <option value="dark">Dark</option>
+  <option value="light">Light</option>
+</select>"""
 
 
 def add_controls(page: Path, templates: Environment) -> None:
@@ -26,6 +32,12 @@ def add_controls(page: Path, templates: Environment) -> None:
         f'<a href="{home}">Nimvault manual</a>{controls}</footer>'
     )
     html = page.read_text(encoding="utf-8")
+    # Nim's shared script sets the theme on every page, including the index.
+    if page.name == "theindex.html" and 'id="theme-select"' not in html:
+        title = '<h1 class="title">Index</h1>'
+        if html.count(title) != 1:
+            raise ValueError(f"Unexpected Nim index layout in {page}")
+        html = html.replace(title, title + "\n" + INDEX_THEME)
     marker = '<div class="twelve-columns footer">'
     if html.count("</head>") != 1 or html.count(marker) != 1:
         raise ValueError(f"Unexpected Nim documentation layout in {page}")
