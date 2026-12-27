@@ -4,6 +4,73 @@ Changelog
 
 .. towncrier release notes start
 
+nimvault 0.6.0 (2026-12-27)
+===========================
+
+Added
+-----
+
+- With `--public-only`, `check` needs no secret key and reports added, changed and missing payload blobs against `.vault/blob-index`. `--digests` diffs a previous ciphertext snapshot. (check-digests)
+- ``nimvault init`` writes ``.vault/.gitattributes``, which keeps git from converting line ends in the files under ``.vault/``. (gitattributes)
+- `--noninteractive` refuses pinentry and exits 3 when gpg would have prompted. `status`, `who`, `check` and `doctor` accept `--json`. `check` and `doctor` exit 2 when the vault is inconsistent. (noninteractive-json)
+- Each platform runs its own binary and checks the version, file access,
+  locking and pipes before upload. (platform-assets)
+- A writer with no secret key can add and seal a new entry. The path and data key go in an unsigned `.vault/a/<id>.gpg` encrypted to that entry's recipients, and existing records are not decrypted. `rotate --adopt` turns an openable fragment into a signed `.vault/e/` record. (public-key-append)
+- The release adds an Intel Mac executable (``nimvault-macos-amd64``) and
+  a Windows x64 archive (``nimvault-windows-amd64.zip``). The archive
+  contains one file, ``nimvault.exe``. (release-assets)
+- ``SHA256SUMS`` lists all five downloads. For Windows, compare the digest
+  of the ZIP archive before extracting the executable. (release-digests)
+- The seal command accepts exact tracked file paths and preserves unselected entries, encrypted records and payloads. (selective-seal)
+- ``nimvault log init`` starts a signed, append-only log of every ciphertext file under ``.vault/``. Each command that changes a file appends one line per file to its checkout's own log in ``.vault/log/<writer>/`` and signs a checkpoint over an RFC 9162 Merkle tree with the vault's signer. A checkout remembers the last checkpoint it verified, so an older copy of an entry, a dropped entry, a removed entry that was put back, an old record saved under a new name and a rolled-back vault are refused with exit code 2; records alone verify in all five cases. Any file that no signer logged stops a command, except the unsigned fragment and payload of a writer with no secret key. ``check --public-only`` compares the files with the signed log and needs public keys only, and a vault with a log does not use the plaintext ``blob-index``. ``log accept`` signs files as they are: after a merge resolved by hand, or after a command that was stopped before it could log its writes. ``log repin`` forgets the remembered checkpoints, ``log init --reset`` starts the log again, and ``log export --dir DIR`` writes each log as a C2SP tlog-tiles tree. ``.vault/config`` is not in the log. (vault-log)
+- `nimvault who` prints the wrap rule for each entry. Naming paths answers the rule without a secret key. (who-rule)
+
+Changed
+-------
+
+- ``check`` counts problems and not entries, and ends with what to run for each kind of problem. It said to seal, or to restore a blob, whatever it had found. (check-hints)
+- ``.vault/config`` with two different lines for ``signer``, ``sign_key``, ``allowed_signers``, ``signer_identity`` or ``identity`` is refused, as it is for ``recipient``, ``root`` and ``backend``. The last line counted, so a ``signer = none`` at the end switched the signatures off below a ``signer = gpg`` at the top. (config-one-value)
+- A vault with split records keeps no ``keys.<group>`` file. Each record carries its entry's data key under a signature. A key file repeats every key of a group in one ciphertext, so one changed entry stores the whole file again: about 20 KB per seal for a vault of 416 entries. ``add``, ``add-dir``, ``rm``, ``mv``, ``rotate`` and a full ``seal`` remove a key file once the records hold its keys; a selected ``seal`` does so for the groups it wrote to. A file stays while it holds the only copy of a key that a payload on disk needs. A version before this one writes the file again, so update every machine that writes the vault. (key-file-retired)
+- A load of the vault decrypts each split record once, in batches, and resolves the allowed signers once. ``seal``, ``add``, ``rm``, ``mv`` and ``rotate`` verify the records in one load and then use what it decrypted. A selected ``seal`` of one file in a vault of 267 entries drops from 809 gpg processes to under 300. (record-load-once)
+- A changed setting (the recipient, a ``wrap`` rule, the signer) leaves a payload that sits under its own data key as it is. Each record states what it was sealed under, and ``seal`` writes again only the records whose recipients or signer changed, and the manifest stub. It encrypted every payload again, and did so at each run on a machine that only a ``wrap`` rule names. A payload with no data key is encrypted again. ``seal`` says that a removed recipient keeps the data keys it has seen, and counts the records that do not open on this machine. ``rotate`` writes every record it opens and the stub. It records the new settings when each of those entries has a data key, so the ``seal`` after it has nothing to wrap again. ``seal --force`` and ``rotate --rekey`` encrypt every payload again. (seal-key-rewrap)
+- ``seal`` and ``unseal`` refuse to run while git tracks a file the vault keeps, in the repository of the vault or in the one ``root`` is in, and name the files. A pull can put a tracked file over the ignored plaintext, and ``seal`` would sign what it says. In any other repository such a file is only named on stderr. ``unseal`` also names each file it restored that git does not ignore. (tracked-plaintext)
+- ``who`` with no path verifies the records, and marks an unsigned fragment: ``unsigned`` in a fourth column, and ``signed`` in the JSON. It listed a fragment like any entry. (who-verifies)
+
+Fixed
+-----
+
+- ``rotate --adopt`` decrypts the payload of each unsigned fragment, and signs the fragment only when that gives the plaintext it states the hash of. One whose payload is missing or differs is left out with a warning: signed, it would stop every later ``unseal``. A record that already names the current recipients and signer is not written again. (adopt-payload)
+- An age writer with no identity file appends an unsigned fragment and does not need an ssh signing key. `check --digests` compares ciphertext to a plaintext list and does not decrypt the records. (age-encrypt-only)
+- The Nim API pages link back to the manual and offer the same reading controls,
+  citations, adoption figures and traffic statistics as the guide.
+  The API index opens without a script error and remembers the theme. (api-readers)
+- ``doctor --json`` prints one object. With a problem it printed a second one that held the error. (doctor-json)
+- An ``add`` or ``add-dir`` that fails takes its new payloads away again. They stayed under ``.vault/`` until the next ``gc``, with no record that names them. (failed-add)
+- ``gc`` drops the ``.vault/blob-index`` line of a payload it removes. ``check --public-only`` reported that payload as missing. (gc-blob-index)
+- ``add`` asks git about a file, and writes its ``.gitignore`` line, in the repository that holds the file. With a ``root`` below the vault or in another repository, the line and the check for a tracked file were about a wrong path, and the plaintext stayed visible to git. A file in no repository gets no line; its bare name went into the ``.gitignore`` of the vault, and ``add ~/.ssh/config`` was refused where git tracks a file named ``config``. A ``.gitignore`` that is a symbolic link, and a rule that takes the new line back, are errors. (ignore-line-repository)
+- A move from one combined manifest to records that was interrupted loses no entry. Those without a record yet were left out once the first record existed; they are read from the manifest, and the next write gives them their record. (interrupted-migration)
+- ``nv_last_error`` of the shared library returns the error of the last call on the same thread. (lib-last-error)
+- ``.vault/e`` or ``.vault/a`` as a symbolic link is refused with exit code 2. With ``a`` linked to ``e``, dropping an unsigned fragment removed the signed record. (linked-record-dirs)
+- ``lock`` decrypts each payload in memory and compares it with the recorded plaintext hash before it deletes a file. It compared the ciphertext alone, so it also deleted a file whose payload does not open, or opens to something else. (lock-restore-check)
+- When a record and its payload both go back to an older version, the refusal names both files. A normal read still checks only the payloads it opens. (log-drift)
+- The manual describes each of its seven diagrams for screen readers.
+  Black text makes the labels on coral backgrounds easier to read. (manual-diagrams)
+- ``mv`` refuses a new path that is in the vault, or that a file on disk has; it replaced that file. It writes the ``.gitignore`` line for the new path, as ``add`` does. (mv-target)
+- gpg does not look for keys on the network. For a recipient address with no key in the keyring it asked the address's own domain, and encrypted to the key it found there. (no-key-lookup)
+- The edit link on each manual page opens its Org source. Generated reference pages without an Org chapter omit the link. (org-pages)
+- The recipient counts as ``.vault/config`` spells it, also where ``--recipient`` or ``NIMVAULT_GPG_RECIPIENT`` names the same key another way, and so does ``identity`` with ``NIMVAULT_AGE_IDENTITY``. A machine with another spelling took the settings for changed and sealed the whole vault again, and so did the next machine after it. (recipient-spelling)
+- A record counts only under the name of its entry. One under another name is a copy: ``check`` reports it, and ``unseal`` refuses when an entry has such a copy and no record of its own. The signature verifies whatever the file is called, so an old record saved under a new name loaded as one more entry. (record-name)
+- A record or fragment that decrypts to more than 64 KiB is not read. A fragment is not signed, so anybody with the recipient's public key could have each command unpack a small file of any size into memory. (record-size-limit)
+- ``rotate --rekey`` stops when a file on disk is not what the vault holds, and lists it. It sealed an edit, or an old copy after a pull, along with the new keys. Without a secret key it exits 3; it changed nothing there and said that every payload was encrypted again. (rekey-checks)
+- A recipient given by the ID of a subkey that several keys in the keyring carry is refused, and an ID that is a primary key names that key alone. Anybody can bind the public half of a subkey to a key of their own, and each of those keys could sign records. (shared-subkey)
+- ``seal`` records the hash of the bytes the encryption process wrote.
+  It stops if the staged file differs from those bytes. (staged-payload)
+- Two machines that add the same file leave two entries for one path after a merge. ``seal``, ``unseal``, ``get`` and ``mv`` refuse such a path, ``check`` reports it, and ``rm`` takes both entries out. ``unseal`` wrote one over the other, and ``get`` took the first. (twin-entries)
+- With no paths, ``log accept`` leaves a record whose name cannot fit in a log line unsigned and reports it as stray. Naming that record refuses the whole batch. (unloggable-name)
+- The vault lock holds between sessions with different runtime directories, such as a login shell and a system timer. It also takes a ``flock`` on ``.vault``. (vault-lock-sessions)
+- A wrap rule that matches a path and names no recipient fails before any ciphertext is written. (wrap-empty)
+- A write that finds no room on the disk is an error. The error of the last flush was dropped, so an empty record could be encrypted, signed and put over the good one. (write-errors)
+
 nimvault 0.5.6 (2026-12-19)
 ===========================
 
