@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul>
-<li class="toctree-l1 _expand"><a class="reference internal" href="quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="howto/service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="howto/headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="howto/vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul>
 <li class="toctree-l1 _expand"><a class="reference internal" href="reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -785,23 +787,23 @@ would have surfaced later as an integrity failure on a file nobody touched. (man
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

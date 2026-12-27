@@ -9,6 +9,7 @@ Use `Keybase <https://keybase.io>`_ as a portable store for your GPG private key
 pull the key from Keybase to provision GPG, and ``nimvault`` works immediately.
 
 .. image:: ../images/keybase_flow.svg
+    :alt: Set up the key on Keybase once. On a new machine, sign in and import the key into GPG before running nimvault unseal.
 
 Why Keybase
 -----------
@@ -90,7 +91,7 @@ On the new machine, install GPG and Keybase, then:
     # 3. Also export the public half
     keybase pgp export | gpg --import
 
-    # 4. Set trust level to ultimate (required for encryption without prompts)
+    # 4. Optional: set the trust level to ultimate, for gpg commands of your own
     gpg --edit-key YOUR_KEY_FINGERPRINT
     # At the gpg> prompt: trust -> 5 (ultimate) -> quit
 
@@ -98,6 +99,7 @@ Replace ``YOUR_KEY_FINGERPRINT`` with the full fingerprint shown by
 ``keybase pgp list``, e.g. ``74B1F67D8E43A94A755407689CCCE36402CB49A6``.
 
 After this, ``nimvault unseal`` works immediately because GPG has the private key.
+nimvault names its recipients exactly and does not look at the trust level.
 
 Complete workflow
 -----------------
@@ -109,7 +111,6 @@ A typical cross-machine workflow combining Keybase and nimvault:
     # Machine A: add secrets and push
     cd ~/dotfiles
     nimvault add ~/.config/secret/tokens.json
-    nimvault seal
     git add .vault/ && git commit -m "vault: add tokens"
     git push
 
@@ -117,7 +118,6 @@ A typical cross-machine workflow combining Keybase and nimvault:
     keybase login
     keybase pgp export --secret | gpg --import
     keybase pgp export | gpg --import
-    gpg --edit-key 74B1F67D8E43A94A  # trust -> 5 -> quit
 
     cd ~/dotfiles
     git pull
@@ -133,12 +133,11 @@ After provisioning, verify everything works:
 
     # GPG key is present with secret material
     gpg --list-secret-keys --keyid-format long
-    # Should show your key with [ultimate] trust
 
     # nimvault can read the manifest
     nimvault list
 
-    # Encrypted blobs can be decrypted
+    # The files on disk are what the vault holds
     nimvault status
     # All entries should show [in-sync] or [missing] (if not yet unsealed)
 

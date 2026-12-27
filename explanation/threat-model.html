@@ -2,7 +2,7 @@
 <html lang="en" data-accent-color="teal" data-content_root="../">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Threat model - nimvault documentation</title><link rel="shortcut icon" href="../_static/favicon-32.png"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Contributing" href="../contributing/index.html" /><link rel="prev" title="Manifest Format" href="../reference/manifest.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Threat model - nimvault documentation</title><link rel="shortcut icon" href="../_static/favicon-32.png"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Contributing" href="../contributing/index.html" /><link rel="prev" title="Vault Log Format" href="../reference/log.html" />
       <link rel="canonical" href="https://nimvault.rgoswami.me/explanation/threat-model.html" /><script>
     function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
     setColorMode(localStorage._theme||"auto");
@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul>
-<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul class="current">
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -146,6 +148,10 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#trust-root">Trust root</a></li>
 <li><a class="reference internal" href="#the-config-is-trusted-as-written">The config is trusted as written</a></li>
 <li><a class="reference internal" href="#signer-authority">Signer authority</a></li>
+<li><a class="reference internal" href="#what-the-vault-log-changes">What the vault log changes</a><ul>
+<li><a class="reference internal" href="#what-it-does-not-change">What it does not change</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#limits-that-stay">Limits that stay</a></li>
 <li><a class="reference internal" href="#in-repo-review-2026-09">In-repo review (2026-09)</a></li>
 <li><a class="reference internal" href="#in-repo-review-2026-10">In-repo review (2026-10)</a></li>
@@ -250,9 +256,14 @@ data-aria-dark="Switch to auto color mode">
 <li><p><a class="reference internal" href="#trust-root" id="id5">Trust root</a></p></li>
 <li><p><a class="reference internal" href="#the-config-is-trusted-as-written" id="id6">The config is trusted as written</a></p></li>
 <li><p><a class="reference internal" href="#signer-authority" id="id7">Signer authority</a></p></li>
-<li><p><a class="reference internal" href="#limits-that-stay" id="id8">Limits that stay</a></p></li>
-<li><p><a class="reference internal" href="#in-repo-review-2026-09" id="id9">In-repo review (2026-09)</a></p></li>
-<li><p><a class="reference internal" href="#in-repo-review-2026-10" id="id10">In-repo review (2026-10)</a></p></li>
+<li><p><a class="reference internal" href="#what-the-vault-log-changes" id="id8">What the vault log changes</a></p>
+<ul>
+<li><p><a class="reference internal" href="#what-it-does-not-change" id="id9">What it does not change</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#limits-that-stay" id="id10">Limits that stay</a></p></li>
+<li><p><a class="reference internal" href="#in-repo-review-2026-09" id="id11">In-repo review (2026-09)</a></p></li>
+<li><p><a class="reference internal" href="#in-repo-review-2026-10" id="id12">In-repo review (2026-10)</a></p></li>
 </ul>
 </li>
 </ul>
@@ -262,9 +273,12 @@ data-aria-dark="Switch to auto color mode">
 <h2><a class="toc-backref" href="#id2" role="doc-backlink">Assets</a><a class="headerlink" href="#assets" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Plaintext secrets on disk after <code class="docutils literal notranslate"><span class="pre">unseal</span></code> or <code class="docutils literal notranslate"><span class="pre">get</span></code></p></li>
-<li><p>Per-file data keys in <code class="docutils literal notranslate"><span class="pre">.vault/keys.*</span></code></p></li>
+<li><p>Per-file data keys, in the signed records under <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> (in
+<code class="docutils literal notranslate"><span class="pre">.vault/keys.*</span></code> for a vault with no per-entry records)</p></li>
 <li><p>The signed manifest (the trust root: paths plus blob digests)</p></li>
 <li><p>Ciphertext blobs in git history (they outlive <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code>)</p></li>
+<li><p>The vault log, where a vault has one: which version of each file is the
+latest, and which files exist</p></li>
 </ul>
 </section>
 <section id="adversaries">
@@ -275,6 +289,10 @@ data-aria-dark="Switch to auto color mode">
 it was given)</p></li>
 <li><p>A local uid that can read world-readable temp files</p></li>
 <li><p>A malicious pull request running in CI</p></li>
+<li><p>Whoever can write to the repository and holds no key (a compromised
+remote, a merged pull request): they can put back files that were validly
+signed at some earlier time, take files away, edit <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code>, or commit
+a file at the path of a vaulted one</p></li>
 </ul>
 </section>
 <section id="what-the-commands-buy">
@@ -287,22 +305,26 @@ it was given)</p></li>
 <td><p>Does not give</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">check</span></code></p></td>
-<td><p>with a key, blob digests match the records it can open; without a key, payload ids match <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code>; <code class="docutils literal notranslate"><span class="pre">--digests</span></code> diffs a previous ciphertext snapshot</p></td>
+<td><p>with a key, blob digests match the records it can open; without a key, payload ids match <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code>; in a vault with a log, with or without a key, the files match the signed log; <code class="docutils literal notranslate"><span class="pre">--digests</span></code> diffs a previous ciphertext snapshot</p></td>
 <td><p>that a new fragment was written by a recipient; that git history is gone</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code></p></td>
-<td><p>a removed recipient can no longer unwrap the data keys</p></td>
-<td><p>post-compromise secrecy for a leaked data key</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code></p></td>
+<td><p>from then on a checkout refuses an older copy of an entry, a dropped entry, a removed entry that is back, a record that no signer logged, a log that got shorter, and a changed <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code></p></td>
+<td><p>rollback protection on a checkout that has never seen the vault; protection from a key holder</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code></p></td>
+<td><p>a removed recipient opens no record written from then on</p></td>
+<td><p>anything against a data key that recipient has seen, or one that leaked</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code></p></td>
 <td><p>new data keys and new payloads</p></td>
 <td><p>erasure of old objects on the remote</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">status</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">status</span></code></p></td>
 <td><p>local plaintext vs the recorded content hash</p></td>
 <td><p>blob integrity</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">scan</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">scan</span></code></p></td>
 <td><p>unvaulted secret-shaped literals on disk</p></td>
 <td><p>a complete detector</p></td>
 </tr>
@@ -316,15 +338,19 @@ it was given)</p></li>
 blobs do. v6 payloads are symmetric and unsigned in-band. Authenticity
 for those is the signed manifest plus the blob digest <code class="docutils literal notranslate"><span class="pre">unseal</span></code> and <code class="docutils literal notranslate"><span class="pre">get</span></code>
 check before decrypting.</p>
-<p>Key files are encrypted and not signed. A tampered key file fails to
-decrypt rather than forging plaintext.</p>
+<p>A vault with per-entry records keeps each data key in its signed record and
+has no key file. Where key files exist, they are encrypted and not signed. A
+tampered key file fails to decrypt rather than forging plaintext, and a data
+key in a record wins over the same id in a key file.</p>
 <p><code class="docutils literal notranslate"><span class="pre">.vault/a/&lt;id&gt;.gpg</span></code> is an unsigned fragment encrypted to the entry’s
 recipients. A writer with only those public keys can append one without
 opening <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code>. Anyone else with those public keys can plant one too.
 A bad or missing signature on <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> is still fatal. <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--digests</span></code>
-against a snapshot from outside the change is the keyless detector. <code class="docutils literal notranslate"><span class="pre">rotate</span></code>
-by a key holder rewrites an openable fragment as a signed record. <code class="docutils literal notranslate"><span class="pre">seal</span></code>
-does that when the fragment no longer matches the entry.</p>
+against a snapshot from outside the change is the keyless detector.
+<code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> by a key holder rewrites a fragment that does not duplicate a
+signed entry as a signed record, once its payload has given the plaintext the
+fragment states the hash of. While signing is required, <code class="docutils literal notranslate"><span class="pre">rotate</span></code> without the
+flag and <code class="docutils literal notranslate"><span class="pre">seal</span></code> leave it as it is.</p>
 </section>
 <section id="the-config-is-trusted-as-written">
 <h2><a class="toc-backref" href="#id6" role="doc-backlink">The config is trusted as written</a><a class="headerlink" href="#the-config-is-trusted-as-written" title="Link to this heading">¶</a></h2>
@@ -343,7 +369,9 @@ them.</p></li>
 <p>No signature in the vault can vouch for the file that names the signers.
 Review a diff to <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> as you would review code, and read it
 before the next <code class="docutils literal notranslate"><span class="pre">unseal</span></code> or <code class="docutils literal notranslate"><span class="pre">seal</span></code> on that checkout. A pull request that
-touches it changes the trust root.</p>
+touches it changes the trust root. In a vault with a log a checkout remembers
+these settings, and stops when one has changed until <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code>
+accepts it.</p>
 </section>
 <section id="signer-authority">
 <h2><a class="toc-backref" href="#id7" role="doc-backlink">Signer authority</a><a class="headerlink" href="#signer-authority" title="Link to this heading">¶</a></h2>
@@ -358,8 +386,132 @@ that unseals writes it.</p>
 <p>Email specs are matched as exact addresses (the <code class="docutils literal notranslate"><span class="pre">&lt;addr&gt;</span></code> form), but they still
 authorize every key in the keyring that carries that exact email.</p>
 </section>
+<section id="what-the-vault-log-changes">
+<h2><a class="toc-backref" href="#id8" role="doc-backlink">What the vault log changes</a><a class="headerlink" href="#what-the-vault-log-changes" title="Link to this heading">¶</a></h2>
+<p>A record signs one entry, and nothing in the record format signs the set of
+entries. Without a log, four changes under <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> pass every check, and none
+of them needs a key:</p>
+<ul class="simple">
+<li><p>one entry is replaced by an older, validly signed record and the payload
+that record vouches for</p></li>
+<li><p>the record and the payload of one entry are removed</p></li>
+<li><p>the validly signed record of an entry that was removed is put back with
+its payload</p></li>
+<li><p>all of <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> is put back to an earlier commit</p></li>
+</ul>
+<p>An older record under a new file name is not among them: a record is named
+after its entry, and one under another name does not count.</p>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span></code> starts the <a class="reference external" href="../reference/log.html">vault log</a>. From
+then on each write appends one leaf per changed file, and a checkpoint signs
+the root of all leaves. The latest leaf of a path says what the file must
+hash to, and each checkout remembers the last checkpoint it verified.</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Change</p></th>
+<th class="head"><p>Without a log</p></th>
+<th class="head"><p>With a log</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>An older signed copy of one entry</p></td>
+<td><p>verifies</p></td>
+<td><p>the files do not match their latest leaves; commands stop with exit code 2</p></td>
+</tr>
+<tr class="row-odd"><td><p>One entry removed</p></td>
+<td><p>verifies, and the entry is absent</p></td>
+<td><p>the files are missing against the log; commands stop with exit code 2</p></td>
+</tr>
+<tr class="row-even"><td><p>A removed entry put back</p></td>
+<td><p>verifies, and the entry is there again</p></td>
+<td><p>the latest leaves of the files record their removal; commands stop with exit code 2</p></td>
+</tr>
+<tr class="row-odd"><td><p>All of <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> put back, log included</p></td>
+<td><p>verifies</p></td>
+<td><p>the log is shorter than the checkpoint this checkout remembers; commands stop with exit code 2</p></td>
+</tr>
+<tr class="row-even"><td><p>A line of <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> changed</p></td>
+<td><p>is taken as it stands</p></td>
+<td><p>differs from what this checkout remembers; commands stop with exit code 2</p></td>
+</tr>
+<tr class="row-odd"><td><p>A file altered or planted, checked without a secret key</p></td>
+<td><p>the blob-index shows accidental drift only</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> fails, because nobody without a signing key can add a leaf; an unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its payload pass</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>To hide one of the first three changes, the leaves that give it away have to
+go as well. That makes the log shorter or changes a leaf this checkout has
+verified, and a checkout refuses both.</p>
+<p>The log also holds what every file hashed to after every write, signed, at
+about 110 bytes per changed file. The audit trail therefore does not depend
+on keeping every old ciphertext object in git history.</p>
+<section id="what-it-does-not-change">
+<h3><a class="toc-backref" href="#id9" role="doc-backlink">What it does not change</a><a class="headerlink" href="#what-it-does-not-change" title="Link to this heading">¶</a></h3>
+<ul class="simple">
+<li><p>First use. A checkout that has never loaded the vault remembers no
+checkpoint and no settings. It accepts any state that verifies, an old one
+included, under the <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> it finds. That holds for a new clone, a
+checkout at a new path, and a CI runner that keeps no state between runs.</p></li>
+<li><p>Key holders. Any key the config allows to sign can sign a checkpoint for
+any writer directory, and a leaf says what its writer put in it. The log
+fixes and orders what signers wrote. It does not judge it.</p></li>
+<li><p>The config. <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> is not in the log and names the signers. Whoever
+gets a change to it past the person who runs <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> can add a key and
+sign leaves with it.</p></li>
+<li><p>Witnesses. Only the checkouts remember checkpoints. Two checkouts that are
+shown two different histories do not find out until one sees the other’s
+log.</p></li>
+<li><p>Unsigned fragments. A <code class="docutils literal notranslate"><span class="pre">.vault/a/</span></code> fragment and its payload stop no command
+and pass <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code>, because a writer with no secret key cannot
+log them. The log goes by their names alone, so anyone who can write to the
+repository can add such a pair. <code class="docutils literal notranslate"><span class="pre">check</span></code> with a secret key reports it. While
+signing is required, no command takes the fragment for an entry before
+<code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code>, and <code class="docutils literal notranslate"><span class="pre">who</span></code> marks it <code class="docutils literal notranslate"><span class="pre">unsigned</span></code>. Any other record, manifest or
+key file that no leaf names stops a command, and <code class="docutils literal notranslate"><span class="pre">check</span></code> reports a payload
+that none names.</p></li>
+<li><p>A writer with no secret key. <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> and <code class="docutils literal notranslate"><span class="pre">seal</span></code> compare
+<code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> there and no file. <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> compares the files.</p></li>
+<li><p>Branches. A checkout is one writer whatever branch it is on, and what it
+remembers does not follow the branch. A switch to a commit with a shorter
+log is refused like a rollback. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> accepts it, and would accept a
+rollback in the same way.</p></li>
+<li><p>Other programs. The vault lock keeps other nimvault commands out and
+nothing else. A command signs the files it wrote, as they are on disk when
+it ends. What another program puts in one of them before that is signed with
+it; any other file it changed is not, and the next command compares it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code>. The checkpoint then carries a SHA-256 of its text. That
+catches accidental damage and authenticates nothing. Every command that
+reads the log still checks it: <code class="docutils literal notranslate"><span class="pre">unseal</span></code>, <code class="docutils literal notranslate"><span class="pre">get</span></code> and <code class="docutils literal notranslate"><span class="pre">lock</span></code> need
+<code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> with that signer, and the flag does not skip a log that
+has no signature to waive.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> on <code class="docutils literal notranslate"><span class="pre">unseal</span></code>, <code class="docutils literal notranslate"><span class="pre">get</span></code> and <code class="docutils literal notranslate"><span class="pre">lock</span></code> skips the log with
+<code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">ssh</span></code>. It waives signatures, the one on a checkpoint
+included. <code class="docutils literal notranslate"><span class="pre">who</span> <span class="pre">PATH</span></code> reads neither the records nor the log.</p></li>
+<li><p>The remembered checkpoints and settings are a plain file in the user’s state
+directory.
+Someone who can write there can remove them. When the directory cannot be
+written, a command warns and the checkout keeps no new checkpoint, so a log
+that goes back later can pass.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> take the present state as
+right. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs what is on disk without judging it, and
+<code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> gives up the rollback check for one step. Each is a decision
+for a person who knows why the state differs.</p></li>
+<li><p>A process killed in the middle of a command appends nothing. A record it
+wrote stops the next command until <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs it. A command that
+fails logs what it wrote before it ends.</p></li>
+<li><p>Metadata. The log is plaintext. To the random file names and ciphertext
+hashes an observer already has, it adds the time of each write and the
+random id of the checkout that made it. It holds no entry path and no
+plaintext digest. Leaf times are advisory.</p></li>
+<li><p>Old ciphertext. The log removes nothing from git history, so the lack of
+forward secrecy stays as it is.</p></li>
+</ul>
+</section>
+</section>
 <section id="limits-that-stay">
-<h2><a class="toc-backref" href="#id8" role="doc-backlink">Limits that stay</a><a class="headerlink" href="#limits-that-stay" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id10" role="doc-backlink">Limits that stay</a><a class="headerlink" href="#limits-that-stay" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Filenames are hidden; counts, sizes and mtimes of blobs are not.</p></li>
 <li><p>There is no forward secrecy: old ciphertext in git history still
@@ -373,7 +525,7 @@ verify and come from a configured signer.</p></li>
 </ul>
 </section>
 <section id="in-repo-review-2026-09">
-<h2><a class="toc-backref" href="#id9" role="doc-backlink">In-repo review (2026-09)</a><a class="headerlink" href="#in-repo-review-2026-09" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id11" role="doc-backlink">In-repo review (2026-09)</a><a class="headerlink" href="#in-repo-review-2026-09" title="Link to this heading">¶</a></h2>
 <p>Not a third-party audit. Findings from reading <code class="docutils literal notranslate"><span class="pre">src/</span></code> and the test suite,
 then fixing what was independently true:</p>
 <ul class="simple">
@@ -385,7 +537,7 @@ then fixing what was independently true:</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">get</span></code> on a GPG v5 blob used to <code class="docutils literal notranslate"><span class="pre">strip</span></code> the secret (fixed).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">check</span></code> used to pass a v6 vault with no key file (fixed).</p></li>
 <li><p>One combined <code class="docutils literal notranslate"><span class="pre">manifest.gpg</span></code> is last-writer-wins on two adds; per-entry
-records under <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> close that (nimvault-k0fo).</p></li>
+records under <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> close that.</p></li>
 </ul>
 <p>Accepted:</p>
 <ul class="simple">
@@ -396,22 +548,23 @@ machine does not need the signer’s public key to decrypt.</p></li>
 </ul>
 </section>
 <section id="in-repo-review-2026-10">
-<h2><a class="toc-backref" href="#id10" role="doc-backlink">In-repo review (2026-10)</a><a class="headerlink" href="#in-repo-review-2026-10" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id12" role="doc-backlink">In-repo review (2026-10)</a><a class="headerlink" href="#in-repo-review-2026-10" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">lock</span></code> deleted plaintext when the blob was missing or did not match the
-record. It now requires a matching blob, overwrites the file, and removes
-editor backups beside it.</p></li>
+record. It now requires a matching blob that gives the file back, overwrites
+the file, and removes editor backups beside it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">seal</span></code> replaced the live blob before the record was durable. New ciphertext
 is <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.gpg.pending</span></code> until the record names it, then renamed into place.
-A pending file the record names is promoted on read. <code class="docutils literal notranslate"><span class="pre">gc</span></code> removes any other
-pending file.</p></li>
+A pending file the record names is promoted on read, or by the next <code class="docutils literal notranslate"><span class="pre">seal</span></code> in
+a vault with a log. <code class="docutils literal notranslate"><span class="pre">gc</span></code> removes any other pending file.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">unseal</span></code> followed a directory symlink, and across devices copied through a
 symlink at the destination. The destination is written beside the final
 path and renamed over it. <code class="docutils literal notranslate"><span class="pre">add</span></code> refuses a symlink.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">get</span></code> wrote plaintext under the runtime directory. v6 decrypt stays in
 memory.</p></li>
 <li><p>An unsigned <code class="docutils literal notranslate"><span class="pre">keys.*</span></code> file could replace the data key stored in the signed
-record. The record wins. <code class="docutils literal notranslate"><span class="pre">seal</span></code> writes that same key back.</p></li>
+record. The record wins, and a full <code class="docutils literal notranslate"><span class="pre">seal</span></code> removes a key file whose keys the
+records hold.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">gpg</span></code> and <code class="docutils literal notranslate"><span class="pre">age</span></code> treated an operand named like an option as an option.</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">.gitignore</span></code> line was not literal, so a leading <code class="docutils literal notranslate"><span class="pre">#</span></code> or a <code class="docutils literal notranslate"><span class="pre">\*</span></code> in the name
 did not ignore that one path.</p></li>
@@ -446,13 +599,15 @@ without it.</p></li>
 <li><p>Overwriting a file does not erase every copy a filesystem keeps.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">lock</span></code> and cross-device <code class="docutils literal notranslate"><span class="pre">mv</span></code> overwrite the source inode before unlinking it,
 so another hard link to that inode loses the plaintext too.</p></li>
-<li><p>An <code class="docutils literal notranslate"><span class="pre">fcntl</span></code> lock is not reliable on NFS.</p></li>
-<li><p>A change to the seal key still re-encrypts every payload.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">add</span></code> writes a new blob before its record. The previous version is not at
-risk; the plaintext is still on disk, and <code class="docutils literal notranslate"><span class="pre">gc</span></code> removes a blob no record names.</p></li>
+<li><p>An <code class="docutils literal notranslate"><span class="pre">fcntl</span></code> or <code class="docutils literal notranslate"><span class="pre">flock</span></code> lock is not reliable on NFS.</p></li>
+<li><p>A change to the recipients of a path or to the signer writes the records it
+concerns again. A payload with no data key is encrypted again.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">add</span></code> writes a new blob before its record, and takes it away again when it
+fails. A process killed in between leaves the blob; the plaintext is still on
+disk, and <code class="docutils literal notranslate"><span class="pre">gc</span></code> removes a blob no record names.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">rotate</span></code> without <code class="docutils literal notranslate"><span class="pre">--rekey</span></code> rewraps records in place. A crash mid-way leaves
 some records on the previous wrapping. The data key bytes are unchanged, and
-a second <code class="docutils literal notranslate"><span class="pre">rotate</span></code> finishes the job.</p></li>
+a second <code class="docutils literal notranslate"><span class="pre">rotate</span></code> finishes the job, in a vault with a log after <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">unseal</span></code> opens each destination’s parent by walking from <code class="docutils literal notranslate"><span class="pre">/</span></code> without
 following a symlink, then creates and writes its staging file through that
 descriptor. It checks the parent before rename, renames through that held
@@ -484,7 +639,8 @@ through leaves the entries already placed.</p></li>
 record are renamed in two steps. A crash between them leaves the new
 signature over <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.age.tmp</span></code>; moving that file over <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.age</span></code> finishes the
 write (<code class="docutils literal notranslate"><span class="pre">mv</span> <span class="pre">.vault/e/&lt;id&gt;.age.tmp</span> <span class="pre">.vault/e/&lt;id&gt;.age</span></code>), then <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code>
-refreshes signatures and hashes. A signing failure leaves the old pair in
+refreshes signatures and hashes. In a vault with a log <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code>
+does the move and signs the pair. A signing failure leaves the old pair in
 place.</p></li>
 <li><p>Per-glob signer scoping is not implemented. Any configured or wrap-rule
 recipient key can sign records for any path.</p></li>
@@ -502,10 +658,10 @@ backend tells the two apart and fails.</p></li>
   </svg>
   <span>Back to top</span>
 </button><div class="navigation flex print:hidden"><div class="navigation-prev">
-    <a href="../reference/manifest.html">
+    <a href="../reference/log.html">
       <i class="i-lucide chevron-left"></i>
       <div class="page-info">
-        <span>Previous</span><div class="title">Manifest Format</div></div>
+        <span>Previous</span><div class="title">Vault Log Format</div></div>
     </a>
   </div><div class="navigation-next">
     <a href="../contributing/index.html">
@@ -522,23 +678,23 @@ backend tells the two apart and fails.</p></li>
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

@@ -40,8 +40,14 @@ Building docs
 
     # Output: docs/build/
 
-The doc pipeline converts orgmode files to RST via ``ox-rst`` (Emacs batch mode),
-then builds with Sphinx. Nim API docs are generated separately via ``nim doc --project``.
+Emacs exports the Org chapters to reStructuredText. Sphinx builds the manual
+and ``nim doc --project`` writes the API pages under ``docs/build/apidoc/``.
+The final step adds the same reader controls to the guide and the API.
+
+Open ``docs/build/apidoc/nimvault.html`` and follow an import. On the module
+page, use **Nimvault manual** to return to the guide. Both the module page and
+the index should show the four badges. Edit the shared controls in
+``docs/source/_templates/partials/reader-controls.html``.
 
 Project structure
 -----------------
@@ -53,19 +59,31 @@ Project structure
       age.nim        -- age encrypt/decrypt and ssh manifest signatures
       crypto.nim     -- backend dispatch, private work dirs
       dek.nim        -- v6 data keys and wrap rules
-      lock.nim       -- fcntl vault lock
+      fsat.nim       -- file calls relative to an open directory
+      lock.nim       -- vault lock
       vaultrepo.nim  -- --vault / pointer / env resolution
       manifest.nim   -- VaultEntry type, manifest load/save
-      commands.nim   -- seal, unseal, add, rm, get, check, rotate, gc, ...
+      tlog.nim       -- RFC 9162 tree, checkpoint and signed-note text, tile layout
+      vaultlog.nim   -- the signed vault log: leaves, checkpoints, pins
+      commands.nim   -- seal, unseal, add, rm, get, check, rotate, gc, log, ...
       cli.nim        -- cligen-based dispatch
       version.nim    -- single package version
-    src/nimvault.nim -- library root (re-exports + isMainModule)
+    src/nimvault.nim    -- library root (re-exports + isMainModule)
+    src/libnimvault.nim -- C interface of the shared library
     tests/
-      tmanifest.nim  -- manifest unit tests
-      tgpg.nim       -- GPG unit tests (throwaway key)
-      tage.nim       -- age backend tests
-      tcommands.nim  -- integration tests (temp git repo)
-      tmeta.nim      -- version and workflow-shape locks
+      tmanifest.nim      -- manifest unit tests
+      tpatterns.nim      -- secret patterns and wrap globs
+      tgpg.nim           -- GPG unit tests (throwaway key)
+      tage.nim           -- age backend tests
+      tcommands.nim      -- integration tests (temp git repo)
+      tselectiveseal.nim -- seal of selected files
+      taudit.nim         -- failed seals, symlinks, hooks, locks
+      tdowngrade.nim     -- unsigned fragments against signed entries
+      tlibreports.nim    -- report calls of the library
+      tvaultlog.nim      -- the vault log
+      tvaulttamper.nim   -- attacks on a vault with a log
+      tlogsigner.nim     -- replacing the signer of a vault with a log
+      tmeta.nim          -- version and workflow-shape locks
 
 Tests require a working GPG installation. Test suites create throwaway GPG keys
 in temporary directories and clean up after themselves.
@@ -81,8 +99,8 @@ restricted permissions (700) to avoid GPG warnings about unsafe home directories
     # Run all tests
     nimble test -y
 
-    # Run a specific test
-    nim c -r -p:src tests/tmanifest.nim
+    # Run a specific test. Some of them start bin/nimvault, so build it first
+    nim c -r -d:nimvaultTest -p:src tests/tmanifest.nim
 
 The integration test (``tcommands.nim``) creates a temporary git repository and
 exercises the full workflow: add, seal, status, unseal, move, remove.
@@ -94,7 +112,7 @@ Use towncrier fragments in ``docs/newsfragments/``:
 
 .. code:: bash
 
-    # Create a fragment (types: added, changed, fixed, removed, security, dev, misc)
+    # Create a fragment (types: added, changed, deprecated, removed, fixed, security, dev, misc)
     echo "Added seal command parallelism" > docs/newsfragments/42.added
 
 Linting

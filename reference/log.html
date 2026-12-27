@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="teal" data-content_root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Vault Log Format - nimvault documentation</title><link rel="shortcut icon" href="../_static/favicon-32.png"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Threat model" href="../explanation/threat-model.html" /><link rel="prev" title="Manifest Format" href="manifest.html" />
+      <link rel="canonical" href="https://nimvault.rgoswami.me/reference/log.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="../_static/shibuya.css?v=a318c5d4" />
+    <link media="print" rel="stylesheet" type="text/css" href="../_static/print.css?v=20ff2c19" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    <meta name="description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:site_name" content="nimvault"/>
+  <meta property="og:url" content="https://nimvault.rgoswami.me/reference/log.html"/>
+  <meta property="og:title" content="Vault Log Format"/>
+  <meta property="og:description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
+  <meta property="og:image" content="https://nimvault.rgoswami.me/_static/og-card.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Vault Log Format"/>
+  <meta name="twitter:description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
+  <meta name="twitter:image" content="https://nimvault.rgoswami.me/_static/og-card.png"/>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "nimvault",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Cross-platform",
+    "url": "https://nimvault.rgoswami.me/",
+    "codeRepository": "https://github.com/HaoZeke/nimvault",
+    "description": "GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi.",
+    "author": {
+      "@type": "Person",
+      "name": "Rohit Goswami",
+      "url": "https://rgoswami.me/"
+    }
+  }
+  </script>
+  <script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<style>
+.manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
+.manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
+.manual-services img{max-width:100%;height:auto}
+html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
+.manual-services button.sembr-toggle{min-height:44px;white-space:normal;color:inherit}
+.manual-services :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.manual-services .service-provider{font-size:.9em;text-decoration:underline}
+@media(max-width:44rem){
+  article,main,.document,.navigation-next,.navigation-prev,.rgdesc-hero span,.rgdesc-btn{min-width:0;overflow-wrap:anywhere}
+  :is(article,main,.document) :is(code,.literal,.sig,.sig-param,.pre):not(pre *){white-space:normal;overflow-wrap:anywhere}
+  .navigation-next,.navigation-prev,.navigation-title,.navigation-prev span,.navigation-next span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :is(article,main,.document) pre{max-width:100%;overflow-x:auto}
+  :is(article,main,.document) table{display:block;max-width:100%;overflow-x:auto}
+}
+</style></head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="../index.html">
+      <img class="light-logo" src="../_static/nimvault.svg" alt="nimvault" height="28" loading="lazy" />
+      <img class="dark-logo" src="../_static/nimvault.svg" alt="nimvault" height="28" loading="lazy" />
+      <strong>nimvault</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"><ul><li class="link"><a href="../apidoc/nimvault.html">Nim API Docs</a></li></ul></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="../search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials">
+  <a href="https://github.com/HaoZeke/nimvault" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
+<ul>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/keybase.html">Keybase GPG Key Management</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/chezmoi.html">chezmoi Integration</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/private-vault-repo.html">Keep the vault in its own private repository</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/service-vault.html">Service Vaults</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/headless-gpg.html">Headless and CI GPG</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/vault-log.html">Keep a signed log of the vault</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
+<ul class="current">
+<li class="toctree-l1 _expand"><a class="reference internal" href="cli.html">CLI Reference</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="config.html">Configuration</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Vault Log Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../contributing/index.html">Contributing</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../changelog.html">Changelog</a></li>
+</ul>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#overview">1 Overview</a></li>
+<li><a class="reference internal" href="#directory-layout">2 Directory layout</a></li>
+<li><a class="reference internal" href="#leaf">3 Leaf</a><ul>
+<li><a class="reference internal" href="#files-the-log-covers">3.1 Files the log covers</a></li>
+<li><a class="reference internal" href="#symbolic-links">3.2 Symbolic links</a></li>
+<li><a class="reference internal" href="#order">3.3 Order</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#tree">4 Tree</a></li>
+<li><a class="reference internal" href="#checkpoint">5 Checkpoint</a><ul>
+<li><a class="reference internal" href="#signature-line">5.1 Signature line</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#local-state">6 Local state</a><ul>
+<li><a class="reference internal" href="#a-state-directory-that-cannot-be-written">6.1 A state directory that cannot be written</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#verification">7 Verification</a><ul>
+<li><a class="reference internal" href="#what-is-checked">7.1 What is checked</a></li>
+<li><a class="reference internal" href="#files-against-the-log">7.2 Files against the log</a></li>
+<li><a class="reference internal" href="#which-commands">7.3 Which commands</a></li>
+<li><a class="reference internal" href="#a-writer-with-no-secret-key">7.4 A writer with no secret key</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#appending">8 Appending</a><ul>
+<li><a class="reference internal" href="#what-a-command-signs">8.1 What a command signs</a></li>
+<li><a class="reference internal" href="#a-command-that-fails-or-is-stopped">8.2 A command that fails or is stopped</a></li>
+<li><a class="reference internal" href="#how-the-log-is-written">8.3 How the log is written</a></li>
+<li><a class="reference internal" href="#accepting-files">8.4 Accepting files</a></li>
+<li><a class="reference internal" href="#starting-a-log">8.5 Starting a log</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#tile-export">9 Tile export</a></li>
+<li><a class="reference internal" href="#exit-codes">10 Exit codes</a></li>
+<li><a class="reference internal" href="#limits">11 Limits</a></li>
+</ul>
+</div><a class="js-repo-stats repo-stats flex items-center" href="https://github.com/HaoZeke/nimvault"
+  data-type="github" data-user="HaoZeke" data-repo="nimvault">
+  <span class="w-8 flex items-center justify-around shrink-0 text-3xl">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </span>
+  <span class="flex-grow px-2 break-all">
+    
+    
+      <span>HaoZeke/nimvault</span>
+    
+    <span class="flex text-sm repo-stats-count">
+      <span class="flex items-center pr-3">
+        <iconify-icon icon="lucide:star"></iconify-icon>
+        <strong class="js-repo-stars ml-1">0</strong>
+      </span>
+      <span class="flex items-center">
+        <iconify-icon icon="lucide:git-fork"></iconify-icon>
+        <strong class="js-repo-forks ml-1">0</strong>
+      </span>
+    </span>
+  </span>
+</a><div class="edit-this-page">
+  <a href="https://github.com/HaoZeke/nimvault/blob/main/docs/orgmode/reference/log.org">Edit this page</a>
+</div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../index.html"><span itemprop="name">nimvault</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">Vault Log Format</strong>
+        <meta itemprop="position" content="2" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <div class="copy-page-wrapper relative pb-4 lg:absolute lg:top-8 lg:right-6 xl:right-12">
+  <div id="copy-page-trigger">
+    <button
+      type="button"
+      class="js-copy px-3 py-1 inline-flex items-center gap-1"
+      data-url="https://nimvault.rgoswami.me/_sources/reference/log.rst.txt"
+    >
+      <i class="i-lucide" data-icon="copy"></i>
+      <span>Copy page</span>
+    </button>
+    <button class="js-menu px-2 py-1" type="button" aria-label="More actions"
+      aria-haspopup="menu" aria-expanded="false" aria-controls="copy-page-content">
+      <i class="i-lucide chevron-down"></i>
+    </button>
+  </div>
+  <div id="copy-page-content" role="menu" aria-orientation="vertical" aria-hidden="true">
+    <div role="presentation">
+      <div class="flex flex-col" role="group">
+        <button class="js-copy" type="button" role="menuitem"
+          data-url="https://nimvault.rgoswami.me/_sources/reference/log.rst.txt">
+          <span class="iconify-icon">
+            <i class="i-lucide" data-icon="copy"></i>
+          </span>
+          <span>Copy page</span>
+        </button>
+        <a role="menuitem" href="https://nimvault.rgoswami.me/_sources/reference/log.rst.txt" target="_blank" rel="nofollow"><iconify-icon icon="bi:code-slash"></iconify-icon>
+            <span>View Source</span></a><a role="menuitem" href="https://chatgpt.com/?hints=search&q=Read%20https%3A//nimvault.rgoswami.me/_sources/reference/log.rst.txt%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:openai"></iconify-icon>
+          <span>Open in ChatGPT</span>
+        </a><a role="menuitem" href="https://claude.ai/new?q=Read%20https%3A//nimvault.rgoswami.me/_sources/reference/log.rst.txt%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:claude"></iconify-icon>
+          <span>Open in Claude</span>
+        </a></div>
+    </div>
+  </div>
+</div><article class="yue dark-code" role="main">
+          <section id="vault-log-format">
+<h1><a class="toc-backref" href="#id3" role="doc-backlink">Vault Log Format</a><a class="headerlink" href="#vault-log-format" title="Link to this heading">¶</a></h1>
+<nav class="contents" id="contents">
+<p class="topic-title">Contents</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="#vault-log-format" id="id3">Vault Log Format</a></p>
+<ul>
+<li><p><a class="reference internal" href="#overview" id="id4">1 Overview</a></p></li>
+<li><p><a class="reference internal" href="#directory-layout" id="id5">2 Directory layout</a></p></li>
+<li><p><a class="reference internal" href="#leaf" id="id6">3 Leaf</a></p>
+<ul>
+<li><p><a class="reference internal" href="#files-the-log-covers" id="id7">3.1 Files the log covers</a></p></li>
+<li><p><a class="reference internal" href="#symbolic-links" id="id8">3.2 Symbolic links</a></p></li>
+<li><p><a class="reference internal" href="#order" id="id9">3.3 Order</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#tree" id="id10">4 Tree</a></p></li>
+<li><p><a class="reference internal" href="#checkpoint" id="id11">5 Checkpoint</a></p>
+<ul>
+<li><p><a class="reference internal" href="#signature-line" id="id12">5.1 Signature line</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#local-state" id="id13">6 Local state</a></p>
+<ul>
+<li><p><a class="reference internal" href="#a-state-directory-that-cannot-be-written" id="id14">6.1 A state directory that cannot be written</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#verification" id="id15">7 Verification</a></p>
+<ul>
+<li><p><a class="reference internal" href="#what-is-checked" id="id16">7.1 What is checked</a></p></li>
+<li><p><a class="reference internal" href="#files-against-the-log" id="id17">7.2 Files against the log</a></p></li>
+<li><p><a class="reference internal" href="#which-commands" id="id18">7.3 Which commands</a></p></li>
+<li><p><a class="reference internal" href="#a-writer-with-no-secret-key" id="id19">7.4 A writer with no secret key</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#appending" id="id20">8 Appending</a></p>
+<ul>
+<li><p><a class="reference internal" href="#what-a-command-signs" id="id21">8.1 What a command signs</a></p></li>
+<li><p><a class="reference internal" href="#a-command-that-fails-or-is-stopped" id="id22">8.2 A command that fails or is stopped</a></p></li>
+<li><p><a class="reference internal" href="#how-the-log-is-written" id="id23">8.3 How the log is written</a></p></li>
+<li><p><a class="reference internal" href="#accepting-files" id="id24">8.4 Accepting files</a></p></li>
+<li><p><a class="reference internal" href="#starting-a-log" id="id25">8.5 Starting a log</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#tile-export" id="id26">9 Tile export</a></p></li>
+<li><p><a class="reference internal" href="#exit-codes" id="id27">10 Exit codes</a></p></li>
+<li><p><a class="reference internal" href="#limits" id="id28">11 Limits</a></p></li>
+</ul>
+</li>
+</ul>
+</nav>
+<section id="overview">
+<h2><a class="toc-backref" href="#id4" role="doc-backlink">1 Overview</a><a class="headerlink" href="#overview" title="Link to this heading">¶</a></h2>
+<p>The vault log is an optional, signed, append-only record of the encrypted
+files the vault uses. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span></code> creates it. A checkout that has
+never seen a log behaves as the <a class="reference external" href="manifest.html">manifest reference</a> describes.
+A missing log after a verified load stops the checkout. The
+<a class="reference external" href="../howto/vault-log.html">vault log how-to</a> covers the tasks.</p>
+<p>A record signs one entry. Nothing in the record format signs the set of
+entries, or says which of two validly signed versions of an entry is the later
+one. A copy of the repository that puts an older payload and its older record
+back, drops an entry whole, or restores an entry that was removed still
+verifies.</p>
+<p>Each writer appends leaves for its own changes and signs a checkpoint
+over their Merkle tree root. The latest leaf for a path describes a
+deletion or the hash of a file. Each checkout remembers the epoch,
+the settings and the last verified checkpoint of each writer. A shorter
+log or a changed prefix stops a load. A public-key writer can leave
+unsigned append fragments and their payloads.</p>
+<p>The leaves name files and hashes and nothing else: no entry path and no
+plaintext digest.</p>
+</section>
+<section id="directory-layout">
+<h2><a class="toc-backref" href="#id5" role="doc-backlink">2 Directory layout</a><a class="headerlink" href="#directory-layout" title="Link to this heading">¶</a></h2>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">.vault/log/
+</span><span data-line="2">  &lt;writer&gt;/              # one directory per checkout that writes
+</span><span data-line="3">    seg/000000           # leaves 0 to 255
+</span><span data-line="4">    seg/000001           # leaves 256 to 511
+</span><span data-line="5">    tail                 # the leaves after the last full segment
+</span><span data-line="6">    checkpoint           # signed note over the tree of all leaves
+</span></pre></div>
+</div>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">&lt;writer&gt;</span></code></dt><dd><p>16 lower-case hex digits, the writer id of one checkout. A
+directory with any other name is not read as a log.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">seg/&lt;n&gt;</span></code></dt><dd><p>Exactly 256 leaves, one per line. <code class="docutils literal notranslate"><span class="pre">&lt;n&gt;</span></code> is six decimal digits
+and the numbers are consecutive from <code class="docutils literal notranslate"><span class="pre">000000</span></code>. An append leaves a segment
+of signed leaves as it is. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> writes the log anew, segments
+included.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">tail</span></code></dt><dd><p>Fewer than 256 leaves, one per line. Empty when the leaf count
+divides by 256.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">checkpoint</span></code></dt><dd><p>The size and root of the tree, signed. See below.</p>
+</dd>
+</dl>
+<p>There is one log per writer, and a writer appends only to its own. Two
+checkouts that both write therefore never touch the same log file, and each
+log only grows. A checkout is one writer whatever branch it is on, so two
+branches that both write from one checkout give that writer two histories.
+See Limits below.</p>
+<p>A leaf file that is not empty ends in a newline. A segment with another
+count, a gap in the numbering, any other regular file in <code class="docutils literal notranslate"><span class="pre">seg/</span></code> but a <code class="docutils literal notranslate"><span class="pre">.tmp</span></code>
+one, or a tail of 256 leaves or more is refused. Every log file is a regular
+file. See Symbolic links below.</p>
+<p>Leaves on disk beyond the size the checkpoint signs are not part of the log.
+A reader skips them and the writer’s next append replaces them. They are what
+a crash between writing the leaves and writing the checkpoint leaves behind.</p>
+</section>
+<section id="leaf">
+<h2><a class="toc-backref" href="#id6" role="doc-backlink">3 Leaf</a><a class="headerlink" href="#leaf" title="Link to this heading">¶</a></h2>
+<p>A leaf is one line of text:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">1 &lt;clock&gt; &lt;time&gt; put &lt;sha256&gt; &lt;path&gt;
+</span><span data-line="2">1 &lt;clock&gt; &lt;time&gt; del - &lt;path&gt;
+</span></pre></div>
+</div>
+<p>The fields are separated by single spaces.</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">1</span></code></dt><dd><p>Leaf version.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">clock</span></code></dt><dd><p>Lamport clock of the command that appended the leaf, a decimal
+integer from 1 to 2<sup>53</sup>(9007199254740992).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">time</span></code></dt><dd><p>Unix time in seconds when the command appended the leaf. Nothing
+orders by it and nothing checks it.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">put</span> <span class="pre">&lt;sha256&gt;</span></code></dt><dd><p>The file exists and hashes to this SHA-256, 64 lower-case
+hex digits.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">del</span> <span class="pre">-</span></code></dt><dd><p>The file is removed.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">path</span></code></dt><dd><p>The file, relative to <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>. It is the last field, so it may
+contain spaces. It holds 1 to 4096 bytes and no control byte.</p>
+</dd>
+</dl>
+<p>A leaf is at most 65535 bytes. An invalid line, an unknown version or a
+clock above 2<sup>53</sup>stops the read with exit code 2. The diagnostic gives the
+writer and the zero-based index of the leaf. The checkout keeps its pins.
+A clock of 2<sup>53</sup>is valid, but the next append writes nothing to the log
+and exits with code 1.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: the vault log clock is at its limit
+</span></pre></div>
+</div>
+<section id="files-the-log-covers">
+<h3><a class="toc-backref" href="#id7" role="doc-backlink">3.1 Files the log covers</a><a class="headerlink" href="#files-the-log-covers" title="Link to this heading">¶</a></h3>
+<p>The log covers the encrypted files the vault reads, with extension
+<code class="docutils literal notranslate"><span class="pre">.gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">.age</span></code>, and the corresponding <code class="docutils literal notranslate"><span class="pre">.sig</span></code> files.</p>
+<ul class="simple">
+<li><p>Directly under <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> it covers payloads named by an id, <code class="docutils literal notranslate"><span class="pre">manifest</span></code>,
+<code class="docutils literal notranslate"><span class="pre">keys</span></code> and <code class="docutils literal notranslate"><span class="pre">keys.&lt;group&gt;</span></code>.</p></li>
+<li><p>Directly under <code class="docutils literal notranslate"><span class="pre">e/</span></code> and <code class="docutils literal notranslate"><span class="pre">a/</span></code> it covers records and append fragments.
+A name here can bring an entry back even when it is not an id.</p></li>
+</ul>
+<p>The plaintext <code class="docutils literal notranslate"><span class="pre">config</span></code>, <code class="docutils literal notranslate"><span class="pre">blob-index</span></code>, <code class="docutils literal notranslate"><span class="pre">.gitattributes</span></code>, the log files,
+editor backups and temporary writes are outside this set. Changes to
+trust settings are checked separately.</p>
+<p>A covered file whose name cannot be a leaf path, because it holds a control
+character or is over 4096 bytes, gets no leaf from any command. It is not in
+the log and stops a command like any other such file, and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>
+cannot sign it: remove or rename the file.</p>
+</section>
+<section id="symbolic-links">
+<h3><a class="toc-backref" href="#id8" role="doc-backlink">3.2 Symbolic links</a><a class="headerlink" href="#symbolic-links" title="Link to this heading">¶</a></h3>
+<p>A symbolic link to a file is covered as well, and is never equal to a leaf,
+whatever it points at. The commands that read a payload follow a link, so the
+log does not take one for an absent file:</p>
+<ul class="simple">
+<li><p>in place of a file the log vouches for, a link counts as changed</p></li>
+<li><p>at a path the log records as removed, it counts as removed and back</p></li>
+<li><p>at any other path, it counts as not in the log, also where an unsigned
+fragment or its payload would pass</p></li>
+</ul>
+<p>A link in place of <code class="docutils literal notranslate"><span class="pre">e/</span></code> or <code class="docutils literal notranslate"><span class="pre">a/</span></code> is reported without walking through it.
+A record behind the link cannot satisfy a leaf that names it.</p>
+<p>No command signs a link. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> fail with exit code 1
+while a link is among the files they would sign, and sign nothing:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: .vault/&lt;path&gt; is a symbolic link. The log signs regular files only: remove it or put the file back.
+</span></pre></div>
+</div>
+<p>The log itself is read from regular files. A <code class="docutils literal notranslate"><span class="pre">checkpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">tail</span></code> or segment
+that is a link to a file, and a <code class="docutils literal notranslate"><span class="pre">.vault/log</span></code> that is a link to a directory,
+end the command with exit code 2:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log &lt;writer&gt;: &lt;file&gt; is a symbolic link
+</span><span data-line="2">FATAL: .vault/log is a symbolic link
+</span></pre></div>
+</div>
+<p>A link in place of a writer directory is not read as a log.</p>
+<p>An append writes each log file as a new regular file under a temporary name
+and renames it into place, so it never writes through a link. It fails with
+exit code 1 when <code class="docutils literal notranslate"><span class="pre">.vault/log</span></code>, the writer’s directory or its <code class="docutils literal notranslate"><span class="pre">seg</span></code> is a link:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: &lt;dir&gt; is a symbolic link; a vault log is written to real directories only
+</span></pre></div>
+</div>
+</section>
+<section id="order">
+<h3><a class="toc-backref" href="#id9" role="doc-backlink">3.3 Order</a><a class="headerlink" href="#order" title="Link to this heading">¶</a></h3>
+<p>The clock is a Lamport clock (Lamport, CACM 1978,
+<a class="reference external" href="https://doi.org/10.1145/359545.359563">doi:10.1145/359545.359563</a>). A
+command stamps all its leaves with one more than the highest clock it
+loaded in this epoch and appends them sorted by path. The first write
+in an epoch has clock 1. A missing clock below the maximum can indicate a
+missing writer. A guarded command warns and <code class="docutils literal notranslate"><span class="pre">check</span></code> reports the gap.</p>
+<p>For each path the latest leaf decides. Leaves are compared by clock, then by
+writer id, then by position in the writer’s log. If the latest leaf is a
+<code class="docutils literal notranslate"><span class="pre">put</span></code>, the log vouches for the path and the file must hash to that value. If
+it is a <code class="docutils literal notranslate"><span class="pre">del</span></code>, the log records the path as removed and there must be no such
+file.</p>
+</section>
+</section>
+<section id="tree">
+<h2><a class="toc-backref" href="#id10" role="doc-backlink">4 Tree</a><a class="headerlink" href="#tree" title="Link to this heading">¶</a></h2>
+<p>The tree is the Merkle tree of RFC 9162 section 2.1
+(<a class="reference external" href="https://doi.org/10.17487/RFC9162">doi:10.17487/RFC9162</a>):</p>
+<dl class="simple">
+<dt>leaf hash</dt><dd><p><code class="docutils literal notranslate"><span class="pre">SHA-256(0x00</span> <span class="pre">||</span> <span class="pre">leaf)</span></code>, where the leaf is the line without
+its newline</p>
+</dd>
+<dt>node hash</dt><dd><p><code class="docutils literal notranslate"><span class="pre">SHA-256(0x01</span> <span class="pre">||</span> <span class="pre">left</span> <span class="pre">||</span> <span class="pre">right)</span></code></p>
+</dd>
+<dt>split</dt><dd><p>a tree over <code class="docutils literal notranslate"><span class="pre">n</span></code> leaves splits at the largest power of two below
+<code class="docutils literal notranslate"><span class="pre">n</span></code></p>
+</dd>
+<dt>empty tree</dt><dd><p>SHA-256 of the empty string</p>
+</dd>
+</dl>
+<p>The root commits to every leaf and to their order. The root over the first
+<code class="docutils literal notranslate"><span class="pre">m</span></code> leaves depends on those leaves alone, so a log that only grows keeps
+every earlier root reachable. This is the same tree RFC 6962 defines, which
+is the one the C2SP documents name.</p>
+</section>
+<section id="checkpoint">
+<h2><a class="toc-backref" href="#id11" role="doc-backlink">5 Checkpoint</a><a class="headerlink" href="#checkpoint" title="Link to this heading">¶</a></h2>
+<p>The <code class="docutils literal notranslate"><span class="pre">checkpoint</span></code> file is a checkpoint
+(<a class="reference external" href="https://c2sp.org/tlog-checkpoint">c2sp.org/tlog-checkpoint</a>) carried in a
+signed note (<a class="reference external" href="https://c2sp.org/signed-note">c2sp.org/signed-note</a>). The
+checkpoint text is three lines:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault.invalid/log/&lt;epoch&gt;/&lt;writer&gt;
+</span><span data-line="2">&lt;size&gt;
+</span><span data-line="3">&lt;root&gt;
+</span></pre></div>
+</div>
+<dl class="simple">
+<dt>origin</dt><dd><p><code class="docutils literal notranslate"><span class="pre">nimvault.invalid/log/</span></code> followed by the epoch and the writer
+id, separated by a slash. Both are 16 lowercase hex digits. The writer
+must name the directory containing the checkpoint. Every writer must
+name the same epoch. The domain <code class="docutils literal notranslate"><span class="pre">.invalid</span></code> is reserved (RFC 2606).</p>
+</dd>
+<dt>size</dt><dd><p>The number of leaves the checkpoint signs, in decimal with no
+leading zero.</p>
+</dd>
+<dt>root</dt><dd><p>The 32-byte root in base64 with padding. Another spelling of the
+same bytes is refused.</p>
+</dd>
+</dl>
+<p>nimvault writes no extension line and refuses a checkpoint that has one.</p>
+<p>The signed note is the text, an empty line, and the signature lines. nimvault
+writes one:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">&lt;U+2014&gt; nimvault.invalid/log/&lt;epoch&gt;/&lt;writer&gt; &lt;base64(key id || signature)&gt;
+</span></pre></div>
+</div>
+<p>The line opens with the character U+2014 and a space, as the signed-note
+format requires. The name is the origin.</p>
+<p>A reader refuses the whole note when:</p>
+<ul class="simple">
+<li><p>it is not valid UTF-8, or holds a control character (U+0000 to U+001F,
+U+007F to U+009F) other than the newline</p></li>
+<li><p>it has no signature line, a malformed one, or more than 64</p></li>
+<li><p>the name in a signature line is empty, or holds a plus sign, a control
+character or a space of any script</p></li>
+</ul>
+<p>The origin in the checkpoint text follows the same rule as a name.</p>
+<section id="signature-line">
+<h3><a class="toc-backref" href="#id12" role="doc-backlink">5.1 Signature line</a><a class="headerlink" href="#signature-line" title="Link to this heading">¶</a></h3>
+<p>The signed-note format assigns one type byte to each signature algorithm it
+specifies, and keeps <code class="docutils literal notranslate"><span class="pre">0xff</span></code> for types it does not assign, followed by a longer
+identifier. The log’s signatures are of that kind. The key id is the first
+four bytes of</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">SHA-256(name || 0x0A || 0xFF || type || 0x0A || who)
+</span></pre></div>
+</div>
+<p>and the signature follows it. The vault’s configured <code class="docutils literal notranslate"><span class="pre">signer</span></code> decides the
+rest:</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><code class="docutils literal notranslate"><span class="pre">signer</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">type</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">who</span></code></p></th>
+<th class="head"><p>Signature</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gpg</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nimvault/gpg</span></code></p></td>
+<td><p>primary-key fingerprint of the signer, upper-case hex</p></td>
+<td><p>binary OpenPGP detached signature over the checkpoint text</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ssh</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nimvault/ssh</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">signer_identity</span></code></p></td>
+<td><p>output of <code class="docutils literal notranslate"><span class="pre">ssh-keygen</span> <span class="pre">-Y</span> <span class="pre">sign</span></code> over the text, namespace <code class="docutils literal notranslate"><span class="pre">nimvault</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nimvault/none</span></code></p></td>
+<td><p>empty</p></td>
+<td><p>SHA-256 of the text</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code> the line is a digest and not a signature. Anyone can
+compute it, so it gives integrity against accident and no authenticity.</p>
+<p>The configuration decides how a checkpoint must be signed; the note does
+not. A signature line counts when its name is the origin and its key id is
+one the config yields:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">gpg</span></code></dt><dd><p>one key id for the fingerprint of each key the config lets sign,
+<code class="docutils literal notranslate"><span class="pre">recipient</span></code> and the recipients of the <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rules</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">ssh</span></code></dt><dd><p>the key id of <code class="docutils literal notranslate"><span class="pre">signer_identity</span></code></p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">none</span></code></dt><dd><p>the key id of the digest line</p>
+</dd>
+</dl>
+<p>A line under another name or key id is ignored, which is what the
+signed-note format asks for a line from an unknown key. At least one line
+must count, and at most four may. Every line that counts must verify:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">gpg</span></code></dt><dd><p>a good signature whose primary key is one the config names</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">ssh</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">ssh-keygen</span> <span class="pre">-Y</span> <span class="pre">verify</span></code> against <code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code> for
+<code class="docutils literal notranslate"><span class="pre">signer_identity</span></code></p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">none</span></code></dt><dd><p>the bytes equal the SHA-256 of the text</p>
+</dd>
+</dl>
+<p>A checkpoint that fails here ends the command with exit code 2. The message
+names the log, and its second line gives the reason:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: signature verification failed for vault log &lt;writer&gt;:
+</span><span data-line="2">  no signature line is from a signer in .vault/config
+</span></pre></div>
+</div>
+<p>The other reasons are <code class="docutils literal notranslate"><span class="pre">&lt;n&gt;</span> <span class="pre">signature</span> <span class="pre">lines</span> <span class="pre">carry</span> <span class="pre">a</span> <span class="pre">key</span> <span class="pre">of</span> <span class="pre">this</span> <span class="pre">vault</span></code>, for
+more than four lines that count, <code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">digest</span> <span class="pre">line</span> <span class="pre">does</span> <span class="pre">not</span> <span class="pre">match</span> <span class="pre">the</span> <span class="pre">text</span></code>,
+with <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code>, and the error of the <code class="docutils literal notranslate"><span class="pre">gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">ssh-keygen</span></code> check.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code> the fingerprints come from the keyring of the machine
+that reads the log. A configured key that is not imported there gives no key
+id, so a checkpoint it signed fails with the message above.</p>
+<p>A writer id is not bound to one key. Any key the config allows to sign may
+sign the checkpoint of any writer directory.</p>
+</section>
+</section>
+<section id="local-state">
+<h2><a class="toc-backref" href="#id13" role="doc-backlink">6 Local state</a><a class="headerlink" href="#local-state" title="Link to this heading">¶</a></h2>
+<p>Each checkout keeps two files outside the repository in a directory of
+mode 0700.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">&lt;state&gt;/&lt;checkout&gt;/writer     # this checkout&#39;s writer id
+</span><span data-line="2">&lt;state&gt;/&lt;checkout&gt;/pins       # epoch, settings and verified checkpoints
+</span></pre></div>
+</div>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">&lt;state&gt;</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">$NIMVAULT_STATE_DIR</span></code>, else <code class="docutils literal notranslate"><span class="pre">$XDG_STATE_HOME/nimvault</span></code>, else
+<code class="docutils literal notranslate"><span class="pre">~/.local/state/nimvault</span></code>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">&lt;checkout&gt;</span></code></dt><dd><p>The first 16 hex digits of the SHA-256 of the real path of
+the vault repository, the directory that holds <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>. The vault lock is
+keyed the same way.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">writer</span></code></dt><dd><p>16 hex digits from 8 random bytes, written when the checkout
+first appends.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">pins</span></code></dt><dd><p>The verified epoch, the settings that affect trust, and the
+size and root of each writer’s log. A successful load or append updates
+the file. A failed load leaves it alone.</p>
+</dd>
+</dl>
+<p>The file has these lines, one per setting and one per verified writer.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">epoch &lt;id&gt;
+</span><span data-line="2">config &lt;name&gt; &lt;digest&gt;
+</span><span data-line="3">&lt;writer&gt; &lt;size&gt; &lt;base64 root&gt;
+</span></pre></div>
+</div>
+<p>A setting digest is the first 32 hex digits of the SHA-256 of the value.
+The settings include the backend, recipient, wrap rules, identity, signer,
+allowed signers, signer identity and root. For SSH the allowed signers
+include the file contents through their digest, or the fact that the file
+is missing. The private signing key path stays local.</p>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> checks the logs with the current settings before
+taking them as its baseline. It can accept a removed log. Within the same
+epoch, if this writer’s history is missing or has a different prefix, its
+next append uses a new writer id. Otherwise it keeps the id.</p>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> replaces the pins with those of its new epoch.
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">init</span></code> clears stale pins at a path with no ciphertext or log.</p>
+<section id="a-state-directory-that-cannot-be-written">
+<h3><a class="toc-backref" href="#id14" role="doc-backlink">6.1 A state directory that cannot be written</a><a class="headerlink" href="#a-state-directory-that-cannot-be-written" title="Link to this heading">¶</a></h3>
+<p>With a home that is read-only, for example, a checkout still verifies every
+log. It compares them with the pins that are already there and keeps no new
+one. With no pins it accepts every log that verifies, an older one included.
+A command that has a checkpoint to remember says so on stderr:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">warning: cannot write &lt;dir&gt;; this checkout will not notice a vault log that goes back
+</span></pre></div>
+</div>
+<p>A command that appends needs a writer id. When none is kept yet and none can
+be written, it ends with exit code 1:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: cannot keep a vault log writer id under &lt;dir&gt;
+</span></pre></div>
+</div>
+<p>A command such as <code class="docutils literal notranslate"><span class="pre">seal</span></code> has written its files by then, and the log does not
+hold them. Make the directory writable or set <code class="docutils literal notranslate"><span class="pre">NIMVAULT_STATE_DIR</span></code>, and sign
+the files with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code>.</p>
+</section>
+</section>
+<section id="verification">
+<h2><a class="toc-backref" href="#id15" role="doc-backlink">7 Verification</a><a class="headerlink" href="#verification" title="Link to this heading">¶</a></h2>
+<section id="what-is-checked">
+<h3><a class="toc-backref" href="#id16" role="doc-backlink">7.1 What is checked</a><a class="headerlink" href="#what-is-checked" title="Link to this heading">¶</a></h3>
+<p>The checkout compares trust settings with its pins before it loads the
+writers. A changed setting stops the load. For each writer it checks the
+following.</p>
+<ol class="arabic simple">
+<li><p>The checkpoint is a signed note. Its origin names the directory and
+matches the pinned epoch, if any. Even with no pins, all the logs must
+agree on the epoch. A new writer directory with no checkpoint and no
+pin can be an interrupted first append. It contributes no leaves.</p></li>
+<li><p>The leaf files have the layout above, and at least as many leaves are on
+disk as the checkpoint signs.</p></li>
+<li><p>Those leaves hash to the signed root.</p></li>
+<li><p>If the checkout has a pin for this log, the log is not shorter than the
+pin, and the root over the pinned number of leaves equals the pinned root.</p></li>
+<li><p>The signature verifies. This step is skipped when the checkpoint equals
+the pin: the root commits to every leaf, so it is the text whose signature
+this checkout has already checked, or has made itself.</p></li>
+<li><p>Each signed leaf parses. A malformed leaf might hide a removal, so a
+reader cannot silently pass over it.</p></li>
+</ol>
+<p>Across the directory, every log this checkout has a pin for must still be
+there. A checkout that holds pins refuses a vault whose <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> is
+gone.</p>
+<p>Each failure ends the command with exit code 2. Where the cause can be
+intended, the message names <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log &lt;writer&gt; went back from &lt;n&gt; leaves to &lt;m&gt;.
+</span><span data-line="2">  This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
+</span><span data-line="3">FATAL: vault log &lt;writer&gt; no longer starts with the &lt;n&gt; leaves this machine verified.
+</span><span data-line="4">  If the history was rewritten on purpose, `nimvault log repin` accepts it.
+</span><span data-line="5">FATAL: vault log &lt;writer&gt; is gone; this machine verified it at &lt;n&gt; leaves.
+</span><span data-line="6">  If it was removed on purpose, `nimvault log repin` accepts that.
+</span><span data-line="7">FATAL: this vault had a signed log on this machine and has none now.
+</span><span data-line="8">  If it was removed on purpose, `nimvault log repin` accepts that.
+</span></pre></div>
+</div>
+</section>
+<section id="files-against-the-log">
+<h3><a class="toc-backref" href="#id17" role="doc-backlink">7.2 Files against the log</a><a class="headerlink" href="#files-against-the-log" title="Link to this heading">¶</a></h3>
+<p>After the logs verify, a path that does not match the log falls into one of
+five groups:</p>
+<dl class="simple">
+<dt>changed</dt><dd><p>the latest leaf is a <code class="docutils literal notranslate"><span class="pre">put</span></code> and the file hashes to another value</p>
+</dd>
+<dt>missing</dt><dd><p>the latest leaf is a <code class="docutils literal notranslate"><span class="pre">put</span></code> and there is no file</p>
+</dd>
+<dt>removed and back</dt><dd><p>the latest leaf is a <code class="docutils literal notranslate"><span class="pre">del</span></code> and there is a file</p>
+</dd>
+<dt>not in the log</dt><dd><p>there is a file, no leaf names it, and it is not of the
+fifth group</p>
+</dd>
+<dt>unsigned, not in the log</dt><dd><p>no leaf names the file, and it is what a writer
+with no secret key leaves: a file directly under <code class="docutils literal notranslate"><span class="pre">a/</span></code>, or a payload at the
+top of <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> whose <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment is there</p>
+</dd>
+</dl>
+<p>A file of the first four groups stops a guarded command (see Which commands
+below) with exit code 2, before the command does anything else: it is about
+to trust that file. The first three groups contradict a signed leaf: an older
+version put back, a file dropped, a removed entry restored. The fourth is a
+file nobody vouched for. A writer that can sign logs every file it writes. A
+record under <code class="docutils literal notranslate"><span class="pre">e/</span></code> loads whatever its file name is, so an old signed record
+saved under a new name would bring its entry back.</p>
+<p>The fifth group stops nothing, because a writer with no secret key cannot
+log its files. While a signature is required, a command does not take such a
+fragment for an entry before <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code>. The exception is <code class="docutils literal notranslate"><span class="pre">who</span></code> with no
+path: it verifies no record signature, and lists the path in a fragment with
+the entries.</p>
+<p>The message names each file that stops the command:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: 4 file(s) under .vault do not match the signed vault log:
+</span><span data-line="2">  changed e/0123456789abcdef.gpg
+</span><span data-line="3">  missing 89abcdef01234567.gpg
+</span><span data-line="4">  removed and back e/fedcba9876543210.gpg
+</span><span data-line="5">  not in the log e/76543210fedcba98.gpg
+</span><span data-line="6">  `nimvault check` reports this too. `nimvault log accept` signs the files as they are:
+</span><span data-line="7">  after a merge you resolved by hand, or after a command that was stopped before it
+</span><span data-line="8">  could log what it wrote.
+</span></pre></div>
+</div>
+<p>Each group has one spelling in <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> and in the refusal, and one in
+the problems of <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>:</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Group</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> and the refusal</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>changed</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">changed</span> <span class="pre">&lt;path&gt;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vault</span> <span class="pre">log:</span> <span class="pre">changed</span> <span class="pre">&lt;path&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>missing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">missing</span> <span class="pre">&lt;path&gt;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vault</span> <span class="pre">log:</span> <span class="pre">missing</span> <span class="pre">&lt;path&gt;</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>removed and back</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">removed</span> <span class="pre">and</span> <span class="pre">back</span> <span class="pre">&lt;path&gt;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vault</span> <span class="pre">log:</span> <span class="pre">&lt;path&gt;</span> <span class="pre">was</span> <span class="pre">removed</span> <span class="pre">and</span> <span class="pre">is</span> <span class="pre">back</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>not in the log</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span> <span class="pre">&lt;path&gt;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vault</span> <span class="pre">log:</span> <span class="pre">&lt;path&gt;</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>unsigned, not in the log</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">unsigned,</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span> <span class="pre">&lt;path&gt;</span></code>, in <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> alone</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vault</span> <span class="pre">log:</span> <span class="pre">&lt;path&gt;</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span></code>, not with <code class="docutils literal notranslate"><span class="pre">--public-only</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="which-commands">
+<h3><a class="toc-backref" href="#id18" role="doc-backlink">7.3 Which commands</a><a class="headerlink" href="#which-commands" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Command</p></th>
+<th class="head"><p>Reads the log</p></th>
+<th class="head"><p>On a file of the first four groups</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">seal</span></code>, <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code>, <code class="docutils literal notranslate"><span class="pre">rm</span></code>, <code class="docutils literal notranslate"><span class="pre">mv</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code>, <code class="docutils literal notranslate"><span class="pre">gc</span></code></p></td>
+<td><p>yes</p></td>
+<td><p>stops</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">list</span></code>, <code class="docutils literal notranslate"><span class="pre">who</span></code> with no path</p></td>
+<td><p>yes</p></td>
+<td><p>stops</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">get</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code>, <code class="docutils literal notranslate"><span class="pre">lock</span></code></p></td>
+<td><p>yes, unless <code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> with <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">ssh</span></code></p></td>
+<td><p>stops</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">check</span></code>, <code class="docutils literal notranslate"><span class="pre">doctor</span></code></p></td>
+<td><p>yes</p></td>
+<td><p>reports it and exits 2</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></p></td>
+<td><p>yes</p></td>
+<td><p>goes on</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code></p></td>
+<td><p>checks for a remembered log, warns on drift with <code class="docutils literal notranslate"><span class="pre">--reset</span></code></p></td>
+<td><p>signs the covered files on disk</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">who</span> <span class="pre">PATH</span></code>, <code class="docutils literal notranslate"><span class="pre">scan</span></code>, <code class="docutils literal notranslate"><span class="pre">init</span></code>, <code class="docutils literal notranslate"><span class="pre">hook</span></code></p></td>
+<td><p>no</p></td>
+<td><p>goes on</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The commands of the first three rows are the guarded commands. They
+compare records and key files before trusting them. They check a payload
+against its signed record when they read it. <code class="docutils literal notranslate"><span class="pre">check</span></code> compares all the
+payloads with the log. A log that cannot be verified stops the guarded
+commands, <code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code>
+and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> as well.</p>
+<p><code class="docutils literal notranslate"><span class="pre">check</span></code> and <code class="docutils literal notranslate"><span class="pre">doctor</span></code> turn a log that does not verify into a reported problem
+and exit 2 like any other inconsistency. With a secret key the rest of the
+check still runs. <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> takes the log as its anchor whenever
+<code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> exists, so a log that does not load is then the one problem it
+reports, and it does not fall back to the blob-index.</p>
+<p>With a secret key both commands open the records before they compare the files
+with the log. A record that does not verify, or that does not decrypt with a
+key this machine holds, ends them there with that error and exit code 1.
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> opens no record and lists the file.</p>
+<p>With a secret key, <code class="docutils literal notranslate"><span class="pre">check</span></code> moves a payload that waits as <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.gpg.pending</span></code>
+into place when the record names it, and logs it. It does neither while the
+log does not verify or a file of the first four groups is there: it changes
+no file, signs nothing, and reports the entry as
+<code class="docutils literal notranslate"><span class="pre">blob</span> <span class="pre">does</span> <span class="pre">not</span> <span class="pre">match</span> <span class="pre">the</span> <span class="pre">manifest</span> <span class="pre">for</span> <span class="pre">&lt;path&gt;</span></code>. A record that was put back
+names an old payload, and a pending file with those bytes would otherwise
+replace the live one.</p>
+<p><code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> waives signatures, and the signature on a checkpoint is
+one of them. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">ssh</span></code> the flag therefore makes <code class="docutils literal notranslate"><span class="pre">unseal</span></code>,
+<code class="docutils literal notranslate"><span class="pre">get</span></code> and <code class="docutils literal notranslate"><span class="pre">lock</span></code> skip the log. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code> there is no signature to
+waive: the checkpoint carries a digest, and those commands check the log with
+the flag as they do without it.</p>
+</section>
+<section id="a-writer-with-no-secret-key">
+<h3><a class="toc-backref" href="#id19" role="doc-backlink">7.4 A writer with no secret key</a><a class="headerlink" href="#a-writer-with-no-secret-key" title="Link to this heading">¶</a></h3>
+<p>A guarded command does not read the log on a machine with no secret key: no
+gpg secret key with <code class="docutils literal notranslate"><span class="pre">backend</span> <span class="pre">=</span> <span class="pre">gpg</span></code>, no <code class="docutils literal notranslate"><span class="pre">identity</span></code> file with <code class="docutils literal notranslate"><span class="pre">backend</span> <span class="pre">=</span> <span class="pre">age</span></code>.
+<code class="docutils literal notranslate"><span class="pre">--public-only</span></code> and <code class="docutils literal notranslate"><span class="pre">NIMVAULT_PUBLIC_ONLY=1</span></code> have the same effect where a key
+is present. <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> and <code class="docutils literal notranslate"><span class="pre">seal</span></code> then go on when a log does not verify
+or a file differs from it: <code class="docutils literal notranslate"><span class="pre">add</span></code> and <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> encrypt the new file to public
+keys, <code class="docutils literal notranslate"><span class="pre">seal</span></code> leaves the records as they are, and none of them reads what the
+log vouches for. What it takes to verify a checkpoint may not be on that
+machine either. The other guarded commands have to open the records, and end
+with exit code 3 once the vault has any.</p>
+<p>A missing log directory after a verified load, or a change to remembered
+trust settings, still stops a public-only write with exit code 2.</p>
+<p><code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code> and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> need public keys
+only. They verify every log on such a machine as on any other. <code class="docutils literal notranslate"><span class="pre">check</span></code>
+without the flag fails there before it reads the log, unless
+<code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code>.</p>
+</section>
+</section>
+<section id="appending">
+<h2><a class="toc-backref" href="#id20" role="doc-backlink">8 Appending</a><a class="headerlink" href="#appending" title="Link to this heading">¶</a></h2>
+<section id="what-a-command-signs">
+<h3><a class="toc-backref" href="#id21" role="doc-backlink">8.1 What a command signs</a><a class="headerlink" href="#what-a-command-signs" title="Link to this heading">¶</a></h3>
+<p>A guarded command records the paths it writes or removes. When it ends,
+it appends a <code class="docutils literal notranslate"><span class="pre">put</span></code> for each new or changed covered file and a <code class="docutils literal notranslate"><span class="pre">del</span></code> for
+each removed file the log vouched for. A change by another program to
+a different path gets no signature from this command. The vault lock
+serializes writers that use the lock.</p>
+<p>A symbolic link, and a file whose name cannot be a leaf path, are left out.
+An unsigned fragment that was there before stays unsigned. A command that
+changed nothing writes no leaf and no checkpoint.</p>
+<p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> signs one more thing: the payload of each unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code>
+fragment it replaces with a signed <code class="docutils literal notranslate"><span class="pre">e/</span></code> record. The payload did not change;
+the adoption is the keyed writer vouching for that entry.</p>
+<p>A writer with no secret key cannot sign a checkpoint. It appends nothing and
+prints on stderr how many files the log does not have:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">note: 2 change(s) are not in the vault log; a machine with the signing key adds them with `nimvault rotate --adopt` or `nimvault log accept`
+</span></pre></div>
+</div>
+</section>
+<section id="a-command-that-fails-or-is-stopped">
+<h3><a class="toc-backref" href="#id22" role="doc-backlink">8.2 A command that fails or is stopped</a><a class="headerlink" href="#a-command-that-fails-or-is-stopped" title="Link to this heading">¶</a></h3>
+<p>A command that fails still logs the files it wrote, so a file it rewrote does
+not contradict the log afterwards. The command’s own error is the one it
+reports. If the checkpoint cannot be signed at that point, the log stays as
+it was and the command adds a warning on stderr:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">warning: the vault log was not updated: &lt;reason&gt;
+</span></pre></div>
+</div>
+<p>When the command did its work and only the checkpoint cannot be signed, as
+after a cancelled passphrase prompt, the command ends with the signer’s error
+and its exit code.</p>
+<p>A process that is stopped from outside, by Ctrl-C or a kill, appends nothing.</p>
+<p>In the last two cases, and after that warning, the files the command wrote
+are on disk and the log does not hold them. They stop the next guarded
+command. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> lists them and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code> signs them; the
+<a class="reference external" href="../howto/vault-log.html">vault log how-to</a> has the steps.</p>
+</section>
+<section id="how-the-log-is-written">
+<h3><a class="toc-backref" href="#id23" role="doc-backlink">8.3 How the log is written</a><a class="headerlink" href="#how-the-log-is-written" title="Link to this heading">¶</a></h3>
+<p>The checkpoint is signed before anything is written, so a signer that fails
+leaves the log as it was. The leaves go to disk before the checkpoint that
+counts them, each file through a temporary file and a rename.</p>
+<p>An append also removes every file in <code class="docutils literal notranslate"><span class="pre">seg/</span></code> that is neither one of its full
+segments nor a <code class="docutils literal notranslate"><span class="pre">.tmp</span></code> file. A log that gets shorter leaves segments with
+higher numbers behind, and one that stays past a gap in the numbers would
+stop every later load.</p>
+</section>
+<section id="accepting-files">
+<h3><a class="toc-backref" href="#id24" role="doc-backlink">8.4 Accepting files</a><a class="headerlink" href="#accepting-files" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code> appends without a change of its own. It writes a <code class="docutils literal notranslate"><span class="pre">put</span></code>
+with the hash on disk for each file that is changed, removed and back, not in
+the log, or unsigned and not in the log, and a <code class="docutils literal notranslate"><span class="pre">del</span></code> for each missing file.
+With paths it takes those files alone. It prints one line per leaf, sorted by
+path, and then the count:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">  signed the removal of 89abcdef01234567.gpg
+</span><span data-line="2">  signed e/0123456789abcdef.gpg
+</span><span data-line="3">2 leaf(s) appended to the vault log.
+</span></pre></div>
+</div>
+<p>A path that does not differ from the log is an error with exit code 1, and so
+is a file whose name cannot be a leaf path. Nothing is signed then, for the
+other paths either:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: &lt;path&gt; does not differ from the vault log.
+</span><span data-line="2">  Name files relative to .vault/, as `nimvault log` lists them.
+</span><span data-line="3">FATAL: &lt;path&gt; cannot be logged: a leaf is one line, and this name holds a control character or is over 4096 bytes.
+</span></pre></div>
+</div>
+<p>With no path, a file whose name cannot be a leaf path is left out and goes on
+stopping commands. A symbolic link among the files to sign is an error either
+way; see Symbolic links above.</p>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs files. It does not help against a log that does not
+verify, went back or is gone: that stops it like any other command.</p>
+</section>
+<section id="starting-a-log">
+<h3><a class="toc-backref" href="#id25" role="doc-backlink">8.5 Starting a log</a><a class="headerlink" href="#starting-a-log" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span></code> appends one <code class="docutils literal notranslate"><span class="pre">put</span></code> for each covered file to a log for this
+checkout. It signs the checkpoint before it writes or removes anything under
+<code class="docutils literal notranslate"><span class="pre">.vault/</span></code>, so a signer that fails leaves no <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> and leaves
+<code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code> in place. A file whose name cannot be a leaf path is left
+out.</p>
+<p>The first checkpoint names a new epoch. All its leaves have clock 1.
+<code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> refuses an existing log and checks for a log this checkout
+remembers. Removing the log directory cannot silently start a new one.
+For an intentional removal, review the vault before <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code>.</p>
+<p>The plaintext <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code> is outside the log. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> removes it
+once the log is on disk, and in a vault with a log no command writes it or
+compares a payload with it. One that a version without log support writes
+back gets no leaf, is not a difference from the log, and is not signed by
+<code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>. <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--write-digests</span></code> lists it with the other files.</p>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> keeps that order in a vault that has logs. It writes this
+checkout’s log anew from the files on disk, and only then removes the
+directories of the other writers and the pins this checkout holds for them.</p>
+<p>A reset starts another epoch. The initial leaves have clock 1, regardless
+of the old clocks. Putting back an old writer beside the new log yields
+mixed epochs. Both a load and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> refuse that combination. A
+checkout with pins also refuses a wholesale change of epoch until repin.</p>
+<p>A reset does not need the old log to verify. It warns about drift or a
+failed comparison and signs the current files. Check them first.</p>
+<p>The new log can have fewer full segments than the one before it. The other
+segment files are removed, so <code class="docutils literal notranslate"><span class="pre">--reset</span></code> also repairs a log whose segments
+have a gap.</p>
+</section>
+</section>
+<section id="tile-export">
+<h2><a class="toc-backref" href="#id26" role="doc-backlink">9 Tile export</a><a class="headerlink" href="#tile-export" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">export</span> <span class="pre">--dir</span> <span class="pre">DIR</span></code> writes each log as a tile tree
+(<a class="reference external" href="https://c2sp.org/tlog-tiles">c2sp.org/tlog-tiles</a>) under <code class="docutils literal notranslate"><span class="pre">DIR/&lt;writer&gt;/</span></code>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">checkpoint                    # the signed note, copied
+</span><span data-line="2">tile/&lt;L&gt;/&lt;N&gt;[.p/&lt;W&gt;]          # hashes of level L, 32 bytes each
+</span><span data-line="3">tile/entries/&lt;N&gt;[.p/&lt;W&gt;]      # leaves, each behind a big-endian uint16 length
+</span></pre></div>
+</div>
+<ul class="simple">
+<li><p>A full tile holds 256 hashes and a full bundle 256 leaves. A partial one
+holds <code class="docutils literal notranslate"><span class="pre">W</span></code> and carries the <code class="docutils literal notranslate"><span class="pre">.p/&lt;W&gt;</span></code> suffix.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&lt;N&gt;</span></code> is written in groups of three digits, every group but the last
+prefixed <code class="docutils literal notranslate"><span class="pre">x</span></code>: tile 1234067 is <code class="docutils literal notranslate"><span class="pre">x001/x234/067</span></code>.</p></li>
+<li><p>Level 0 holds the leaf hashes. Hash <code class="docutils literal notranslate"><span class="pre">i</span></code> of level <code class="docutils literal notranslate"><span class="pre">L</span></code> is the root over the
+<code class="docutils literal notranslate"><span class="pre">256^L</span></code> leaves that start at leaf <code class="docutils literal notranslate"><span class="pre">i</span> <span class="pre">*</span> <span class="pre">256^L</span></code>, so a level holds complete
+subtrees only.</p></li>
+<li><p>An entry is the leaf line without its newline.</p></li>
+</ul>
+<p>A tile reader recomputes the root from those files and builds inclusion and
+consistency proofs without nimvault. The <code class="docutils literal notranslate"><span class="pre">rfc9162</span></code> crates at
+<a class="reference external" href="https://github.com/stackhands/rfc9162">github.com/stackhands/rfc9162</a> are
+one such reader. A reader of this kind does not know the <code class="docutils literal notranslate"><span class="pre">0xff</span></code> signature
+type. It checks the tree against the checkpoint text and treats the signature
+line as one from an unknown key.</p>
+<p>The export reads the log as any other command does, so a log that does not
+verify is not exported. Files already under <code class="docutils literal notranslate"><span class="pre">DIR</span></code> are overwritten and none is
+removed.</p>
+</section>
+<section id="exit-codes">
+<h2><a class="toc-backref" href="#id27" role="doc-backlink">10 Exit codes</a><a class="headerlink" href="#exit-codes" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Code</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>0</p></td>
+<td><p>Success. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> exits 0 when it lists files that differ.</p></td>
+</tr>
+<tr class="row-odd"><td><p>1</p></td>
+<td><p>Operational error: <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> on a vault that has a log; <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> or <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code> on a vault that has none; <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> with a path that does not differ from the log or cannot be a leaf path; a symbolic link among the files to sign, or in place of a directory an append writes to; <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code> without <code class="docutils literal notranslate"><span class="pre">--dir</span></code> or with an unknown writer; an unknown action; no signing key, or a signer that fails; a writer id that cannot be kept; a clock at its limit; with <code class="docutils literal notranslate"><span class="pre">check</span></code> or <code class="docutils literal notranslate"><span class="pre">doctor</span></code> and a secret key, a record that does not verify or decrypt</p></td>
+</tr>
+<tr class="row-even"><td><p>2</p></td>
+<td><p>Invalid log or leaf, missing writer, different epoch, changed trust settings, rollback, or a file that disagrees with the log</p></td>
+</tr>
+<tr class="row-odd"><td><p>3</p></td>
+<td><p>With <code class="docutils literal notranslate"><span class="pre">--noninteractive</span></code>, the gpg signer would have prompted; a guarded command that opens records ran with no secret key</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>See the <a class="reference external" href="cli.html">CLI reference</a> for the codes of the other commands.</p>
+</section>
+<section id="limits">
+<h2><a class="toc-backref" href="#id28" role="doc-backlink">11 Limits</a><a class="headerlink" href="#limits" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>The first load on a checkout trusts whatever verifies then. A clone that
+has never seen the vault accepts an older, validly signed state of it. The
+pins protect from that load on.</p></li>
+<li><p>The local state is kept per checkout path. A checkout that is moved, or
+cloned again at another path, starts with no pins, and gets a new writer id
+at its next write. A new clone at the same path takes the old state over.</p></li>
+<li><p>Nobody outside the checkouts remembers a checkpoint. The log has no
+witness.</p></li>
+<li><p>A checkout is one writer whatever branch it is on, and its pins do not
+follow the branch. A switch to a commit whose log is shorter looks like a
+rollback: every command that reads the log fails with <code class="docutils literal notranslate"><span class="pre">went</span> <span class="pre">back</span></code>, until
+the checkout is on the longer log again or <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> accepts the
+shorter one. At a commit from before the first write of another checkout the
+message is that its log <code class="docutils literal notranslate"><span class="pre">is</span> <span class="pre">gone</span></code>.</p></li>
+<li><p>Two branches that both write from one checkout give that writer two
+histories. Merging them conflicts in <code class="docutils literal notranslate"><span class="pre">log/&lt;writer&gt;/tail</span></code> and
+<code class="docutils literal notranslate"><span class="pre">log/&lt;writer&gt;/checkpoint</span></code>, and no signature covers both. The
+<a class="reference external" href="../howto/vault-log.html">vault log how-to</a> has the steps.</p></li>
+<li><p>The config names the keys that can sign a checkpoint. A checkout
+compares the trust settings with its pins. A new clone has no such
+baseline. Verify the keys and the epoch independently before the first
+load or a repin. See the <a class="reference external" href="../explanation/threat-model.html">threat model</a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code> is not in the log either. In a vault with a log no
+command compares a payload with it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> on <code class="docutils literal notranslate"><span class="pre">get</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code> and <code class="docutils literal notranslate"><span class="pre">lock</span></code> skips the log when the
+signer is <code class="docutils literal notranslate"><span class="pre">gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">ssh</span></code>. A vault with <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code> is always checked.</p></li>
+<li><p>A command only signs paths it wrote. A process with write access to
+the same path can still race that write.</p></li>
+<li><p>A process that is stopped in the middle of a command appends nothing. The
+files it wrote stop the next guarded command until <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code>
+signs them after review.</p></li>
+<li><p>An unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its payload stop no command, and
+<code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> lets them pass. The log goes by the names of the two
+files and not by what they hold, so whoever can write to the repository can
+add such a pair. <code class="docutils literal notranslate"><span class="pre">check</span></code> with a secret key reports it.</p></li>
+<li><p>A writer with no secret key does not check the log before it adds a file.
+<code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> does.</p></li>
+<li><p>The log is plaintext. It shows the ciphertext hash and the name under
+<code class="docutils literal notranslate"><span class="pre">.vault/</span></code> of every file, when each write happened, and which checkout made
+it. The names are random ids. It holds no entry path and no plaintext
+digest.</p></li>
+<li><p>Leaf times are advisory. A writer can put any time in a leaf.</p></li>
+</ul>
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="manifest.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">Manifest Format</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="../explanation/threat-model.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">Threat model</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div> <div class="sy-foot-socials">
+<a href="https://github.com/HaoZeke/nimvault" aria-label="GitHub">
+  <iconify-icon icon="simple-icons:github"></iconify-icon>
+</a></div>
+    </div>
+  </div>
+</footer>
+      <script src="../_static/documentation_options.js?v=5929fcd5"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/shibuya.js?v=cac61aee"></script></body>
+</html>

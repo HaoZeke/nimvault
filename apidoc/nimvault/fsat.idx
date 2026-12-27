@@ -1,19 +1,26 @@
 nimTitle	fsat	nimvault/fsat.html	module nimvault/fsat		0
-nim	Drain	nimvault/fsat.html#Drain	object Drain		16
-nim	burnBytes	nimvault/fsat.html#burnBytes,pointer,int	proc burnBytes(p: pointer; n: int)		26
-nim	burnString	nimvault/fsat.html#burnString,string	proc burnString(s: var string)		39
-nim	writeAll	nimvault/fsat.html#writeAll,cint,pointer,int	proc writeAll(fd: cint; data: pointer; len: int): cint		47
-nim	ONoFollow	nimvault/fsat.html#ONoFollow	var ONoFollow		747
-nim	ODirectory	nimvault/fsat.html#ODirectory	var ODirectory		749
-nim	AtSymlinkNoFollow	nimvault/fsat.html#AtSymlinkNoFollow	var AtSymlinkNoFollow		750
-nim	openAt	nimvault/fsat.html#openAt,cint,cstring,cint	proc openAt(dirFd: cint; path: cstring; flags: cint): cint		752
-nim	mkdirAt	nimvault/fsat.html#mkdirAt,cint,cstring,Mode	proc mkdirAt(dirFd: cint; path: cstring; mode: Mode): cint		755
-nim	renameAt	nimvault/fsat.html#renameAt,cint,cstring,cint,cstring	proc renameAt(oldDirFd: cint; oldPath: cstring; newDirFd: cint; newPath: cstring): cint		757
-nim	unlinkAt	nimvault/fsat.html#unlinkAt,cint,cstring,cint	proc unlinkAt(dirFd: cint; path: cstring; flags: cint): cint		760
-nim	fstatAt	nimvault/fsat.html#fstatAt,cint,cstring,Stat,cint	proc fstatAt(dirFd: cint; path: cstring; st: var Stat; flags: cint): cint		762
-nim	replacePath	nimvault/fsat.html#replacePath,string,string	proc replacePath(src, dest: string): cint		766
-nim	sameFile	nimvault/fsat.html#sameFile,Stat,Stat	proc sameFile(a, b: Stat): bool		769
-nim	overwriteFd	nimvault/fsat.html#overwriteFd,cint	proc overwriteFd(fd: cint)		772
-nim	drain	nimvault/fsat.html#drain,openArray[Drain]	proc drain(jobs: var openArray[Drain])		791
-nim	exchangeProcess	nimvault/fsat.html#exchangeProcess,Process,string,cint	proc exchangeProcess(p: Process; input: var string; outFd: cint = -1): tuple[\n    output, err: string, code, writeErr: int]		916
-nim	shredRegular	nimvault/fsat.html#shredRegular,string	proc shredRegular(path: string)		1000
+nim	burnBytes	nimvault/fsat.html#burnBytes,pointer,int	proc burnBytes(p: pointer; n: int)		13
+nim	burnString	nimvault/fsat.html#burnString,string	proc burnString(s: var string)		26
+nim	writeAll	nimvault/fsat.html#writeAll,cint,pointer,int	proc writeAll(fd: cint; data: pointer; len: int): cint		34
+nim	OutputHash	nimvault/fsat.html#OutputHash	type OutputHash		48
+nim	beginOutput	nimvault/fsat.html#beginOutput	proc beginOutput(): OutputHash		51
+nim	finishOutput	nimvault/fsat.html#finishOutput,OutputHash	proc finishOutput(ctx: var OutputHash): string		54
+nim	Drain	nimvault/fsat.html#Drain	object Drain		65
+nim	ONoFollow	nimvault/fsat.html#ONoFollow	var ONoFollow		83
+nim	ODirectory	nimvault/fsat.html#ODirectory	var ODirectory		85
+nim	AtSymlinkNoFollow	nimvault/fsat.html#AtSymlinkNoFollow	var AtSymlinkNoFollow		86
+nim	openAt	nimvault/fsat.html#openAt,cint,cstring,cint	proc openAt(dirFd: cint; path: cstring; flags: cint): cint		88
+nim	mkdirAt	nimvault/fsat.html#mkdirAt,cint,cstring,Mode	proc mkdirAt(dirFd: cint; path: cstring; mode: Mode): cint		91
+nim	renameAt	nimvault/fsat.html#renameAt,cint,cstring,cint,cstring	proc renameAt(oldDirFd: cint; oldPath: cstring; newDirFd: cint; newPath: cstring): cint		93
+nim	unlinkAt	nimvault/fsat.html#unlinkAt,cint,cstring,cint	proc unlinkAt(dirFd: cint; path: cstring; flags: cint): cint		96
+nim	fstatAt	nimvault/fsat.html#fstatAt,cint,cstring,Stat,cint	proc fstatAt(dirFd: cint; path: cstring; st: var Stat; flags: cint): cint		98
+nim	sameFile	nimvault/fsat.html#sameFile,Stat,Stat	proc sameFile(a, b: Stat): bool		101
+nim	replacePath	nimvault/fsat.html#replacePath,string,string	proc replacePath(src, dest: string): cint		106
+nim	resetFile	nimvault/fsat.html#resetFile,cint	proc resetFile(fd: cint): bool		109
+nim	vaultInputFd	nimvault/fsat.html#vaultInputFd,string	proc vaultInputFd(path: string): cint		112
+nim	privateOutput	nimvault/fsat.html#privateOutput,string	proc privateOutput(path: string): cint		122
+nim	userOutput	nimvault/fsat.html#userOutput,string	proc userOutput(path: string): cint		137
+nim	overwriteFd	nimvault/fsat.html#overwriteFd,cint	proc overwriteFd(fd: cint)		140
+nim	drain	nimvault/fsat.html#drain,openArray[Drain]	proc drain(jobs: var openArray[Drain])		159
+nim	exchangeProcess	nimvault/fsat.html#exchangeProcess,Process,string,cint,ptr.OutputHash	proc exchangeProcess(p: Process; input: var string; outFd: cint = -1;\n                hash: ptr OutputHash = nil): tuple[output, err: string,\n    code, writeErr: int]		256
+nim	shredRegular	nimvault/fsat.html#shredRegular,string	proc shredRegular(path: string)		342

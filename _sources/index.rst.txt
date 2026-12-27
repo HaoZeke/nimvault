@@ -8,23 +8,22 @@
 :Author: `Rohit Goswami <https://rgoswami.me>`_
 
 .. image:: ../../branding/logo/nimvault.svg
+    :alt: Nimvault
 
 Architecture
 ------------
 
 ``nimvault`` is a single static binary that encrypts files into opaque GPG blobs
-with randomized filenames. Only the encrypted blobs and an encrypted manifest
-are committed to git; the original filenames and contents never appear in
-version history.
+with randomized filenames. Only the encrypted blobs, an encrypted manifest and
+``.vault/config`` are committed to git; the original filenames and contents never
+appear in version history. The exception is a file inside the repository, which
+has a line with its name in ``.gitignore``.
 
 .. image:: architecture.svg
+    :alt: Nimvault reads the recipient from the configuration. GPG encrypts each file and the manifest. Unseal restores the files.
 
 Overview
 --------
-
-``nimvault`` stores sensitive files with opaque filenames and encrypted contents
-using GPG. Both the original filenames and file contents are hidden from git
-history: only random hex blob names and a GPG-encrypted manifest are committed.
 
 The tool is designed for dotfile managers like `chezmoi <https://www.chezmoi.io/>`_ where secrets need to
 travel across machines via git without exposing their contents or even their
@@ -43,9 +42,16 @@ Signed and verified
     is the signed manifest plus each blob digest. ``unseal`` checks those before
     writing any plaintext (atomic, fail-closed).
 
+Signed log (optional)
+    ``nimvault log init`` starts an append-only log of
+    every ciphertext file, signed by the vault's signer. A checkout then refuses
+    an older copy of an entry, a dropped entry, a removed entry that is back, a
+    record that no signer logged, a rolled-back vault, and a changed
+    ``.vault/config``.
+
 Parallel GPG
-    Encryption and decryption spawn GPG processes in parallel via
-    ``startProcess`` for fast batch operations.
+    The records are decrypted by up to eight GPG processes at a
+    time. ``NIMVAULT_GPG_PARALLEL`` sets the number.
 
 Portable paths
     Paths under ``$HOME`` are stored with ``~/`` prefix so the
@@ -63,10 +69,10 @@ Backends
 Module structure
 ----------------
 
-The library is split into four focused modules, each with a single
-responsibility.
+The figure has the main modules. `Contributing <contributing/index.html>`_ lists them all.
 
 .. image:: modules.svg
+    :alt: The command line reads the GPG settings and dispatches each command. The commands use the manifest and GPG modules.
 
 Quick checklist
 ---------------
@@ -77,17 +83,17 @@ Quick checklist
 
 3. ``cd`` into a git repo
 
-4. Create ``.vault/config`` with ``recipient = YOUR_KEY_ID``
+4. ``nimvault init --recipient YOUR_KEY_ID``
 
 5. ``nimvault add ~/.secret/file.txt``
 
-6. ``nimvault seal``
+6. ``git add .vault/ && git commit``
 
-7. ``git add .vault/ && git commit``
+7. On another machine: ``git pull && nimvault unseal``
 
-8. On another machine: ``git pull && nimvault unseal``
+8. ``nimvault status`` to verify sync state
 
-9. ``nimvault status`` to verify sync state
+9. After an edit: ``nimvault seal``, and commit again
 
 Getting Started
 ---------------
@@ -112,6 +118,7 @@ Guides
      howto/service-vault
      howto/headless-gpg
      howto/machine-writers
+     howto/vault-log
 
 Reference
 ---------
@@ -123,6 +130,7 @@ Reference
      reference/cli
      reference/config
      reference/manifest
+     reference/log
      explanation/threat-model
 
 Development

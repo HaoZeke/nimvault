@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul>
-<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -280,8 +282,13 @@ data-aria-dark="Switch to auto color mode">
 </span><span data-line="7"><span class="c1"># Output: docs/build/</span>
 </span></pre></div>
 </div>
-<p>The doc pipeline converts orgmode files to RST via <code class="docutils literal notranslate"><span class="pre">ox-rst</span></code> (Emacs batch mode),
-then builds with Sphinx. Nim API docs are generated separately via <code class="docutils literal notranslate"><span class="pre">nim</span> <span class="pre">doc</span> <span class="pre">--project</span></code>.</p>
+<p>Emacs exports the Org chapters to reStructuredText. Sphinx builds the manual
+and <code class="docutils literal notranslate"><span class="pre">nim</span> <span class="pre">doc</span> <span class="pre">--project</span></code> writes the API pages under <code class="docutils literal notranslate"><span class="pre">docs/build/apidoc/</span></code>.
+The final step adds the same reader controls to the guide and the API.</p>
+<p>Open <code class="docutils literal notranslate"><span class="pre">docs/build/apidoc/nimvault.html</span></code> and follow an import. On the module
+page, use <strong>Nimvault manual</strong> to return to the guide. Both the module page and
+the index should show the four badges. Edit the shared controls in
+<code class="docutils literal notranslate"><span class="pre">docs/source/_templates/partials/reader-controls.html</span></code>.</p>
 </section>
 <section id="project-structure">
 <h2><a class="toc-backref" href="#id4" role="doc-backlink">Project structure</a><a class="headerlink" href="#project-structure" title="Link to this heading">¶</a></h2>
@@ -290,19 +297,31 @@ then builds with Sphinx. Nim API docs are generated separately via <code class="
 </span><span data-line="3">  age.nim        -- age encrypt/decrypt and ssh manifest signatures
 </span><span data-line="4">  crypto.nim     -- backend dispatch, private work dirs
 </span><span data-line="5">  dek.nim        -- v6 data keys and wrap rules
-</span><span data-line="6">  lock.nim       -- fcntl vault lock
-</span><span data-line="7">  vaultrepo.nim  -- --vault / pointer / env resolution
-</span><span data-line="8">  manifest.nim   -- VaultEntry type, manifest load/save
-</span><span data-line="9">  commands.nim   -- seal, unseal, add, rm, get, check, rotate, gc, ...
-</span><span data-line="10">  cli.nim        -- cligen-based dispatch
-</span><span data-line="11">  version.nim    -- single package version
-</span><span data-line="12">src/nimvault.nim -- library root (re-exports + isMainModule)
-</span><span data-line="13">tests/
-</span><span data-line="14">  tmanifest.nim  -- manifest unit tests
-</span><span data-line="15">  tgpg.nim       -- GPG unit tests (throwaway key)
-</span><span data-line="16">  tage.nim       -- age backend tests
-</span><span data-line="17">  tcommands.nim  -- integration tests (temp git repo)
-</span><span data-line="18">  tmeta.nim      -- version and workflow-shape locks
+</span><span data-line="6">  fsat.nim       -- file calls relative to an open directory
+</span><span data-line="7">  lock.nim       -- vault lock
+</span><span data-line="8">  vaultrepo.nim  -- --vault / pointer / env resolution
+</span><span data-line="9">  manifest.nim   -- VaultEntry type, manifest load/save
+</span><span data-line="10">  tlog.nim       -- RFC 9162 tree, checkpoint and signed-note text, tile layout
+</span><span data-line="11">  vaultlog.nim   -- the signed vault log: leaves, checkpoints, pins
+</span><span data-line="12">  commands.nim   -- seal, unseal, add, rm, get, check, rotate, gc, log, ...
+</span><span data-line="13">  cli.nim        -- cligen-based dispatch
+</span><span data-line="14">  version.nim    -- single package version
+</span><span data-line="15">src/nimvault.nim    -- library root (re-exports + isMainModule)
+</span><span data-line="16">src/libnimvault.nim -- C interface of the shared library
+</span><span data-line="17">tests/
+</span><span data-line="18">  tmanifest.nim      -- manifest unit tests
+</span><span data-line="19">  tpatterns.nim      -- secret patterns and wrap globs
+</span><span data-line="20">  tgpg.nim           -- GPG unit tests (throwaway key)
+</span><span data-line="21">  tage.nim           -- age backend tests
+</span><span data-line="22">  tcommands.nim      -- integration tests (temp git repo)
+</span><span data-line="23">  tselectiveseal.nim -- seal of selected files
+</span><span data-line="24">  taudit.nim         -- failed seals, symlinks, hooks, locks
+</span><span data-line="25">  tdowngrade.nim     -- unsigned fragments against signed entries
+</span><span data-line="26">  tlibreports.nim    -- report calls of the library
+</span><span data-line="27">  tvaultlog.nim      -- the vault log
+</span><span data-line="28">  tvaulttamper.nim   -- attacks on a vault with a log
+</span><span data-line="29">  tlogsigner.nim     -- replacing the signer of a vault with a log
+</span><span data-line="30">  tmeta.nim          -- version and workflow-shape locks
 </span></pre></div>
 </div>
 <p>Tests require a working GPG installation. Test suites create throwaway GPG keys
@@ -315,8 +334,8 @@ restricted permissions (700) to avoid GPG warnings about unsafe home directories
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Run all tests</span>
 </span><span data-line="2">nimble<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-y
 </span><span data-line="3">
-</span><span data-line="4"><span class="c1"># Run a specific test</span>
-</span><span data-line="5">nim<span class="w"> </span>c<span class="w"> </span>-r<span class="w"> </span>-p:src<span class="w"> </span>tests/tmanifest.nim
+</span><span data-line="4"><span class="c1"># Run a specific test. Some of them start bin/nimvault, so build it first</span>
+</span><span data-line="5">nim<span class="w"> </span>c<span class="w"> </span>-r<span class="w"> </span>-d:nimvaultTest<span class="w"> </span>-p:src<span class="w"> </span>tests/tmanifest.nim
 </span></pre></div>
 </div>
 <p>The integration test (<code class="docutils literal notranslate"><span class="pre">tcommands.nim</span></code>) creates a temporary git repository and
@@ -325,7 +344,7 @@ exercises the full workflow: add, seal, status, unseal, move, remove.</p>
 <section id="changelog">
 <h2><a class="toc-backref" href="#id6" role="doc-backlink">Changelog</a><a class="headerlink" href="#changelog" title="Link to this heading">¶</a></h2>
 <p>Use towncrier fragments in <code class="docutils literal notranslate"><span class="pre">docs/newsfragments/</span></code>:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Create a fragment (types: added, changed, fixed, removed, security, dev, misc)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Create a fragment (types: added, changed, deprecated, removed, fixed, security, dev, misc)</span>
 </span><span data-line="2"><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;Added seal command parallelism&quot;</span><span class="w"> </span>&gt;<span class="w"> </span>docs/newsfragments/42.added
 </span></pre></div>
 </div>
@@ -364,23 +383,23 @@ exercises the full workflow: add, seal, status, unseal, move, remove.</p>
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

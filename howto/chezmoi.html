@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul>
-<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -255,10 +257,11 @@ data-aria-dark="Switch to auto color mode">
 </nav>
 <p>Encrypt secrets in your chezmoi dotfiles repo so they travel safely across
 machines. <code class="docutils literal notranslate"><span class="pre">chezmoi</span> <span class="pre">apply</span></code> will automatically decrypt them.</p>
-<img alt="../_images/chezmoi_flow.svg" src="../_images/chezmoi_flow.svg" />
+<img alt="Before chezmoi applies the configuration, a script calls nimvault unseal to restore files to the home directory." src="../_images/chezmoi_flow.svg" />
 <section id="initial-setup">
 <h2><a class="toc-backref" href="#id2" role="doc-backlink">Initial setup</a><a class="headerlink" href="#initial-setup" title="Link to this heading">¶</a></h2>
-<p>This example encrypts a Claude Code settings file using chezmoi and nimvault.</p>
+<p>This example encrypts the environment file of a program using chezmoi and
+nimvault.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Navigate to the chezmoi source directory</span>
 </span><span data-line="2"><span class="nb">cd</span><span class="w"> </span>~/.local/share/chezmoi
 </span><span data-line="3">
@@ -273,20 +276,16 @@ machines. <code class="docutils literal notranslate"><span class="pre">chezmoi</
 <h2><a class="toc-backref" href="#id3" role="doc-backlink">Add a secret</a><a class="headerlink" href="#add-a-secret" title="Link to this heading">¶</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">cd</span><span class="w"> </span>~/.local/share/chezmoi
 </span><span data-line="2">
-</span><span data-line="3"><span class="c1"># Add a sensitive file to the vault</span>
-</span><span data-line="4">nimvault<span class="w"> </span>add<span class="w"> </span>~/.claude/settings.json
-</span><span data-line="5"><span class="c1"># Added:</span>
-</span><span data-line="6"><span class="c1">#   id:   e4a1f7c9b2d30856</span>
-</span><span data-line="7"><span class="c1">#   path: ~/.claude/settings.json</span>
-</span><span data-line="8"><span class="c1">#   blob: .vault/e4a1f7c9b2d30856.gpg</span>
-</span><span data-line="9">
-</span><span data-line="10"><span class="c1"># Seal all entries (encrypts to .vault/*.gpg)</span>
-</span><span data-line="11">nimvault<span class="w"> </span>seal
-</span><span data-line="12">
-</span><span data-line="13"><span class="c1"># Commit the encrypted blobs</span>
-</span><span data-line="14">git<span class="w"> </span>add<span class="w"> </span>.vault/
-</span><span data-line="15">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add claude settings&quot;</span>
-</span><span data-line="16">git<span class="w"> </span>push
+</span><span data-line="3"><span class="c1"># Encrypt a sensitive file into the vault</span>
+</span><span data-line="4">nimvault<span class="w"> </span>add<span class="w"> </span>~/.config/myapp/secrets.env
+</span><span data-line="5"><span class="c1">#   id:   e4a1f7c9b2d30856</span>
+</span><span data-line="6"><span class="c1">#   path: ~/.config/myapp/secrets.env</span>
+</span><span data-line="7"><span class="c1">#   blob: .vault/e4a1f7c9b2d30856.gpg</span>
+</span><span data-line="8">
+</span><span data-line="9"><span class="c1"># Commit the encrypted files</span>
+</span><span data-line="10">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="11">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add myapp secrets&quot;</span>
+</span><span data-line="12">git<span class="w"> </span>push
 </span></pre></div>
 </div>
 </section>
@@ -297,18 +296,28 @@ dotfiles. This runs every time you call <code class="docutils literal notranslat
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">cat<span class="w"> </span>&gt;<span class="w"> </span>~/.local/share/chezmoi/.chezmoiscripts/run_before_unseal_vault.sh.tmpl<span class="w"> </span><span class="s">&lt;&lt; &#39;TMPL&#39;</span>
 </span><span data-line="2"><span class="s">#!/bin/bash --norc</span>
 </span><span data-line="3"><span class="s">{{ if and (eq .setup_vault &quot;yes&quot;) (eq .encrypted &quot;yes&quot;) -}}</span>
-</span><span data-line="4"><span class="s">cd &quot;{{ .chezmoi.sourceDir }}&quot;</span>
+</span><span data-line="4"><span class="s">cd &quot;{{ .chezmoi.sourceDir }}&quot; || exit 1</span>
 </span><span data-line="5"><span class="s">if command -v nimvault &amp;&gt;/dev/null &amp;&amp; command -v gpg &amp;&gt;/dev/null; then</span>
-</span><span data-line="6"><span class="s">    nimvault unseal 2&gt;/dev/null || true</span>
+</span><span data-line="6"><span class="s">    nimvault unseal</span>
 </span><span data-line="7"><span class="s">fi</span>
 </span><span data-line="8"><span class="s">{{ end -}}</span>
 </span><span data-line="9"><span class="s">TMPL</span>
 </span></pre></div>
 </div>
-<p>Add the template data to your chezmoi config. For <code class="docutils literal notranslate"><span class="pre">.chezmoidata.toml</span></code>:</p>
-<div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="k">[data]</span>
-</span><span data-line="2"><span class="n">setup_vault</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;yes&quot;</span>
-</span><span data-line="3"><span class="n">encrypted</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;yes&quot;</span>
+<p>The script ends with the exit code of <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code>. When the vault is
+refused, for a blob that was changed or a record with a bad signature,
+<code class="docutils literal notranslate"><span class="pre">chezmoi</span> <span class="pre">apply</span></code> stops there with the message on the terminal. Do not end the line
+with <code class="docutils literal notranslate"><span class="pre">2&gt;/dev/null</span> <span class="pre">||</span> <span class="pre">true</span></code>: a vault that somebody tampered with then passes
+unseen. To go on with the other dotfiles, keep the message:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>unseal<span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;nimvault: the vault was not unsealed&quot;</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">2</span>
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">unseal</span></code> writes what the vault holds over each file on disk. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code>
+after you edit a vaulted file, or the next <code class="docutils literal notranslate"><span class="pre">chezmoi</span> <span class="pre">apply</span></code> undoes the edit.</p>
+<p>Add the template data to your chezmoi source directory. For
+<code class="docutils literal notranslate"><span class="pre">.chezmoidata.toml</span></code>:</p>
+<div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">setup_vault</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;yes&quot;</span>
+</span><span data-line="2"><span class="n">encrypted</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;yes&quot;</span>
 </span></pre></div>
 </div>
 <p>Or for <code class="docutils literal notranslate"><span class="pre">.chezmoi.toml.tmpl</span></code> (if using prompted config):</p>
@@ -320,15 +329,16 @@ dotfiles. This runs every time you call <code class="docutils literal notranslat
 </section>
 <section id="workflow-on-a-new-machine">
 <h2><a class="toc-backref" href="#id5" role="doc-backlink">Workflow on a new machine</a><a class="headerlink" href="#workflow-on-a-new-machine" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># 1. Install nimvault</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># 1. Install nimvault, and import the GPG secret key the vault is sealed to</span>
 </span><span data-line="2">nimble<span class="w"> </span>install<span class="w"> </span>nimvault
-</span><span data-line="3">
-</span><span data-line="4"><span class="c1"># 2. Initialize chezmoi (pulls your dotfiles repo)</span>
-</span><span data-line="5">chezmoi<span class="w"> </span>init<span class="w"> </span>https://github.com/YOU/dotfiles.git
-</span><span data-line="6">
-</span><span data-line="7"><span class="c1"># 3. Apply -- the run-before script calls nimvault unseal automatically</span>
-</span><span data-line="8">chezmoi<span class="w"> </span>apply
-</span><span data-line="9"><span class="c1"># nimvault decrypts all vault entries to their target paths</span>
+</span><span data-line="3">gpg<span class="w"> </span>--import<span class="w"> </span>secret-key.asc
+</span><span data-line="4">
+</span><span data-line="5"><span class="c1"># 2. Initialize chezmoi (pulls your dotfiles repo)</span>
+</span><span data-line="6">chezmoi<span class="w"> </span>init<span class="w"> </span>https://github.com/YOU/dotfiles.git
+</span><span data-line="7">
+</span><span data-line="8"><span class="c1"># 3. Apply -- the run-before script calls nimvault unseal automatically</span>
+</span><span data-line="9">chezmoi<span class="w"> </span>apply
+</span><span data-line="10"><span class="c1"># nimvault decrypts all vault entries to their target paths</span>
 </span></pre></div>
 </div>
 </section>
@@ -338,12 +348,12 @@ dotfiles. This runs every time you call <code class="docutils literal notranslat
 </span><span data-line="2">
 </span><span data-line="3"><span class="c1"># Check what changed</span>
 </span><span data-line="4">nimvault<span class="w"> </span>status
-</span><span data-line="5"><span class="c1"># [modified]   ~/.claude/settings.json</span>
+</span><span data-line="5"><span class="c1">#   [modified]  ~/.config/myapp/secrets.env</span>
 </span><span data-line="6">
 </span><span data-line="7"><span class="c1"># Re-encrypt with updated content</span>
 </span><span data-line="8">nimvault<span class="w"> </span>seal
 </span><span data-line="9">git<span class="w"> </span>add<span class="w"> </span>.vault/
-</span><span data-line="10">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: update claude settings&quot;</span>
+</span><span data-line="10">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: update myapp secrets&quot;</span>
 </span><span data-line="11">git<span class="w"> </span>push
 </span></pre></div>
 </div>
@@ -352,12 +362,13 @@ dotfiles. This runs every time you call <code class="docutils literal notranslat
 <h2><a class="toc-backref" href="#id7" role="doc-backlink">Removing a secret</a><a class="headerlink" href="#removing-a-secret" title="Link to this heading">¶</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">cd</span><span class="w"> </span>~/.local/share/chezmoi
 </span><span data-line="2">
-</span><span data-line="3">nimvault<span class="w"> </span>rm<span class="w"> </span>~/.claude/settings.json
-</span><span data-line="4"><span class="c1"># Removed e4a1f7c9b2d30856 (~/.claude/settings.json)</span>
-</span><span data-line="5"><span class="c1"># The local plaintext file is NOT deleted</span>
-</span><span data-line="6">
-</span><span data-line="7">git<span class="w"> </span>add<span class="w"> </span>.vault/
-</span><span data-line="8">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: remove claude settings&quot;</span>
+</span><span data-line="3">nimvault<span class="w"> </span>rm<span class="w"> </span>~/.config/myapp/secrets.env
+</span><span data-line="4"><span class="c1">#   Removed .vault/e4a1f7c9b2d30856.gpg</span>
+</span><span data-line="5"><span class="c1">#   Removed manifest entry: ~/.config/myapp/secrets.env</span>
+</span><span data-line="6"><span class="c1">#   (local plaintext file NOT deleted)</span>
+</span><span data-line="7">
+</span><span data-line="8">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="9">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: remove myapp secrets&quot;</span>
 </span></pre></div>
 </div>
 </section>
@@ -370,7 +381,9 @@ dotfiles. This runs every time you call <code class="docutils literal notranslat
 <li><p>Update the run-before script to call <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code> instead of
 <code class="docutils literal notranslate"><span class="pre">nim</span> <span class="pre">r</span> <span class="pre">scripts/vault.nim</span> <span class="pre">unseal</span></code></p></li>
 <li><p>Remove <code class="docutils literal notranslate"><span class="pre">scripts/vault.nim</span></code> from the chezmoi repo</p></li>
-<li><p>The <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> directory and blobs are unchanged: no re-encryption needed</p></li>
+<li><p>The <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> directory and blobs are unchanged. When <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code> says
+<code class="docutils literal notranslate"><span class="pre">missing</span> <span class="pre">signature</span></code>, follow the steps for a v1 manifest in the
+<a class="reference external" href="../reference/manifest.html">manifest reference</a></p></li>
 </ol>
 </section>
 </section>
@@ -401,23 +414,23 @@ dotfiles. This runs every time you call <code class="docutils literal notranslat
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

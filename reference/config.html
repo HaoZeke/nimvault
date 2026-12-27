@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul>
-<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul class="current">
 <li class="toctree-l1 _expand"><a class="reference internal" href="cli.html">CLI Reference</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -148,8 +150,9 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#per-path-recipients">3 Per-path recipients</a><ul>
 <li><a class="reference internal" href="#how-it-works">3.1 How it works</a></li>
 <li><a class="reference internal" href="#changing-the-rules">3.2 Changing the rules</a></li>
-<li><a class="reference internal" href="#a-prerequisite-worth-stating">3.3 A prerequisite worth stating</a></li>
-<li><a class="reference internal" href="#break-glass-recovery">3.4 Break-glass recovery</a></li>
+<li><a class="reference internal" href="#taking-a-recipient-out">3.3 Taking a recipient out</a></li>
+<li><a class="reference internal" href="#a-prerequisite-worth-stating">3.4 A prerequisite worth stating</a></li>
+<li><a class="reference internal" href="#break-glass-recovery">3.5 Break-glass recovery</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#gpg-key-id">4 GPG key ID</a><ul>
@@ -249,34 +252,35 @@ data-aria-dark="Switch to auto color mode">
   </div>
 </div><article class="yue dark-code" role="main">
           <section id="configuration">
-<h1><a class="toc-backref" href="#id1" role="doc-backlink">Configuration</a><a class="headerlink" href="#configuration" title="Link to this heading">¶</a></h1>
+<h1><a class="toc-backref" href="#id4" role="doc-backlink">Configuration</a><a class="headerlink" href="#configuration" title="Link to this heading">¶</a></h1>
 <nav class="contents" id="contents">
 <p class="topic-title">Contents</p>
 <ul class="simple">
-<li><p><a class="reference internal" href="#configuration" id="id1">Configuration</a></p>
+<li><p><a class="reference internal" href="#configuration" id="id4">Configuration</a></p>
 <ul>
-<li><p><a class="reference internal" href="#recipient-resolution" id="id2">1 Recipient resolution</a></p></li>
-<li><p><a class="reference internal" href="#config-file-format" id="id3">2 Config file format</a></p>
+<li><p><a class="reference internal" href="#recipient-resolution" id="id5">1 Recipient resolution</a></p></li>
+<li><p><a class="reference internal" href="#config-file-format" id="id6">2 Config file format</a></p>
 <ul>
-<li><p><a class="reference internal" href="#the-config-is-trusted-as-written" id="id4">2.1 The config is trusted as written</a></p></li>
+<li><p><a class="reference internal" href="#the-config-is-trusted-as-written" id="id7">2.1 The config is trusted as written</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#per-path-recipients" id="id5">3 Per-path recipients</a></p>
+<li><p><a class="reference internal" href="#per-path-recipients" id="id8">3 Per-path recipients</a></p>
 <ul>
-<li><p><a class="reference internal" href="#how-it-works" id="id6">3.1 How it works</a></p></li>
-<li><p><a class="reference internal" href="#changing-the-rules" id="id7">3.2 Changing the rules</a></p></li>
-<li><p><a class="reference internal" href="#a-prerequisite-worth-stating" id="id8">3.3 A prerequisite worth stating</a></p></li>
-<li><p><a class="reference internal" href="#break-glass-recovery" id="id9">3.4 Break-glass recovery</a></p></li>
+<li><p><a class="reference internal" href="#how-it-works" id="id9">3.1 How it works</a></p></li>
+<li><p><a class="reference internal" href="#changing-the-rules" id="id10">3.2 Changing the rules</a></p></li>
+<li><p><a class="reference internal" href="#taking-a-recipient-out" id="id11">3.3 Taking a recipient out</a></p></li>
+<li><p><a class="reference internal" href="#a-prerequisite-worth-stating" id="id12">3.4 A prerequisite worth stating</a></p></li>
+<li><p><a class="reference internal" href="#break-glass-recovery" id="id13">3.5 Break-glass recovery</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#gpg-key-id" id="id10">4 GPG key ID</a></p>
+<li><p><a class="reference internal" href="#gpg-key-id" id="id14">4 GPG key ID</a></p>
 <ul>
-<li><p><a class="reference internal" href="#who-may-sign" id="id11">4.1 Who may sign</a></p></li>
+<li><p><a class="reference internal" href="#who-may-sign" id="id15">4.1 Who may sign</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#ci-switches" id="id12">5 CI switches</a></p>
+<li><p><a class="reference internal" href="#ci-switches" id="id16">5 CI switches</a></p>
 <ul>
-<li><p><a class="reference internal" href="#finding-your-key-id" id="id13">5.1 Finding your key ID</a></p></li>
+<li><p><a class="reference internal" href="#finding-your-key-id" id="id17">5.1 Finding your key ID</a></p></li>
 </ul>
 </li>
 </ul>
@@ -284,7 +288,7 @@ data-aria-dark="Switch to auto color mode">
 </ul>
 </nav>
 <section id="recipient-resolution">
-<h2><a class="toc-backref" href="#id2" role="doc-backlink">1 Recipient resolution</a><a class="headerlink" href="#recipient-resolution" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id5" role="doc-backlink">1 Recipient resolution</a><a class="headerlink" href="#recipient-resolution" title="Link to this heading">¶</a></h2>
 <p>nimvault resolves the GPG recipient through a 3-tier chain. The first non-empty
 value wins:</p>
 <ol class="arabic simple">
@@ -293,17 +297,23 @@ value wins:</p>
 <li><p><strong>Config file</strong>: <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> in the git repository root</p></li>
 </ol>
 <p>If none are set, nimvault exits with an error.</p>
-<img alt="../_images/recipient_resolution.svg" src="../_images/recipient_resolution.svg" />
+<img alt="Nimvault uses the first recipient it finds in the command options, the environment or the configuration file. It stops if all three are empty." src="../_images/recipient_resolution.svg" />
 </section>
 <section id="config-file-format">
-<h2><a class="toc-backref" href="#id3" role="doc-backlink">2 Config file format</a><a class="headerlink" href="#config-file-format" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id6" role="doc-backlink">2 Config file format</a><a class="headerlink" href="#config-file-format" title="Link to this heading">¶</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> uses a simple key-value format:</p>
 <div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Lines starting with # are comments</span>
 </span><span data-line="2"><span class="na">recipient</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">9CCCE36402CB49A6</span>
 </span><span data-line="3"><span class="na">root</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">repo</span>
 </span></pre></div>
 </div>
-<p>Whitespace around the <code class="docutils literal notranslate"><span class="pre">=</span></code> is ignored. Recognized keys:</p>
+<p>Whitespace around the <code class="docutils literal notranslate"><span class="pre">=</span></code> is ignored, and so is a key nimvault does not know.
+Each key but <code class="docutils literal notranslate"><span class="pre">wrap</span></code> takes one value. Two lines that give it different ones are
+refused, because a reader sees the first and the program would use the last:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: .vault/config has more than one signer line
+</span></pre></div>
+</div>
+<p>Recognized keys:</p>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">recipient</span></code></dt><dd><p>GPG key ID for encryption (required).</p>
 </dd>
@@ -323,7 +333,8 @@ value is refused.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">signer</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">gpg</span></code> (default for the GPG backend), <code class="docutils literal notranslate"><span class="pre">ssh</span></code> (default for age),
 or <code class="docutils literal notranslate"><span class="pre">none</span></code>. Any other value is refused, and so is <code class="docutils literal notranslate"><span class="pre">gpg</span></code> with <code class="docutils literal notranslate"><span class="pre">backend</span> <span class="pre">=</span> <span class="pre">age</span></code>:
 gpg signs only what it encrypts, so it would sign and verify nothing. With
-<code class="docutils literal notranslate"><span class="pre">none</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code> and <code class="docutils literal notranslate"><span class="pre">get</span></code> need <code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">none</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code>, <code class="docutils literal notranslate"><span class="pre">get</span></code> and <code class="docutils literal notranslate"><span class="pre">lock</span></code> need <code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code>. The same signer
+signs the checkpoints of the <a class="reference external" href="log.html">vault log</a>.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">sign_key</span></code></dt><dd><p>SSH private key used to sign the manifest when <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">ssh</span></code>.</p>
 </dd>
@@ -333,17 +344,25 @@ gpg signs only what it encrypts, so it would sign and verify nothing. With
 </dd>
 </dl>
 <section id="the-config-is-trusted-as-written">
-<h3><a class="toc-backref" href="#id4" role="doc-backlink">2.1 The config is trusted as written</a><a class="headerlink" href="#the-config-is-trusted-as-written" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id7" role="doc-backlink">2.1 The config is trusted as written</a><a class="headerlink" href="#the-config-is-trusted-as-written" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> is plaintext, committed and unsigned. The <code class="docutils literal notranslate"><span class="pre">recipient</span></code> and
 <code class="docutils literal notranslate"><span class="pre">wrap</span></code> lines decide who may sign records and who the next <code class="docutils literal notranslate"><span class="pre">seal</span></code> encrypts to;
 <code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code> and <code class="docutils literal notranslate"><span class="pre">signer_identity</span></code> decide whose ssh signature verifies.
 Whoever can change the file can change who may sign and who can read. Review
-a diff to it as you would review code, before the next <code class="docutils literal notranslate"><span class="pre">unseal</span></code> or <code class="docutils literal notranslate"><span class="pre">seal</span></code>.
-See the <a class="reference external" href="../explanation/threat-model.html">threat model</a>.</p>
+a diff to it as you would review code, before the next <code class="docutils literal notranslate"><span class="pre">unseal</span></code> or <code class="docutils literal notranslate"><span class="pre">seal</span></code>. See
+the <a class="reference external" href="../explanation/threat-model.html">threat model</a>.</p>
+<p>In a vault with a <a class="reference external" href="log.html">vault log</a> a checkout remembers what
+<code class="docutils literal notranslate"><span class="pre">backend</span></code>, <code class="docutils literal notranslate"><span class="pre">recipient</span></code>, <code class="docutils literal notranslate"><span class="pre">wrap</span></code>, <code class="docutils literal notranslate"><span class="pre">identity</span></code>, <code class="docutils literal notranslate"><span class="pre">signer</span></code>, <code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code>,
+<code class="docutils literal notranslate"><span class="pre">signer_identity</span></code> and <code class="docutils literal notranslate"><span class="pre">root</span></code> were when it last verified the log. After a change
+to one, a command stops with exit code 2 and names it:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: .vault/config is not what this checkout last verified the vault log with: wrap changed.
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> accepts the change. Without a log no command reports one.</p>
 </section>
 </section>
 <section id="per-path-recipients">
-<h2><a class="toc-backref" href="#id5" role="doc-backlink">3 Per-path recipients</a><a class="headerlink" href="#per-path-recipients" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id8" role="doc-backlink">3 Per-path recipients</a><a class="headerlink" href="#per-path-recipients" title="Link to this heading">¶</a></h2>
 <p>Not every machine should read every secret. A <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rule maps a path pattern
 to the recipients allowed to open those entries:</p>
 <div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="na">recipient</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">laptop@example.com</span>
@@ -370,12 +389,16 @@ sealed to <code class="docutils literal notranslate"><span class="pre">recipient
 matched, without decrypting. With no path it lists the entries this identity
 can open. See <a class="reference external" href="../howto/machine-writers.html">machine writers</a>.</p>
 <section id="how-it-works">
-<h3><a class="toc-backref" href="#id6" role="doc-backlink">3.1 How it works</a><a class="headerlink" href="#how-it-works" title="Link to this heading">¶</a></h3>
-<p>Each entry’s payload is encrypted under its own data key (see the manifest
-reference). The data keys are grouped by recipient set, and each group is
-written to its own <code class="docutils literal notranslate"><span class="pre">.vault/keys.&lt;group&gt;.gpg</span></code> encrypted to that group alone. A
-machine decrypts the group files its key opens and no others, so it can read
-exactly the entries meant for it.</p>
+<h3><a class="toc-backref" href="#id9" role="doc-backlink">3.1 How it works</a><a class="headerlink" href="#how-it-works" title="Link to this heading">¶</a></h3>
+<p>Each entry’s payload is encrypted under its own data key (see the
+<a class="reference external" href="manifest.html">manifest reference</a>). The data key is stored in the
+entry’s record under <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code>, and the record is encrypted to the
+recipients of the rule that matches the entry’s path. A machine decrypts the
+records its key opens and no others, so it can read exactly the entries meant
+for it.</p>
+<p>A vault with no per-entry records groups the data keys by recipient set
+instead: each group is written to its own <code class="docutils literal notranslate"><span class="pre">.vault/keys.&lt;group&gt;.gpg</span></code>,
+encrypted to that group alone.</p>
 <p><code class="docutils literal notranslate"><span class="pre">unseal</span></code> on such a machine restores what it can read. <code class="docutils literal notranslate"><span class="pre">check</span></code> compares
 payload blobs with the recorded digests and does not decrypt the payloads.
 The digests are stored in the encrypted records.</p>
@@ -384,21 +407,61 @@ pattern ending in <code class="docutils literal notranslate"><span class="pre">/
 both ends, so <code class="docutils literal notranslate"><span class="pre">~/x/*</span></code> does not match <code class="docutils literal notranslate"><span class="pre">~/x/deep/one</span></code>.</p>
 </section>
 <section id="changing-the-rules">
-<h3><a class="toc-backref" href="#id7" role="doc-backlink">3.2 Changing the rules</a><a class="headerlink" href="#changing-the-rules" title="Link to this heading">¶</a></h3>
-<p>Editing <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rules does not move anything by itself. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span></code>:
-it recomputes each entry’s group and rewrites the key files, leaving payloads
-untouched. An entry that moved group has its key written to the new group’s
-file and dropped from the old one.</p>
+<h3><a class="toc-backref" href="#id10" role="doc-backlink">3.2 Changing the rules</a><a class="headerlink" href="#changing-the-rules" title="Link to this heading">¶</a></h3>
+<p>Editing <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rules does not move anything by itself. A full <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code>
+writes again the records whose recipients the edit changed, and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span></code> writes every record. Neither touches a payload that has a data key.</p>
+</section>
+<section id="taking-a-recipient-out">
+<h3><a class="toc-backref" href="#id11" role="doc-backlink">3.3 Taking a recipient out</a><a class="headerlink" href="#taking-a-recipient-out" title="Link to this heading">¶</a></h3>
+<p>A key that is no longer in the config opens no record written from then on. It
+keeps the data keys it has seen, so it still opens every payload that was there
+before. <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> encrypts the payloads again under new data keys.</p>
+<p>If the vault has a <a class="reference external" href="log.html">vault log</a>, follow the
+<a class="reference external" href="../howto/vault-log.html">signer rotation procedure</a> before dropping a verification key.
+Keep both keys through the first rotation, check the records and reset
+the log under the key that stays. Only then remove the old key, review
+the settings and repin. Use <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> for the final rotation
+when the old recipient must lose access to new ciphertext.</p>
+<p>Without a log, the order is</p>
+<ol class="arabic simple">
+<li><p>Pull, and run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code>. <code class="docutils literal notranslate"><span class="pre">--rekey</span></code> needs every file on disk as the
+vault holds it, and stops when one was edited.</p></li>
+<li><p>In <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code>, take the key out of <code class="docutils literal notranslate"><span class="pre">recipient</span></code> and the <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rules, and
+name it in one last rule that matches no file. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span></code>: it signs
+every record and the stub with a key that stays.</p></li>
+<li><p>Remove that rule. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span> <span class="pre">--rekey</span></code> and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>, and
+commit <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>.</p></li>
+</ol>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>pull
+</span><span data-line="2">nimvault<span class="w"> </span>unseal
+</span><span data-line="3"><span class="c1"># edit .vault/config: the last line is `wrap = leaving:OLDKEY`</span>
+</span><span data-line="4">nimvault<span class="w"> </span>rotate
+</span><span data-line="5"><span class="c1"># edit .vault/config: remove that line</span>
+</span><span data-line="6">nimvault<span class="w"> </span>rotate<span class="w"> </span>--rekey
+</span><span data-line="7">nimvault<span class="w"> </span>check
+</span><span data-line="8">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="9">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: new data keys&quot;</span>
+</span></pre></div>
+</div>
+<p>The rule in step 2 is there for the signatures: a record the old key signed is
+refused once the config no longer names that key. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">ssh</span></code> the old
+public key stays in <code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code> until step 3.</p>
+<p><code class="docutils literal notranslate"><span class="pre">rotate</span></code> says when records do not open on this machine. Commit and push then,
+and run the same command on a machine that opens them before you go on.</p>
+<p>A new epoch prevents an old writer’s checkpoint from rejoining the
+current logs. It does not change any payload key.</p>
+<p>The old payloads stay in git history, and the key has read them. Replace the
+secrets themselves as well.</p>
 </section>
 <section id="a-prerequisite-worth-stating">
-<h3><a class="toc-backref" href="#id8" role="doc-backlink">3.3 A prerequisite worth stating</a><a class="headerlink" href="#a-prerequisite-worth-stating" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id12" role="doc-backlink">3.4 A prerequisite worth stating</a><a class="headerlink" href="#a-prerequisite-worth-stating" title="Link to this heading">¶</a></h3>
 <p>Groups are only worth anything when the machines hold <strong>different</strong> keys. If
 every machine shares one private key, every machine can open every group and
 the split is decoration. Give each machine its own key and exchange public
 keys before relying on this.</p>
 </section>
 <section id="break-glass-recovery">
-<h3><a class="toc-backref" href="#id9" role="doc-backlink">3.4 Break-glass recovery</a><a class="headerlink" href="#break-glass-recovery" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id13" role="doc-backlink">3.5 Break-glass recovery</a><a class="headerlink" href="#break-glass-recovery" title="Link to this heading">¶</a></h3>
 <p>Because a group takes several recipients, an offline key – generated once,
 printed or kept on removable media, never on any machine – can be added to
 the general rule. It then opens the vault if every machine is lost, without a
@@ -406,7 +469,7 @@ threshold scheme or any additional machinery.</p>
 </section>
 </section>
 <section id="gpg-key-id">
-<h2><a class="toc-backref" href="#id10" role="doc-backlink">4 GPG key ID</a><a class="headerlink" href="#gpg-key-id" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id14" role="doc-backlink">4 GPG key ID</a><a class="headerlink" href="#gpg-key-id" title="Link to this heading">¶</a></h2>
 <p>The recipient, and each recipient in a <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rule, must name a key
 exactly:</p>
 <ul class="simple">
@@ -414,7 +477,9 @@ exactly:</p>
 <li><p>Fingerprint: <code class="docutils literal notranslate"><span class="pre">ABCD1234...</span></code></p></li>
 <li><p>Email: <code class="docutils literal notranslate"><span class="pre">user&#64;example.com</span></code> or <code class="docutils literal notranslate"><span class="pre">&lt;user&#64;example.com&gt;</span></code></p></li>
 <li><p>Subkey ID or fingerprint, optionally with gpg’s trailing <code class="docutils literal notranslate"><span class="pre">!</span></code>. The key it
-belongs to is the one allowed to sign.</p></li>
+belongs to is the one allowed to sign. A subkey that several keys in the
+keyring carry is refused, since anybody can bind the public half of a subkey
+to a key of their own: name the fingerprint of the primary key.</p></li>
 <li><p>8-hex short key IDs are refused.</p></li>
 </ul>
 <p>Any other string, such as a name, is refused when the config loads, whether
@@ -422,8 +487,10 @@ it comes from <code class="docutils literal notranslate"><span class="pre">.vaul
 matches such a string anywhere in a user ID, so <code class="docutils literal notranslate"><span class="pre">Alice</span></code> also names
 <code class="docutils literal notranslate"><span class="pre">Malice</span> <span class="pre">&lt;malice&#64;example.com&gt;</span></code>, and that key could then sign records.</p>
 <p>Use a 16-hex key ID or a full fingerprint when naming keys by hex.</p>
+<p>The public key has to be in the keyring. gpg does not look it up on the
+network, and the trust you gave it does not matter.</p>
 <section id="who-may-sign">
-<h3><a class="toc-backref" href="#id11" role="doc-backlink">4.1 Who may sign</a><a class="headerlink" href="#who-may-sign" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id15" role="doc-backlink">4.1 Who may sign</a><a class="headerlink" href="#who-may-sign" title="Link to this heading">¶</a></h3>
 <p>With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code>, a record or blob verifies only when gpg reports a good
 signature whose primary key is one the config names: <code class="docutils literal notranslate"><span class="pre">recipient</span></code> or a
 recipient in a <code class="docutils literal notranslate"><span class="pre">wrap</span></code> rule. A good signature from any other key in the
@@ -444,19 +511,32 @@ imported.</p>
 </section>
 </section>
 <section id="ci-switches">
-<h2><a class="toc-backref" href="#id12" role="doc-backlink">5 CI switches</a><a class="headerlink" href="#ci-switches" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id16" role="doc-backlink">5 CI switches</a><a class="headerlink" href="#ci-switches" title="Link to this heading">¶</a></h2>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">NIMVAULT_NONINTERACTIVE=1</span></code></dt><dd><p>same as <code class="docutils literal notranslate"><span class="pre">--noninteractive</span></code>. gpg is not
 allowed to prompt. A prompt exits 3.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">NIMVAULT_PUBLIC_ONLY=1</span></code></dt><dd><p>same as <code class="docutils literal notranslate"><span class="pre">--public-only</span></code> on the commands that
-take it. Do not use a secret key, even if this home has one.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">NIMVAULT_PUBLIC_ONLY=1</span></code></dt><dd><p>same as <code class="docutils literal notranslate"><span class="pre">--public-only</span></code>: do not open records or
+sign them with a secret key, even if this home has one. It also reaches the
+commands that do not take the flag. One that has to open records, such as
+<code class="docutils literal notranslate"><span class="pre">get</span></code> or <code class="docutils literal notranslate"><span class="pre">list</span></code>, exits 3.</p>
 </dd>
 </dl>
 <p>A gpg home with no secret key, or an age config whose identity file is not
 on this machine, takes that lane without the switch.</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">NIMVAULT_STATE_DIR</span></code></dt><dd><p>where a checkout keeps its writer id, and the
+checkpoints and settings it last verified the <a class="reference external" href="log.html">vault log</a>
+with. An absolute path, or one that starts with <code class="docutils literal notranslate"><span class="pre">~/</span></code>; any other is refused.
+Default: <code class="docutils literal notranslate"><span class="pre">$XDG_STATE_HOME/nimvault</span></code>, else <code class="docutils literal notranslate"><span class="pre">~/.local/state/nimvault</span></code>. A CI job
+that keeps this directory between runs keeps its rollback check. When the
+directory cannot be written, a command prints a warning and still verifies
+the log. The checkout then keeps no new checkpoint, and a log that goes back
+later can pass.</p>
+</dd>
+</dl>
 <section id="finding-your-key-id">
-<h3><a class="toc-backref" href="#id13" role="doc-backlink">5.1 Finding your key ID</a><a class="headerlink" href="#finding-your-key-id" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id17" role="doc-backlink">5.1 Finding your key ID</a><a class="headerlink" href="#finding-your-key-id" title="Link to this heading">¶</a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">gpg<span class="w"> </span>--list-keys<span class="w"> </span>--keyid-format<span class="w"> </span>long
 </span><span data-line="2"><span class="c1"># pub   rsa4096/9CCCE36402CB49A6 2024-01-01 [SC]</span>
 </span><span data-line="3"><span class="c1">#                ^^^^^^^^^^^^^^^^ this is the key ID</span>
@@ -492,23 +572,23 @@ on this machine, takes that lane without the switch.</p>
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

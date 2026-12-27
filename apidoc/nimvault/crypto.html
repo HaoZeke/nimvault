@@ -20,6 +20,25 @@
 
 <!-- JS -->
 <script type="text/javascript" src="../dochack.js?v=2.2.2"></script>
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<style>
+.manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
+.manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
+.manual-services img{max-width:100%;height:auto}
+html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
+.manual-services button.sembr-toggle{min-height:44px;white-space:normal;color:inherit}
+.manual-services :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.manual-services .service-provider{font-size:.9em;text-decoration:underline}
+@media(max-width:44rem){
+  article,main,.document,.navigation-next,.navigation-prev,.rgdesc-hero span,.rgdesc-btn{min-width:0;overflow-wrap:anywhere}
+  :is(article,main,.document) :is(code,.literal,.sig,.sig-param,.pre):not(pre *){white-space:normal;overflow-wrap:anywhere}
+  .navigation-next,.navigation-prev,.navigation-title,.navigation-prev span,.navigation-next span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :is(article,main,.document) pre{max-width:100%;overflow-x:auto}
+  :is(article,main,.document) table{display:block;max-width:100%;overflow-x:auto}
+}
+</style>
 </head>
 <body>
   <div class="document" id="documentId">
@@ -65,6 +84,15 @@
 </li>
 <li>
   <details open>
+    <summary><a class="reference reference-toplevel" href="#10" id="60">Consts</a></summary>
+    <ul class="simple simple-toc-section">
+      <li><a class="reference" href="#MaxRecordBytes" title="MaxRecordBytes = 65536">MaxRecordBytes</a></li>
+
+    </ul>
+  </details>
+</li>
+<li>
+  <details open>
     <summary><a class="reference reference-toplevel" href="#12" id="62">Procs</a></summary>
     <ul class="simple simple-toc-section">
       <ul class="simple nested-toc-section">blobExt
@@ -75,8 +103,8 @@
   <li><a class="reference" href="#blobPath%2Cstring%2CGpgConfig%2Cstring" title="blobPath(repo: string; cfg: GpgConfig; id: string): string">blobPath(repo: string; cfg: GpgConfig; id: string): string</a></li>
 
 </ul>
-<ul class="simple nested-toc-section">decryptFile
-  <li><a class="reference" href="#decryptFile%2CGpgConfig%2Cstring%2Cstring" title="decryptFile(cfg: GpgConfig; inPath, outPath: string; verifySig = false)">decryptFile(cfg: GpgConfig; inPath, outPath: string; verifySig = false)</a></li>
+<ul class="simple nested-toc-section">checkedOutput
+  <li><a class="reference" href="#checkedOutput%2Cstring%2COutputHash" title="checkedOutput(path: string; ctx: var OutputHash): string">checkedOutput(path: string; ctx: var OutputHash): string</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">decryptManyToString
@@ -94,9 +122,9 @@
 
 </ul>
 <ul class="simple nested-toc-section">decryptToString
-  <li><a class="reference" href="#decryptToString%2CGpgConfig%2Cstring" title="decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
-                checkPresent = false): string">decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
-                checkPresent = false): string</a></li>
+  <li><a class="reference" href="#decryptToString%2CGpgConfig%2Cstring%2Cint" title="decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
+                checkPresent = false; limit = 0): string">decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
+                checkPresent = false; limit = 0): string</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">discardPrivate
@@ -111,14 +139,16 @@
   <li><a class="reference" href="#encryptFile%2CGpgConfig%2Cstring%2Cstring" title="encryptFile(cfg: GpgConfig; inPath, outPath: string)">encryptFile(cfg: GpgConfig; inPath, outPath: string)</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">encryptFileHash
+  <li><a class="reference" href="#encryptFileHash%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring" title="encryptFileHash(cfg: GpgConfig; recipients: seq[string];
+                inPath, outPath: string; sign = true): string">encryptFileHash(cfg: GpgConfig; recipients: seq[string];
+                inPath, outPath: string; sign = true): string</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">encryptFileTo
   <li><a class="reference" href="#encryptFileTo%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring" title="encryptFileTo(cfg: GpgConfig; recipients: seq[string]; inPath, outPath: string;
               sign = true)">encryptFileTo(cfg: GpgConfig; recipients: seq[string]; inPath, outPath: string;
               sign = true)</a></li>
-
-</ul>
-<ul class="simple nested-toc-section">encryptProcess
-  <li><a class="reference" href="#encryptProcess%2CGpgConfig%2Cstring%2Cstring" title="encryptProcess(cfg: GpgConfig; inPath, outPath: string): Process">encryptProcess(cfg: GpgConfig; inPath, outPath: string): Process</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">ensureOwnerDir
@@ -137,8 +167,20 @@
   <li><a class="reference" href="#findManifest%2Cstring%2CGpgConfig" title="findManifest(repo: string; cfg: GpgConfig): string">findManifest(repo: string; cfg: GpgConfig): string</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">finishPublish
+  <li><a class="reference" href="#finishPublish%2CGpgConfig%2Cstring" title="finishPublish(cfg: GpgConfig; dest: string): bool">finishPublish(cfg: GpgConfig; dest: string): bool</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">forgetWritten
+  <li><a class="reference" href="#forgetWritten" title="forgetWritten()">forgetWritten()</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">manifestPath
   <li><a class="reference" href="#manifestPath%2Cstring%2CGpgConfig" title="manifestPath(repo: string; cfg: GpgConfig): string">manifestPath(repo: string; cfg: GpgConfig): string</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">noteWritten
+  <li><a class="reference" href="#noteWritten%2Cstring" title="noteWritten(path: string)">noteWritten(path: string)</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">privateWorkDir
@@ -150,7 +192,8 @@
 
 </ul>
 <ul class="simple nested-toc-section">publishSigned
-  <li><a class="reference" href="#publishSigned%2CGpgConfig%2Cstring%2Cstring" title="publishSigned(cfg: GpgConfig; tmp, dest: string)">publishSigned(cfg: GpgConfig; tmp, dest: string)</a></li>
+  <li><a class="reference" href="#publishSigned%2CGpgConfig%2Cstring%2Cstring%2Cstring" title="publishSigned(cfg: GpgConfig; tmp, dest, emitted: string)">publishSigned(cfg: GpgConfig; tmp, dest, emitted: string)</a></li>
+<li><a class="reference" href="#publishSigned%2CGpgConfig%2Cstring%2Cstring" title="publishSigned(cfg: GpgConfig; tmp, dest: string)">publishSigned(cfg: GpgConfig; tmp, dest: string)</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">recalledRecord
@@ -159,6 +202,10 @@
 </ul>
 <ul class="simple nested-toc-section">rememberRecord
   <li><a class="reference" href="#rememberRecord%2CGpgConfig%2Cstring%2Cstring" title="rememberRecord(cfg: GpgConfig; path, plain: string)">rememberRecord(cfg: GpgConfig; path, plain: string)</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">removeNoted
+  <li><a class="reference" href="#removeNoted%2Cstring" title="removeNoted(path: string)">removeNoted(path: string)</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">renameOver
@@ -170,7 +217,13 @@
 
 </ul>
 <ul class="simple nested-toc-section">resolveBlob
-  <li><a class="reference" href="#resolveBlob%2Cstring%2CGpgConfig%2Cstring%2Cstring" title="resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string): string">resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string): string</a></li>
+  <li><a class="reference" href="#resolveBlob%2Cstring%2CGpgConfig%2Cstring%2Cstring" title="resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string;
+            promote = true): string">resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string;
+            promote = true): string</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">runtimeBase
+  <li><a class="reference" href="#runtimeBase" title="runtimeBase(): string">runtimeBase(): string</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">shredFile
@@ -209,6 +262,22 @@
                checkPresent = false)</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">writeAtomic
+  <li><a class="reference" href="#writeAtomic%2Cstring%2Cstring" title="writeAtomic(path, content: string)">writeAtomic(path, content: string)</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">writePrivateFile
+  <li><a class="reference" href="#writePrivateFile%2Cstring%2Cstring" title="writePrivateFile(path, data: string; sync = false)">writePrivateFile(path, data: string; sync = false)</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">writeUserFile
+  <li><a class="reference" href="#writeUserFile%2Cstring%2Cstring" title="writeUserFile(path, data: string)">writeUserFile(path, data: string)</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">writtenFiles
+  <li><a class="reference" href="#writtenFiles" title="writtenFiles(): HashSet[string]">writtenFiles(): HashSet[string]</a></li>
+
+</ul>
 
     </ul>
   </details>
@@ -239,7 +308,7 @@
     <div class="section" id="6">
   <h1><a class="toc-backref" href="#6">Imports</a></h1>
   <dl class="item">
-    <a class="reference external" href="gpg.html">gpg</a>, <a class="reference external" href="age.html">age</a>, <a class="reference external" href="fsat.html">fsat</a>
+    <a class="reference external" href="gpg.html">gpg</a>, <a class="reference external" href="age.html">age</a>, <a class="reference external" href="fsat.html">fsat</a>, <a class="reference external" href="fsat.html">fsat</a>
   </dl>
 </div>
 <div class="section" id="7">
@@ -250,6 +319,20 @@
   <dd>
     
     One file's plaintext, or the message <tt class="docutils literal"><span class="pre"><span class="Identifier">decryptToString</span></span></tt> would have raised.
+    
+  </dd>
+</div>
+
+  </dl>
+</div>
+<div class="section" id="10">
+  <h1><a class="toc-backref" href="#10">Consts</a></h1>
+  <dl class="item">
+    <div id="MaxRecordBytes">
+  <dt><pre><a href="crypto.html#MaxRecordBytes"><span class="Identifier">MaxRecordBytes</span></a> <span class="Other">=</span> <span class="DecNumber">65536</span></pre></dt>
+  <dd>
+    
+    The most one record or fragment may decrypt to: an entry line holds one path, two hashes and a key. A fragment is not signed, so without a bound anybody could have every command unpack a file of zeros into memory.
     
   </dd>
 </div>
@@ -282,15 +365,13 @@
 </div>
 
 </div>
-<div id="decryptFile-procs-all">
-  <div id="decryptFile,GpgConfig,string,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#decryptFile%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">decryptFile</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+<div id="checkedOutput-procs-all">
+  <div id="checkedOutput,string,OutputHash">
+  <dt><pre><span class="Keyword">proc</span> <a href="#checkedOutput%2Cstring%2COutputHash"><span class="Identifier">checkedOutput</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">ctx</span><span class="Other">:</span> <span class="Keyword">var</span> <a href="fsat.html#OutputHash"><span class="Identifier">OutputHash</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    age carries no signature, so <tt class="docutils literal"><span class="pre"><span class="Identifier">verifySig</span></span></tt> has nothing to check per blob. That is not a weakening: the manifest records each blob's SHA-256 and the callers verify it before decrypting, with the manifest itself signed.
+    Only the bytes from the pipe can supply a record's payload hash.
     
   </dd>
 </div>
@@ -300,12 +381,12 @@
   <div id="decryptManyToString,GpgConfig,seq[string]">
   <dt><pre><span class="Keyword">proc</span> <a href="#decryptManyToString%2CGpgConfig%2Cseq%5Bstring%5D"><span class="Identifier">decryptManyToString</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">paths</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
                          <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="crypto.html#Decrypted"><span class="Identifier">Decrypted</span></a><span class="Other">]</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">RootEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
+    <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    <tt class="docutils literal"><span class="pre"><span class="Identifier">decryptToString</span></span></tt> over many small files, in the same order, with no raise: each failure comes back as its message. gpg runs <tt class="docutils literal"><span class="pre"><span class="Identifier">gpgParallelism</span><span class="Punctuation">(</span><span class="Punctuation">)</span></span></tt> processes at a time; a vault of a few hundred split records otherwise pays one process start and one agent round trip per record, in series, on every command that loads the manifest. age stays sequential, since its decrypt is in-process fast.
+    <tt class="docutils literal"><span class="pre"><span class="Identifier">decryptToString</span></span></tt> over many small files, in the same order, with no raise: each failure comes back as its message. gpg runs <tt class="docutils literal"><span class="pre"><span class="Identifier">gpgParallelism</span><span class="Punctuation">(</span><span class="Punctuation">)</span></span></tt> processes at a time; a vault of a few hundred split records otherwise pays one process start and one agent round trip per record, in series, on every command that loads the manifest. age stays sequential, since its decrypt is in-process fast. A file that decrypts to more than <tt class="docutils literal"><span class="pre"><span class="Identifier">MaxRecordBytes</span></span></tt> is a failure.
     
   </dd>
 </div>
@@ -314,9 +395,8 @@
 <div id="decryptProcess-procs-all">
   <div id="decryptProcess,GpgConfig,string,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#decryptProcess%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">decryptProcess</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">Process</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Spawn a decryption of inPath to outPath. Both backends decrypt as a subprocess with the same shape, which is what lets the batching in <tt class="docutils literal"><span class="pre"><span class="Identifier">unseal</span></span></tt> and <tt class="docutils literal"><span class="pre"><span class="Identifier">status</span></span></tt> stay backend-agnostic. The output file is created here, mode 0600 and not a symlink, before <tt class="docutils literal"><span class="pre"><span class="Operator">-</span><span class="Identifier">o</span></span></tt> names it.
@@ -339,15 +419,15 @@
 
 </div>
 <div id="decryptToString-procs-all">
-  <div id="decryptToString,GpgConfig,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#decryptToString%2CGpgConfig%2Cstring"><span class="Identifier">decryptToString</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
-                     <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
+  <div id="decryptToString,GpgConfig,string,int">
+  <dt><pre><span class="Keyword">proc</span> <a href="#decryptToString%2CGpgConfig%2Cstring%2Cint"><span class="Identifier">decryptToString</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
+                     <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">limit</span> <span class="Other">=</span> <span class="DecNumber">0</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
     <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    
+    age does not compress, so <tt class="docutils literal"><span class="pre"><span class="Identifier">limit</span></span></tt> has nothing to bound there.
     
   </dd>
 </div>
@@ -380,9 +460,9 @@
 <div id="encryptFile-procs-all">
   <div id="encryptFile,GpgConfig,string,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#encryptFile%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">encryptFile</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -391,14 +471,14 @@
 </div>
 
 </div>
-<div id="encryptFileTo-procs-all">
-  <div id="encryptFileTo,GpgConfig,seq[string],string,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#encryptFileTo%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring"><span class="Identifier">encryptFileTo</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">recipients</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">;</span>
-                   <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">sign</span> <span class="Other">=</span> <span class="Identifier">true</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
-    <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span>
-    <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+<div id="encryptFileHash-procs-all">
+  <div id="encryptFileHash,GpgConfig,seq[string],string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#encryptFileHash%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring"><span class="Identifier">encryptFileHash</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">recipients</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">;</span>
+                     <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">sign</span> <span class="Other">=</span> <span class="Identifier">true</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span>
+    <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
+    <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     <p>Encrypt to several recipients at once. Both backends take repeated recipient flags and wrap the payload key to each, which is what lets one key file be readable by exactly the machines a group names.</p>
@@ -409,15 +489,16 @@
 </div>
 
 </div>
-<div id="encryptProcess-procs-all">
-  <div id="encryptProcess,GpgConfig,string,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#encryptProcess%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">encryptProcess</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">Process</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+<div id="encryptFileTo-procs-all">
+  <div id="encryptFileTo,GpgConfig,seq[string],string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#encryptFileTo%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring"><span class="Identifier">encryptFileTo</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">recipients</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">;</span>
+                   <span class="Identifier">inPath</span><span class="Other">,</span> <span class="Identifier">outPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">sign</span> <span class="Other">=</span> <span class="Identifier">true</span><span class="Other">)</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    
+    Encrypt the file and check the staged output before returning.
     
   </dd>
 </div>
@@ -429,7 +510,7 @@
                                    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Create <tt class="docutils literal"><span class="pre"><span class="Identifier">dir</span></span></tt> mode 0700, or tighten a directory this user already owns. A symlink or another uid's directory is refused: plaintext and data keys are written underneath it. On Windows the same restriction is a DACL that grants the current user alone.
+    Create <tt class="docutils literal"><span class="pre"><span class="Identifier">dir</span></span></tt> mode 0700, or tighten a directory this user already owns. A symlink or another uid's directory is refused: plaintext and data keys are written underneath it.
     
   </dd>
 </div>
@@ -471,6 +552,31 @@
 </div>
 
 </div>
+<div id="finishPublish-procs-all">
+  <div id="finishPublish,GpgConfig,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#finishPublish%2CGpgConfig%2Cstring"><span class="Identifier">finishPublish</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">dest</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
+                                    <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+                                    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Complete a <tt class="docutils literal"><span class="pre"><span class="Identifier">publishSigned</span></span></tt> that stopped between its two renames. The signature at <tt class="docutils literal"><span class="pre"><span class="Operator">&lt;</span><span class="Identifier">dest</span><span class="Operator">&gt;.</span><span class="Identifier">sig</span></span></tt> then covers <tt class="docutils literal"><span class="pre"><span class="Operator">&lt;</span><span class="Identifier">dest</span><span class="Operator">&gt;.</span><span class="Identifier">tmp</span></span></tt> and not <tt class="docutils literal"><span class="pre"><span class="Identifier">dest</span></span></tt>, and that is the only case in which this renames anything.
+    
+  </dd>
+</div>
+
+</div>
+<div id="forgetWritten-procs-all">
+  <div id="forgetWritten">
+  <dt><pre><span class="Keyword">proc</span> <a href="#forgetWritten"><span class="Identifier">forgetWritten</span></a><span class="Other">(</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    
+    
+  </dd>
+</div>
+
+</div>
 <div id="manifestPath-procs-all">
   <div id="manifestPath,string,GpgConfig">
   <dt><pre><span class="Keyword">proc</span> <a href="#manifestPath%2Cstring%2CGpgConfig"><span class="Identifier">manifestPath</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
@@ -483,13 +589,24 @@
 </div>
 
 </div>
+<div id="noteWritten-procs-all">
+  <div id="noteWritten,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#noteWritten%2Cstring"><span class="Identifier">noteWritten</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    
+    
+  </dd>
+</div>
+
+</div>
 <div id="privateWorkDir-procs-all">
   <div id="privateWorkDir">
   <dt><pre><span class="Keyword">proc</span> <a href="#privateWorkDir"><span class="Identifier">privateWorkDir</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
     <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Owner-only directory for plaintext and data keys that must not land in <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span><span class="Operator">/</span></span></tt> or under a shared <tt class="docutils literal"><span class="pre"><span class="Operator">/</span><span class="Identifier">tmp</span></span></tt> name. Prefer <tt class="docutils literal"><span class="pre"><span class="Operator">$</span><span class="Identifier">XDG_RUNTIME_DIR</span></span></tt> so the bytes die with the login; fall back to a 0700 directory named by uid under the process temp area.
+    Keep temporary plaintext and data keys outside the checkout.
     
   </dd>
 </div>
@@ -508,14 +625,25 @@
 
 </div>
 <div id="publishSigned-procs-all">
-  <div id="publishSigned,GpgConfig,string,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#publishSigned%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">publishSigned</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">tmp</span><span class="Other">,</span> <span class="Identifier">dest</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <div id="publishSigned,GpgConfig,string,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#publishSigned%2CGpgConfig%2Cstring%2Cstring%2Cstring"><span class="Identifier">publishSigned</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">tmp</span><span class="Other">,</span> <span class="Identifier">dest</span><span class="Other">,</span> <span class="Identifier">emitted</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Move freshly encrypted <tt class="docutils literal"><span class="pre"><span class="Identifier">tmp</span></span></tt> over <tt class="docutils literal"><span class="pre"><span class="Identifier">dest</span></span></tt> along with its detached signature. The signature is made over <tt class="docutils literal"><span class="pre"><span class="Identifier">tmp</span></span></tt> first, so a signer that fails leaves <tt class="docutils literal"><span class="pre"><span class="Identifier">dest</span></span></tt> and the signature that covers it untouched; signing <tt class="docutils literal"><span class="pre"><span class="Identifier">dest</span></span></tt> after the rename put new ciphertext under the old signature, or under none once ssh-keygen had removed it. The two renames are not one step: a crash between them leaves the new signature at <tt class="docutils literal"><span class="pre"><span class="Operator">&lt;</span><span class="Identifier">dest</span><span class="Operator">&gt;.</span><span class="Identifier">sig</span></span></tt> and the record it covers at <tt class="docutils literal"><span class="pre"><span class="Operator">&lt;</span><span class="Identifier">dest</span><span class="Operator">&gt;.</span><span class="Identifier">tmp</span></span></tt>; moving that file over <tt class="docutils literal"><span class="pre"><span class="Identifier">dest</span></span></tt> finishes the write.
+    The detached signature covers a private copy of the encrypted bytes. Keep both old files until signing succeeds. Rename the signature first so <tt class="docutils literal"><span class="pre"><span class="Identifier">finishPublish</span></span></tt> can recover a stop between the two renames.
+    
+  </dd>
+</div>
+<div id="publishSigned,GpgConfig,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#publishSigned%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">publishSigned</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">tmp</span><span class="Other">,</span> <span class="Identifier">dest</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Preserve the entry point for callers that provide an encrypted file.
     
   </dd>
 </div>
@@ -540,6 +668,19 @@
   <dd>
     
     
+    
+  </dd>
+</div>
+
+</div>
+<div id="removeNoted-procs-all">
+  <div id="removeNoted,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#removeNoted%2Cstring"><span class="Identifier">removeNoted</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
+                                 <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span>
+                                 <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Remove a file under <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span><span class="Operator">/</span></span></tt> when it is there. It is noted either way: the command means it to be gone.
     
   </dd>
 </div>
@@ -572,12 +713,24 @@
 </div>
 <div id="resolveBlob-procs-all">
   <div id="resolveBlob,string,GpgConfig,string,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#resolveBlob%2Cstring%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">resolveBlob</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">,</span> <span class="Identifier">expectedHash</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">]</span><span class="Other">,</span>
+  <dt><pre><span class="Keyword">proc</span> <a href="#resolveBlob%2Cstring%2CGpgConfig%2Cstring%2Cstring"><span class="Identifier">resolveBlob</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">,</span> <span class="Identifier">expectedHash</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span>
+                 <span class="Identifier">promote</span> <span class="Other">=</span> <span class="Identifier">true</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">]</span><span class="Other">,</span>
     <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    The live blob when it matches <tt class="docutils literal"><span class="pre"><span class="Identifier">expectedHash</span></span></tt>. A <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">pending</span></span></tt> sibling is the ciphertext a seal wrote before it could rename it into place; if that sibling is the one the record names, promote it.
+    The file that holds the payload <tt class="docutils literal"><span class="pre"><span class="Identifier">expectedHash</span></span></tt> names, or &quot;&quot; when none does. Next to the live blob that can be its <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">pending</span></span></tt> sibling: the ciphertext a command wrote before the record that names it, and could not rename afterwards. With <tt class="docutils literal"><span class="pre"><span class="Identifier">promote</span></span></tt> it is renamed into place first; without, nothing on disk changes and the path returned is the pending one.
+    
+  </dd>
+</div>
+
+</div>
+<div id="runtimeBase-procs-all">
+  <div id="runtimeBase">
+  <dt><pre><span class="Keyword">proc</span> <a href="#runtimeBase"><span class="Identifier">runtimeBase</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Keep the process lock and private working directories under one root.
     
   </dd>
 </div>
@@ -614,7 +767,7 @@
   <dt><pre><span class="Keyword">proc</span> <a href="#signManifest%2CGpgConfig%2Cstring"><span class="Identifier">signManifest</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
     <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
     <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     gpg signs while encrypting, so it needs nothing here. age does not sign at all, which is why an age vault defaults to an ssh signer.
@@ -625,10 +778,11 @@
 </div>
 <div id="syncParentDir-procs-all">
   <div id="syncParentDir,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#syncParentDir%2Cstring"><span class="Identifier">syncParentDir</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#syncParentDir%2Cstring"><span class="Identifier">syncParentDir</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+                                   <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Persist the directory entry a rename just created.
+    Persist the directory entry a rename or a removal just changed.
     
   </dd>
 </div>
@@ -636,10 +790,10 @@
 </div>
 <div id="syncPath-procs-all">
   <div id="syncPath,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#syncPath%2Cstring"><span class="Identifier">syncPath</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#syncPath%2Cstring"><span class="Identifier">syncPath</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    <p>Flush <tt class="docutils literal"><span class="pre"><span class="Identifier">path</span></span></tt> to stable storage. Best effort: a file system that refuses the sync is not a reason to fail a command that otherwise succeeded.</p>
+    <p>Flush <tt class="docutils literal"><span class="pre"><span class="Identifier">path</span></span></tt> to stable storage.</p>
 <p>Rename is atomic against a concurrent <em>reader</em>, which is a different property from surviving a crash: the rename can reach disk before the bytes it points at, leaving a manifest that is present and empty. The orderings real file systems guarantee here are narrower than the idiom suggests (Bornholt et al., ASPLOS 2016, doi:10.1145/2872362.2872406; Chidambaram et al., SOSP 2013, doi:10.1145/2517349.2522726), so the durability is made explicit rather than assumed.</p>
 
     
@@ -662,9 +816,9 @@
   <div id="verifyAndDecryptToString,GpgConfig,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#verifyAndDecryptToString%2CGpgConfig%2Cstring"><span class="Identifier">verifyAndDecryptToString</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">inPath</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
                               <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -678,11 +832,60 @@
   <dt><pre><span class="Keyword">proc</span> <a href="#verifyManifest%2CGpgConfig%2Cstring%2Cbool"><span class="Identifier">verifyManifest</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">requireSig</span><span class="Other">:</span> <span class="Identifier">bool</span><span class="Other">;</span>
                     <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span> {.
     <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     <tt class="docutils literal"><span class="pre"><span class="Identifier">checkPresent</span></span></tt> (<tt class="docutils literal"><span class="pre"><span class="Operator">--</span><span class="Identifier">allow</span><span class="Operator">-</span><span class="Identifier">unsigned</span></span></tt>) lets a missing detached signature pass and still verifies one that is there.
+    
+  </dd>
+</div>
+
+</div>
+<div id="writeAtomic-procs-all">
+  <div id="writeAtomic,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#writeAtomic%2Cstring%2Cstring"><span class="Identifier">writeAtomic</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">,</span> <span class="Identifier">content</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Put a new regular file with <tt class="docutils literal"><span class="pre"><span class="Identifier">content</span></span></tt> at <tt class="docutils literal"><span class="pre"><span class="Identifier">path</span></span></tt>, or raise and leave what is there. A symbolic link at either name is replaced and never written through.
+    
+  </dd>
+</div>
+
+</div>
+<div id="writePrivateFile-procs-all">
+  <div id="writePrivateFile,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#writePrivateFile%2Cstring%2Cstring"><span class="Identifier">writePrivateFile</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">,</span> <span class="Identifier">data</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">sync</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    <p>Create <tt class="docutils literal"><span class="pre"><span class="Identifier">path</span></span></tt> as a regular file of mode 0600 and write <tt class="docutils literal"><span class="pre"><span class="Identifier">data</span></span></tt> to it, all of it or raise. A symbolic link that sits there is replaced and not written through.</p>
+<p><tt class="docutils literal"><span class="pre"><span class="Identifier">writeFile</span></span></tt> buffers, and drops the error of the flush at close: on a full file system it leaves an empty file and reports nothing. An empty record would then be encrypted, signed and put over the good one.</p>
+
+    
+  </dd>
+</div>
+
+</div>
+<div id="writeUserFile-procs-all">
+  <div id="writeUserFile,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#writeUserFile%2Cstring%2Cstring"><span class="Identifier">writeUserFile</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">,</span> <span class="Identifier">data</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Write a file the user named: through a symbolic link and to a device, as any program would, and raise when not all of <tt class="docutils literal"><span class="pre"><span class="Identifier">data</span></span></tt> arrived.
+    
+  </dd>
+</div>
+
+</div>
+<div id="writtenFiles-procs-all">
+  <div id="writtenFiles">
+  <dt><pre><span class="Keyword">proc</span> <a href="#writtenFiles"><span class="Identifier">writtenFiles</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">HashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    
     
   </dd>
 </div>
@@ -699,7 +902,7 @@
   <dt><pre><span class="Keyword">template</span> <a href="#withPrivateUmask.t%2Cuntyped"><span class="Identifier">withPrivateUmask</span></a><span class="Other">(</span><span class="Identifier">body</span><span class="Other">:</span> <span class="Identifier">untyped</span><span class="Other">)</span></pre></dt>
   <dd>
     
-    Decrypt/encrypt sidecars inherit the process umask. Force 077 so a typical 022 does not leave a world-readable plaintext next to the destination for the length of the batch. Windows applies the same restriction as a DACL on the runtime directory instead of a umask.
+    Decrypt/encrypt sidecars inherit the process umask. Force 077 so a typical 022 does not leave a world-readable plaintext next to the destination for the length of the batch.
     
   </dd>
 </div>
@@ -712,10 +915,28 @@
   </div>
 </div>
 
-      <div class="twelve-columns footer">
+      <footer class="nimvault-manual"><a href="../../index.html">Nimvault manual</a><div class="manual-services" role="group" aria-label="Reading, citations and statistics">
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div></footer>
+<div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-26 21:21:42 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-27 04:34:37 UTC</small>
       </div>
     </div>
   </div>

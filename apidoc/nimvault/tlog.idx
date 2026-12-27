@@ -1,0 +1,27 @@
+nimTitle	tlog	nimvault/tlog.html	module nimvault/tlog		0
+nim	HashLen	nimvault/tlog.html#HashLen	const HashLen		24
+nim	TileWidth	nimvault/tlog.html#TileWidth	const TileWidth		25
+nim	MaxEntryLen	nimvault/tlog.html#MaxEntryLen	const MaxEntryLen		27
+nim	NoteDash	nimvault/tlog.html#NoteDash	const NoteDash		29
+nim	MaxNoteSigs	nimvault/tlog.html#MaxNoteSigs	const MaxNoteSigs		31
+nim	Checkpoint	nimvault/tlog.html#Checkpoint	object Checkpoint		36
+nim	NoteSig	nimvault/tlog.html#NoteSig	object NoteSig		40
+nim	TileFile	nimvault/tlog.html#TileFile	tuple TileFile		44
+nim	sha256Raw	nimvault/tlog.html#sha256Raw,varargs[string]	proc sha256Raw(parts: varargs[string]): string		46
+nim	leafHash	nimvault/tlog.html#leafHash,string	proc leafHash(leaf: string): string		57
+nim	nodeHash	nimvault/tlog.html#nodeHash,string,string	proc nodeHash(left, right: string): string		60
+nim	treeRoot	nimvault/tlog.html#treeRoot,openArray[string]	proc treeRoot(hashes: openArray[string]): string		63
+nim	toHexLower	nimvault/tlog.html#toHexLower,string	proc toHexLower(raw: string): string		80
+nim	b64	nimvault/tlog.html#b64,string	proc b64(raw: string): string		84
+nim	unb64	nimvault/tlog.html#unb64,string	proc unb64(text: string): tuple[ok: bool, raw: string]		88
+nim	validName	nimvault/tlog.html#validName,string	proc validName(name: string): bool		142
+nim	shown	nimvault/tlog.html#shown,string	proc shown(name: string): string		153
+nim	checkpointText	nimvault/tlog.html#checkpointText,Checkpoint	proc checkpointText(c: Checkpoint): string		167
+nim	parseCheckpoint	nimvault/tlog.html#parseCheckpoint,string	proc parseCheckpoint(text: string): tuple[ok: bool, cp: Checkpoint]		170
+nim	noteText	nimvault/tlog.html#noteText,string,openArray[NoteSig]	proc noteText(text: string; sigs: openArray[NoteSig]): string		195
+nim	parseNote	nimvault/tlog.html#parseNote,string	proc parseNote(note: string): tuple[ok: bool, text: string, sigs: seq[NoteSig]]		201
+nim	pathElements	nimvault/tlog.html#pathElements,int	proc pathElements(index: int): string		233
+nim	tilePath	nimvault/tlog.html#tilePath,int,int,int	proc tilePath(level, index, width: int): string		247
+nim	entriesPath	nimvault/tlog.html#entriesPath,int,int	proc entriesPath(index, width: int): string		253
+nim	encodeBundle	nimvault/tlog.html#encodeBundle,openArray[string]	proc encodeBundle(entries: openArray[string]): string		258
+nim	tileFiles	nimvault/tlog.html#tileFiles,openArray[string]	proc tileFiles(leaves: openArray[string]): seq[TileFile]		266

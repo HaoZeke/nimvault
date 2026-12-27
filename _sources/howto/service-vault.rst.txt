@@ -27,6 +27,7 @@ The shape
 ---------
 
 .. image:: ../images/service_vault.svg
+    :alt: At 04:00 a timer reads one credential from the service vault. The personal vault has a separate key.
 
 Two vaults, two recipients, two blast radii. The service vault holds only what
 its services need, so a key that can open it unattended can open nothing else.

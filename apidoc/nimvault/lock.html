@@ -20,6 +20,25 @@
 
 <!-- JS -->
 <script type="text/javascript" src="../dochack.js?v=2.2.2"></script>
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<style>
+.manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
+.manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
+.manual-services img{max-width:100%;height:auto}
+html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
+.manual-services button.sembr-toggle{min-height:44px;white-space:normal;color:inherit}
+.manual-services :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.manual-services .service-provider{font-size:.9em;text-decoration:underline}
+@media(max-width:44rem){
+  article,main,.document,.navigation-next,.navigation-prev,.rgdesc-hero span,.rgdesc-btn{min-width:0;overflow-wrap:anywhere}
+  :is(article,main,.document) :is(code,.literal,.sig,.sig-param,.pre):not(pre *){white-space:normal;overflow-wrap:anywhere}
+  .navigation-next,.navigation-prev,.navigation-title,.navigation-prev span,.navigation-next span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :is(article,main,.document) pre{max-width:100%;overflow-x:auto}
+  :is(article,main,.document) table{display:block;max-width:100%;overflow-x:auto}
+}
+</style>
 </head>
 <body>
   <div class="document" id="documentId">
@@ -71,24 +90,16 @@
   <li><a class="reference" href="#acquire%2Cstring%2Cint" title="acquire(repo: string; timeoutMs = 30000): VaultLock">acquire(repo: string; timeoutMs = 30000): VaultLock</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">acquireIf
+  <li><a class="reference" href="#acquireIf%2Cbool%2Cstring" title="acquireIf(needed: bool; repo: string): VaultLock">acquireIf(needed: bool; repo: string): VaultLock</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">lockPath
   <li><a class="reference" href="#lockPath%2Cstring" title="lockPath(repo: string): string">lockPath(repo: string): string</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">release
   <li><a class="reference" href="#release%2CVaultLock" title="release(l: var VaultLock)">release(l: var VaultLock)</a></li>
-
-</ul>
-
-    </ul>
-  </details>
-</li>
-<li>
-  <details open>
-    <summary><a class="reference reference-toplevel" href="#18" id="68">Templates</a></summary>
-    <ul class="simple simple-toc-section">
-      <ul class="simple nested-toc-section">withVaultLock
-  <li><a class="reference" href="#withVaultLock.t%2Cstring%2Cuntyped" title="withVaultLock(repo: string; body: untyped)">withVaultLock(repo: string; body: untyped)</a></li>
 
 </ul>
 
@@ -105,9 +116,10 @@
     
     <p class="module-desc"><p>Cross-process lock over one vault.</p>
 <p>Every mutating command rewrites the trust root from a copy it read moments earlier. Two of them at once is a lost update: both read the same entries, both write, and whichever finishes last silently drops the other's work.</p>
-<p>The lock is an <tt class="docutils literal"><span class="pre"><span class="Identifier">fcntl</span></span></tt> write lock plus a process-wide mutex. <tt class="docutils literal"><span class="pre"><span class="Identifier">fcntl</span></span></tt> keeps other processes out. The mutex keeps other threads in this process out: POSIX locks are owned by the process, so a second thread's <tt class="docutils literal"><span class="pre"><span class="Identifier">F_SETLK</span></span></tt> would succeed while the first still holds the file. The kernel drops the <tt class="docutils literal"><span class="pre"><span class="Identifier">fcntl</span></span></tt> lock when the process exits, including on a crash or a kill.</p>
+<p>Windows keeps the file name stable with deny-delete sharing and holds a byte-range lock. A second process opens the same file by volume and index. On Unix an <tt class="docutils literal"><span class="pre"><span class="Identifier">fcntl</span></span></tt> write lock complements the process mutex. It keeps other processes out. The mutex keeps other threads in this process out: POSIX locks are owned by the process, so a second thread's <tt class="docutils literal"><span class="pre"><span class="Identifier">F_SETLK</span></span></tt> would succeed while the first still holds the file. The kernel drops the <tt class="docutils literal"><span class="pre"><span class="Identifier">fcntl</span></span></tt> lock when the process exits, including on a crash or a kill.</p>
 <p>It lives under the runtime directory rather than in <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span></span></tt>, so a vault checkout never gains an untracked file and a read-only checkout can still be locked. Runtime state is per-user and cleared on logout, which is exactly the lifetime a lock wants.</p>
 <p>Closing any descriptor of the lock file drops every lock this process holds on it, so the descriptor stays open until the mutex is about to be released, and a moved-from lock must not close descriptor 0.</p>
+<p>The runtime directory comes from the environment, and a timer or a system unit has another one than a login shell. A <tt class="docutils literal"><span class="pre"><span class="Identifier">flock</span></span></tt> on <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span></span></tt> itself, when it is there, keeps those apart as well. It leaves nothing behind.</p>
 </p>
     <div class="section" id="6">
   <h1><a class="toc-backref" href="#6">Imports</a></h1>
@@ -142,7 +154,21 @@
     <p>Take the vault lock, waiting up to <tt class="docutils literal"><span class="pre"><span class="Identifier">timeoutMs</span></span></tt> for a holder to finish.</p>
 <p>Waiting rather than failing at once is deliberate: the common contention is two short commands overlapping, and failing there would push a pointless retry onto the caller.</p>
 <p>The name is opened with <tt class="docutils literal"><span class="pre"><span class="Identifier">openat</span></span></tt> and <tt class="docutils literal"><span class="pre"><span class="Identifier">O_NOFOLLOW</span></span></tt> from a directory fd, so a symlink at the lock path is not followed. After <tt class="docutils literal"><span class="pre"><span class="Identifier">F_SETLK</span></span></tt> the inode is compared with the directory entry: an unlink-and-recreate between the open and the lock does not count. A <tt class="docutils literal"><span class="pre"><span class="Identifier">flock</span></span></tt> on the directory fd stays held for the same lifetime, so a later unlink of the lock file does not let a second nimvault lock a new inode. The kernel drops both when this process exits.</p>
+<p>The <tt class="docutils literal"><span class="pre"><span class="Identifier">flock</span></span></tt> on <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span></span></tt> is taken last. A file system that has none (some network mounts) is no reason to fail: the other two locks still hold.</p>
 
+    
+  </dd>
+</div>
+
+</div>
+<div id="acquireIf-procs-all">
+  <div id="acquireIf,bool,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#acquireIf%2Cbool%2Cstring"><span class="Identifier">acquireIf</span></a><span class="Other">(</span><span class="Identifier">needed</span><span class="Other">:</span> <span class="Identifier">bool</span><span class="Other">;</span> <span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <a href="lock.html#VaultLock"><span class="Identifier">VaultLock</span></a> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    The vault lock when <tt class="docutils literal"><span class="pre"><span class="Identifier">needed</span></span></tt>, and otherwise a lock that holds nothing.
     
   </dd>
 </div>
@@ -174,31 +200,32 @@
 
   </dl>
 </div>
-<div class="section" id="18">
-  <h1><a class="toc-backref" href="#18">Templates</a></h1>
-  <dl class="item">
-    <div id="withVaultLock-templates-all">
-  <div id="withVaultLock.t,string,untyped">
-  <dt><pre><span class="Keyword">template</span> <a href="#withVaultLock.t%2Cstring%2Cuntyped"><span class="Identifier">withVaultLock</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">body</span><span class="Other">:</span> <span class="Identifier">untyped</span><span class="Other">)</span></pre></dt>
-  <dd>
-    
-    Run <tt class="docutils literal"><span class="pre"><span class="Identifier">body</span></span></tt> as the only call mutating this vault.
-    
-  </dd>
-</div>
-
-</div>
-
-  </dl>
-</div>
 
   </div>
 </div>
 
-      <div class="twelve-columns footer">
+      <footer class="nimvault-manual"><a href="../../index.html">Nimvault manual</a><div class="manual-services" role="group" aria-label="Reading, citations and statistics">
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div></footer>
+<div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-26 21:21:43 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-27 04:34:37 UTC</small>
       </div>
     </div>
   </div>

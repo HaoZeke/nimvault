@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en" data-accent-color="teal" data-content_root="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Keep a signed log of the vault - nimvault documentation</title><link rel="shortcut icon" href="../_static/favicon-32.png"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="CLI Reference" href="../reference/cli.html" /><link rel="prev" title="Machine writers" href="machine-writers.html" />
+      <link rel="canonical" href="https://nimvault.rgoswami.me/howto/vault-log.html" /><script>
+    function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
+    setColorMode(localStorage._theme||"auto");
+  </script><link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=e1a1ceaf" />
+    <link rel="stylesheet" type="text/css" href="../_static/shibuya.css?v=a318c5d4" />
+    <link media="print" rel="stylesheet" type="text/css" href="../_static/print.css?v=20ff2c19" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+}
+</style>
+    <meta name="description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:site_name" content="nimvault"/>
+  <meta property="og:url" content="https://nimvault.rgoswami.me/howto/vault-log.html"/>
+  <meta property="og:title" content="Keep a signed log of the vault"/>
+  <meta property="og:description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
+  <meta property="og:image" content="https://nimvault.rgoswami.me/_static/og-card.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="Keep a signed log of the vault"/>
+  <meta name="twitter:description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
+  <meta name="twitter:image" content="https://nimvault.rgoswami.me/_static/og-card.png"/>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "nimvault",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Cross-platform",
+    "url": "https://nimvault.rgoswami.me/",
+    "codeRepository": "https://github.com/HaoZeke/nimvault",
+    "description": "GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi.",
+    "author": {
+      "@type": "Person",
+      "name": "Rohit Goswami",
+      "url": "https://rgoswami.me/"
+    }
+  }
+  </script>
+  <script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<style>
+.manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
+.manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
+.manual-services img{max-width:100%;height:auto}
+html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
+.manual-services button.sembr-toggle{min-height:44px;white-space:normal;color:inherit}
+.manual-services :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.manual-services .service-provider{font-size:.9em;text-decoration:underline}
+@media(max-width:44rem){
+  article,main,.document,.navigation-next,.navigation-prev,.rgdesc-hero span,.rgdesc-btn{min-width:0;overflow-wrap:anywhere}
+  :is(article,main,.document) :is(code,.literal,.sig,.sig-param,.pre):not(pre *){white-space:normal;overflow-wrap:anywhere}
+  .navigation-next,.navigation-prev,.navigation-title,.navigation-prev span,.navigation-next span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :is(article,main,.document) pre{max-width:100%;overflow-x:auto}
+  :is(article,main,.document) table{display:block;max-width:100%;overflow-x:auto}
+}
+</style></head>
+<body><div class="sy-head">
+  <div class="sy-head-blur"></div>
+  <div class="sy-head-inner sy-container mx-auto">
+    <a class="sy-head-brand" href="../index.html">
+      <img class="light-logo" src="../_static/nimvault.svg" alt="nimvault" height="28" loading="lazy" />
+      <img class="dark-logo" src="../_static/nimvault.svg" alt="nimvault" height="28" loading="lazy" />
+      <strong>nimvault</strong>
+    </a>
+    <div class="sy-head-nav" id="head-nav">
+      <nav class="sy-head-links"><ul><li class="link"><a href="../apidoc/nimvault.html">Nim API Docs</a></li></ul></nav>
+      <div class="sy-head-extra flex items-center print:hidden"><form class="searchbox flex items-center" action="../search.html" method="get">
+  <input type="text" name="q" placeholder="Search" />
+  <kbd>/</kbd>
+</form><div class="sy-head-socials">
+  <a href="https://github.com/HaoZeke/nimvault" aria-label="GitHub">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </a></div></div>
+    </div>
+    <div class="sy-head-actions flex items-center shrink-0 print:hidden"><button class="js-theme theme-switch flex items-center"
+data-aria-auto="Switch to light color mode"
+data-aria-light="Switch to dark color mode"
+data-aria-dark="Switch to auto color mode">
+<i class="i-lucide theme-icon"></i>
+</button><button class="md:hidden flex items-center js-menu" aria-label="Menu" type="button" aria-controls="head-nav" aria-expanded="false">
+        <div class="hamburger">
+          <span class="hamburger_1"></span>
+          <span class="hamburger_2"></span>
+          <span class="hamburger_3"></span>
+        </div>
+      </button>
+    </div>
+  </div>
+</div>
+<div class="sy-page sy-container flex mx-auto">
+  <aside id="lside" class="sy-lside md:w-72 md:shrink-0 print:hidden">
+    <div class="sy-lside-inner md:sticky">
+      <div class="sy-scrollbar p-6">
+        <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
+<ul class="current">
+<li class="toctree-l1 _expand"><a class="reference internal" href="keybase.html">Keybase GPG Key Management</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="chezmoi.html">chezmoi Integration</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="private-vault-repo.html">Keep the vault in its own private repository</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="service-vault.html">Service Vaults</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="headless-gpg.html">Headless and CI GPG</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Keep a signed log of the vault</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/cli.html">CLI Reference</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/config.html">Configuration</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/log.html">Vault Log Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
+</ul>
+<p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
+<ul>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../contributing/index.html">Contributing</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../changelog.html">Changelog</a></li>
+</ul>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="lside-overlay js-menu" role="button" aria-label="Close left sidebar" aria-controls="lside" aria-expanded="false"></div>
+  <aside id="rside" class="sy-rside pb-3 w-64 shrink-0 order-last">
+    <button class="rside-close js-menu xl:hidden" aria-label="Close Table of Contents" type="button" aria-controls="rside" aria-expanded="false">
+      <i class="i-lucide close"></i>
+    </button>
+    <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
+<li><a class="reference internal" href="#turn-it-on">Turn it on</a></li>
+<li><a class="reference internal" href="#daily-use">Daily use</a></li>
+<li><a class="reference internal" href="#when-a-command-refuses-the-vault">When a command refuses the vault</a></li>
+<li><a class="reference internal" href="#after-a-command-was-stopped">After a command was stopped</a></li>
+<li><a class="reference internal" href="#after-a-merge">After a merge</a></li>
+<li><a class="reference internal" href="#switch-branches-stash-and-bisect">Switch branches, stash and bisect</a><ul>
+<li><a class="reference internal" href="#read-an-older-commit">Read an older commit</a></li>
+<li><a class="reference internal" href="#write-on-a-branch-with-a-shorter-log">Write on a branch with a shorter log</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#merge-two-branches-of-one-checkout">Merge two branches of one checkout</a></li>
+<li><a class="reference internal" href="#a-public-key-writer">A public-key writer</a></li>
+<li><a class="reference internal" href="#check-in-ci">Check in CI</a></li>
+<li><a class="reference internal" href="#move-a-checkout">Move a checkout</a></li>
+<li><a class="reference internal" href="#rotate-a-signer">Rotate a signer</a><ul>
+<li><a class="reference internal" href="#what-a-reset-accepts">What a reset accepts</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#export-tiles">Export tiles</a></li>
+<li><a class="reference internal" href="#read-the-export-with-another-tool">Read the export with another tool</a></li>
+</ul>
+</div><a class="js-repo-stats repo-stats flex items-center" href="https://github.com/HaoZeke/nimvault"
+  data-type="github" data-user="HaoZeke" data-repo="nimvault">
+  <span class="w-8 flex items-center justify-around shrink-0 text-3xl">
+    <iconify-icon icon="simple-icons:github"></iconify-icon>
+  </span>
+  <span class="flex-grow px-2 break-all">
+    
+    
+      <span>HaoZeke/nimvault</span>
+    
+    <span class="flex text-sm repo-stats-count">
+      <span class="flex items-center pr-3">
+        <iconify-icon icon="lucide:star"></iconify-icon>
+        <strong class="js-repo-stars ml-1">0</strong>
+      </span>
+      <span class="flex items-center">
+        <iconify-icon icon="lucide:git-fork"></iconify-icon>
+        <strong class="js-repo-forks ml-1">0</strong>
+      </span>
+    </span>
+  </span>
+</a><div class="edit-this-page">
+  <a href="https://github.com/HaoZeke/nimvault/blob/main/docs/orgmode/howto/vault-log.org">Edit this page</a>
+</div></div>
+  </aside>
+  <div class="rside-overlay js-menu" role="button" aria-label="Close Table of Contents" aria-controls="rside" aria-expanded="false"></div>
+  <main class="sy-main w-full max-sm:max-w-full print:pt-6">
+<div class="sy-breadcrumbs" role="navigation">
+  <div class="sy-breadcrumbs-inner flex items-center">
+    <div class="md:hidden mr-3">
+      <button class="js-menu" aria-label="Menu" type="button" aria-controls="lside" aria-expanded="false">
+        <i class="i-lucide menu"></i>
+      </button>
+    </div>
+    <ol class="flex-1" itemscope itemtype="https://schema.org/BreadcrumbList"><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <a itemprop="item" href="../index.html"><span itemprop="name">nimvault</span></a>
+        <span>/</span>
+        <meta itemprop="position" content="1" />
+      </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+        <strong itemprop="name">Keep a signed log of the vault</strong>
+        <meta itemprop="position" content="2" />
+      </li></ol>
+    <div class="xl:hidden ml-1">
+      <button class="js-menu" aria-label="Show table of contents" type="button" aria-controls="rside"
+        aria-expanded="false">
+        <i class="i-lucide outdent"></i>
+      </button>
+    </div>
+  </div>
+</div><div class="flex flex-col break-words justify-between">
+      <div class="relative min-w-0 max-w-6xl px-6 pb-6 pt-8 xl:px-12">
+  <div class="copy-page-wrapper relative pb-4 lg:absolute lg:top-8 lg:right-6 xl:right-12">
+  <div id="copy-page-trigger">
+    <button
+      type="button"
+      class="js-copy px-3 py-1 inline-flex items-center gap-1"
+      data-url="https://nimvault.rgoswami.me/_sources/howto/vault-log.rst.txt"
+    >
+      <i class="i-lucide" data-icon="copy"></i>
+      <span>Copy page</span>
+    </button>
+    <button class="js-menu px-2 py-1" type="button" aria-label="More actions"
+      aria-haspopup="menu" aria-expanded="false" aria-controls="copy-page-content">
+      <i class="i-lucide chevron-down"></i>
+    </button>
+  </div>
+  <div id="copy-page-content" role="menu" aria-orientation="vertical" aria-hidden="true">
+    <div role="presentation">
+      <div class="flex flex-col" role="group">
+        <button class="js-copy" type="button" role="menuitem"
+          data-url="https://nimvault.rgoswami.me/_sources/howto/vault-log.rst.txt">
+          <span class="iconify-icon">
+            <i class="i-lucide" data-icon="copy"></i>
+          </span>
+          <span>Copy page</span>
+        </button>
+        <a role="menuitem" href="https://nimvault.rgoswami.me/_sources/howto/vault-log.rst.txt" target="_blank" rel="nofollow"><iconify-icon icon="bi:code-slash"></iconify-icon>
+            <span>View Source</span></a><a role="menuitem" href="https://chatgpt.com/?hints=search&q=Read%20https%3A//nimvault.rgoswami.me/_sources/howto/vault-log.rst.txt%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:openai"></iconify-icon>
+          <span>Open in ChatGPT</span>
+        </a><a role="menuitem" href="https://claude.ai/new?q=Read%20https%3A//nimvault.rgoswami.me/_sources/howto/vault-log.rst.txt%20so%20I%20can%20ask%20questions%20about%20it." target="_blank" rel="nofollow">
+          <iconify-icon icon="bi:claude"></iconify-icon>
+          <span>Open in Claude</span>
+        </a></div>
+    </div>
+  </div>
+</div><article class="yue dark-code" role="main">
+          <section id="keep-a-signed-log-of-the-vault">
+<h1><a class="toc-backref" href="#id2" role="doc-backlink">Keep a signed log of the vault</a><a class="headerlink" href="#keep-a-signed-log-of-the-vault" title="Link to this heading">¶</a></h1>
+<nav class="contents" id="contents">
+<p class="topic-title">Contents</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="#keep-a-signed-log-of-the-vault" id="id2">Keep a signed log of the vault</a></p>
+<ul>
+<li><p><a class="reference internal" href="#turn-it-on" id="id3">Turn it on</a></p></li>
+<li><p><a class="reference internal" href="#daily-use" id="id4">Daily use</a></p></li>
+<li><p><a class="reference internal" href="#when-a-command-refuses-the-vault" id="id5">When a command refuses the vault</a></p></li>
+<li><p><a class="reference internal" href="#after-a-command-was-stopped" id="id6">After a command was stopped</a></p></li>
+<li><p><a class="reference internal" href="#after-a-merge" id="id7">After a merge</a></p></li>
+<li><p><a class="reference internal" href="#switch-branches-stash-and-bisect" id="id8">Switch branches, stash and bisect</a></p>
+<ul>
+<li><p><a class="reference internal" href="#read-an-older-commit" id="id9">Read an older commit</a></p></li>
+<li><p><a class="reference internal" href="#write-on-a-branch-with-a-shorter-log" id="id10">Write on a branch with a shorter log</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#merge-two-branches-of-one-checkout" id="id11">Merge two branches of one checkout</a></p></li>
+<li><p><a class="reference internal" href="#a-public-key-writer" id="id12">A public-key writer</a></p></li>
+<li><p><a class="reference internal" href="#check-in-ci" id="id13">Check in CI</a></p></li>
+<li><p><a class="reference internal" href="#move-a-checkout" id="id14">Move a checkout</a></p></li>
+<li><p><a class="reference internal" href="#rotate-a-signer" id="id15">Rotate a signer</a></p>
+<ul>
+<li><p><a class="reference internal" href="#what-a-reset-accepts" id="id16">What a reset accepts</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#export-tiles" id="id17">Export tiles</a></p></li>
+<li><p><a class="reference internal" href="#read-the-export-with-another-tool" id="id18">Read the export with another tool</a></p></li>
+</ul>
+</li>
+</ul>
+</nav>
+<p>A record signs one entry. The vault log records the hashes and removals
+of the encrypted files and signatures. A checkout that remembers its
+checkpoints can spot an older entry, a missing file, a restored deletion
+or a rollback of the entire vault.</p>
+<p>The log also keeps the audit trail in the working tree. Each changed file
+adds one line of about 110 bytes, and one signed checkpoint covers every
+line. What each file hashed to after each write stays readable and signed,
+so that history does not depend on keeping every old ciphertext object in
+git.</p>
+<p>The format is in the <a class="reference external" href="../reference/log.html">vault log reference</a>.</p>
+<section id="turn-it-on">
+<h2><a class="toc-backref" href="#id3" role="doc-backlink">Turn it on</a><a class="headerlink" href="#turn-it-on" title="Link to this heading">¶</a></h2>
+<p>Update every machine that writes the vault first. A binary without log
+support changes files and appends nothing, and the next command on an
+updated machine refuses what that binary changed, added or removed.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>check<span class="w">          </span><span class="c1"># the log signs this state, so check it first</span>
+</span><span data-line="2">nimvault<span class="w"> </span>log<span class="w"> </span>init
+</span><span data-line="3"><span class="c1"># Vault log started: 12 file(s) signed.</span>
+</span><span data-line="4">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="5">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: start the log&quot;</span>
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> needs the signing key. Check the files first. It signs the
+encrypted files and signatures listed in the <a class="reference external" href="../reference/log.html">reference</a>, creates a fresh
+epoch and writes the first checkpoint under <code class="docutils literal notranslate"><span class="pre">.vault/log/&lt;writer&gt;/</span></code>.
+A failed signature leaves the vault alone. The log can sign regular files
+only.</p>
+<p>Once the log is on disk, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> removes <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code>, because the
+log holds the same hashes with a signature. The log does not cover that file.
+If a binary without log support writes it back, <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> does not list
+it and no command compares a payload with it. The log does not cover
+<code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> either, so review each change to that file yourself.</p>
+<p>The other checkouts need no <code class="docutils literal notranslate"><span class="pre">init</span></code>. The directory arrives with the next
+pull, and each checkout starts its own log at its first write.</p>
+</section>
+<section id="daily-use">
+<h2><a class="toc-backref" href="#id4" role="doc-backlink">Daily use</a><a class="headerlink" href="#daily-use" title="Link to this heading">¶</a></h2>
+<p>The commands stay the same. <code class="docutils literal notranslate"><span class="pre">seal</span></code>, <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code>, <code class="docutils literal notranslate"><span class="pre">rm</span></code>, <code class="docutils literal notranslate"><span class="pre">mv</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code>
+and <code class="docutils literal notranslate"><span class="pre">gc</span></code> append one line per file they changed to this checkout’s log, and
+sign a new checkpoint with the vault’s signer. That is one more signature
+for each command that changes a file. Commit <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> with the rest of
+<code class="docutils literal notranslate"><span class="pre">.vault/</span></code>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>seal
+</span><span data-line="2">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="3">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: update&quot;</span>
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> prints the epoch, the size and root of each writer’s log,
+and the files that differ from the log.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">vault log 962f82cf20d19b61: 2 writer(s), 412 leaves, 398 file(s)
+</span><span data-line="2">  3f9c2a71d05be846  300 leaves  root 9f2b6c1d0a3e4f57  (this checkout)
+</span><span data-line="3">  a40e7716c2d95b03  112 leaves  root 1c7d9e0f2a4b6c8d
+</span><span data-line="4">every file under .vault matches the log
+</span></pre></div>
+</div>
+<p>It exits 0 whatever it lists. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> is the gate: it exits 2 when
+a file differs from the log, and 1 when a record itself does not verify.</p>
+<p>Check the keys and the first checkpoint against a trusted checkout before
+using a new clone. Its first successful read remembers the epoch, the
+settings that govern trust and the checkpoints. A shorter log, a changed
+prefix or a different epoch stops the next read. Even a new clone refuses
+two epochs side by side.</p>
+</section>
+<section id="when-a-command-refuses-the-vault">
+<h2><a class="toc-backref" href="#id5" role="doc-backlink">When a command refuses the vault</a><a class="headerlink" href="#when-a-command-refuses-the-vault" title="Link to this heading">¶</a></h2>
+<p>Check <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> before signing a change.
+The <a class="reference external" href="../reference/log.html">reference</a> lists the files the log covers. These four differences in
+records or key files stop a guarded command with exit code 2. A payload
+is also checked against its record when read. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> to
+compare every payload.</p>
+<dl class="simple">
+<dt>changed</dt><dd><p>the file is not the version the log signed last</p>
+</dd>
+<dt>missing</dt><dd><p>the log holds the file and it is gone</p>
+</dd>
+<dt>removed and back</dt><dd><p>the log records the file as removed and it is there</p>
+</dd>
+<dt>not in the log</dt><dd><p>no signed line names the file</p>
+</dd>
+</dl>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: 3 file(s) under .vault do not match the signed vault log:
+</span><span data-line="2">  changed e/0123456789abcdef.gpg
+</span><span data-line="3">  removed and back e/fedcba9876543210.gpg
+</span><span data-line="4">  not in the log e/76543210fedcba98.gpg
+</span><span data-line="5">  `nimvault check` reports this too. `nimvault log accept` signs the files as they are:
+</span><span data-line="6">  after a merge you resolved by hand, or after a command that was stopped before it
+</span><span data-line="7">  could log what it wrote.
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">list</span></code> and <code class="docutils literal notranslate"><span class="pre">who</span></code> stop as well as the commands that read or write
+an entry. <code class="docutils literal notranslate"><span class="pre">check</span></code> and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> go on and list the files. The reference
+has the table.</p>
+<p>A file in that list that you did not expect is the case the log is there
+for. Look at <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--</span> <span class="pre">.vault/</span></code> before you accept
+anything. To undo the change, put a file that is changed or missing back from
+a commit you trust, and remove one that is back or that no line names. When
+you know where the files come from, sign them with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code>:</p>
+<ul class="simple">
+<li><p>a command was stopped before it could log what it wrote: see the next
+section</p></li>
+<li><p>you resolved a merge by hand: see After a merge</p></li>
+<li><p>a binary without log support wrote to the vault</p></li>
+</ul>
+<p>A symbolic link never matches the log, and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> does not sign one.
+Remove it or put the file back.</p>
+<p>A fifth kind stops no command: an unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its payload,
+which a writer with no secret key leaves. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> lists such a file as
+<code class="docutils literal notranslate"><span class="pre">unsigned,</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span></code>, and a <code class="docutils literal notranslate"><span class="pre">check</span></code> with a secret key reports it. See A
+public-key writer below.</p>
+</section>
+<section id="after-a-command-was-stopped">
+<h2><a class="toc-backref" href="#id6" role="doc-backlink">After a command was stopped</a><a class="headerlink" href="#after-a-command-was-stopped" title="Link to this heading">¶</a></h2>
+<p>A command logs its writes when it ends. Ctrl-C, a kill or a lost connection
+stops it before that. A cancelled passphrase prompt has the same effect: the
+checkpoint needs a signature, and the command ends with the signer’s error
+and no line in the log. A command that was already failing prints its own
+error, and a warning about the log:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">warning: the vault log was not updated: &lt;reason&gt;
+</span></pre></div>
+</div>
+<p>The files the command wrote are on disk then, and the next command refuses
+them. Look at the list, sign it, and check:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>log<span class="w">            </span><span class="c1"># lists what the command wrote</span>
+</span><span data-line="2">nimvault<span class="w"> </span>log<span class="w"> </span>accept<span class="w">     </span><span class="c1"># signs it</span>
+</span><span data-line="3">nimvault<span class="w"> </span>check
+</span></pre></div>
+</div>
+<p>Then run the stopped command again. When its work was complete, <code class="docutils literal notranslate"><span class="pre">add</span></code> answers
+<code class="docutils literal notranslate"><span class="pre">Already</span> <span class="pre">in</span> <span class="pre">vault</span></code>, and <code class="docutils literal notranslate"><span class="pre">rm</span></code> and <code class="docutils literal notranslate"><span class="pre">mv</span></code> answer <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">in</span> <span class="pre">vault</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">add-dir</span></code> is different. It answers <code class="docutils literal notranslate"><span class="pre">Already</span> <span class="pre">in</span> <span class="pre">vault</span></code> at the first file that
+has a record and records none of the others. When it was stopped between two
+records, compare <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">list</span></code> with the directory, and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">add</span></code> each
+file that the list lacks. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">gc</span></code> then removes the payloads that no
+record names.</p>
+<p>The list should hold only files that the stopped command writes:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">seal</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">changed</span></code> for the record and the payload of a file it sealed. A
+payload that still waits as <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.gpg.pending</span></code> is not listed. The <code class="docutils literal notranslate"><span class="pre">check</span></code>
+above moves it into place and logs it.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span></code> for a new payload and its record. A
+payload whose record was not written yet belongs to no entry. <code class="docutils literal notranslate"><span class="pre">check</span></code> names
+it as an added blob, and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">gc</span></code> removes it and logs that. Then add
+the file again.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">rm</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">missing</span></code> for the payload and the record, or for the payload alone.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">mv</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">changed</span></code> for records, and <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span></code> for a record
+that <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> made and for its payload.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">gc</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">missing</span></code> for the payloads it removed.</p>
+</dd>
+</dl>
+<p>Two more files can appear. <code class="docutils literal notranslate"><span class="pre">keys.&lt;group&gt;.gpg</span></code> is <code class="docutils literal notranslate"><span class="pre">missing</span></code> when the command
+removed an older key file. <code class="docutils literal notranslate"><span class="pre">manifest.gpg</span></code>, the manifest stub, is <code class="docutils literal notranslate"><span class="pre">changed</span></code>
+when <code class="docutils literal notranslate"><span class="pre">seal</span></code> or <code class="docutils literal notranslate"><span class="pre">rotate</span></code> recorded a changed seal key, and <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">log</span></code> when
+the first <code class="docutils literal notranslate"><span class="pre">add</span></code> of an empty vault made it.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">ssh</span></code> each record comes with its <code class="docutils literal notranslate"><span class="pre">.sig</span></code> file, and so does the
+stub. If the list has the <code class="docutils literal notranslate"><span class="pre">.sig</span></code> and not the file it signs, the command was
+stopped between two renames. Finish the write before you accept it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">mv<span class="w"> </span>.vault/e/0123456789abcdef.age.tmp<span class="w"> </span>.vault/e/0123456789abcdef.age
+</span></pre></div>
+</div>
+<p>When <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> prints <code class="docutils literal notranslate"><span class="pre">every</span> <span class="pre">file</span> <span class="pre">under</span> <span class="pre">.vault</span> <span class="pre">matches</span> <span class="pre">the</span> <span class="pre">log</span></code>, the
+command stopped before it wrote anything the log covers, or after it had
+logged everything. Run it again.</p>
+</section>
+<section id="after-a-merge">
+<h2><a class="toc-backref" href="#id7" role="doc-backlink">After a merge</a><a class="headerlink" href="#after-a-merge" title="Link to this heading">¶</a></h2>
+<p>Two checkouts write to two logs, so a merge does not conflict inside
+<code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code>. That holds for two machines, two clones and two worktrees. Two
+branches that one checkout wrote are another case, see Merge two branches of
+one checkout.</p>
+<p>A merge in which the two sides changed different entries needs nothing: every
+file still matches the latest line for its path.</p>
+<p>A merge in which both sides changed the same file is different. git stops
+on the conflict, you keep one side, and the log may hold the other side’s
+line as the latest. The next command refuses the file as changed. When one
+side removed the entry and you keep the other side’s file, the removal may
+be the latest line, and the file is refused as removed and back. When you
+keep the removal, the file may be refused as missing. Look at the list, then
+sign what is on disk:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># the same side for the payload and its record</span>
+</span><span data-line="2">git<span class="w"> </span>checkout<span class="w"> </span>--theirs<span class="w"> </span>.vault/0123456789abcdef.gpg<span class="w"> </span>.vault/e/0123456789abcdef.gpg
+</span><span data-line="3">nimvault<span class="w"> </span>log<span class="w">                 </span><span class="c1"># every file that differs, and how</span>
+</span><span data-line="4">nimvault<span class="w"> </span>log<span class="w"> </span>accept<span class="w"> </span>e/0123456789abcdef.gpg<span class="w"> </span>0123456789abcdef.gpg
+</span><span data-line="5"><span class="c1">#   signed 0123456789abcdef.gpg</span>
+</span><span data-line="6"><span class="c1">#   signed e/0123456789abcdef.gpg</span>
+</span><span data-line="7"><span class="c1"># 2 leaf(s) appended to the vault log.</span>
+</span><span data-line="8">nimvault<span class="w"> </span>check
+</span><span data-line="9">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="10">git<span class="w"> </span>commit
+</span></pre></div>
+</div>
+<p>With no path <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs every file that differs: a missing file as
+removed, every other file as it is. It prints <code class="docutils literal notranslate"><span class="pre">signed</span> <span class="pre">&lt;path&gt;</span></code> or
+<code class="docutils literal notranslate"><span class="pre">signed</span> <span class="pre">the</span> <span class="pre">removal</span> <span class="pre">of</span> <span class="pre">&lt;path&gt;</span></code> for each, and the count. It signs what is on
+disk and does not judge it, so read the list first.</p>
+<p>Paths are relative to <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>, spelled as <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> prints them. A
+path that does not differ from the log is an error, and nothing is signed.
+One with <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> in front is such a path:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: .vault/0123456789abcdef.gpg does not differ from the vault log.
+</span><span data-line="2">  Name files relative to .vault/, as `nimvault log` lists them.
+</span></pre></div>
+</div>
+<p>A file whose name holds a control character or is over 4096 bytes cannot be
+logged. Naming it is an error too, and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> with no path leaves it
+out. The file stops commands until you rename or remove it.</p>
+</section>
+<section id="switch-branches-stash-and-bisect">
+<h2><a class="toc-backref" href="#id8" role="doc-backlink">Switch branches, stash and bisect</a><a class="headerlink" href="#switch-branches-stash-and-bisect" title="Link to this heading">¶</a></h2>
+<p>What a checkout remembers does not follow the branch. There is one set of
+remembered checkpoints per checkout, so a commit with a shorter log looks
+like a rollback. A command that reads the log refuses it with exit code 2:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log 3f9c2a71d05be846 went back from 300 leaves to 288.
+</span><span data-line="2">  This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
+</span></pre></div>
+</div>
+<p>That happens after:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">switch</span></code> to a branch that does not have the latest writes</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">stash</span></code>, when <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> has writes that are not committed</p></li>
+<li><p>each step of <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">bisect</span></code></p></li>
+</ul>
+<p>A commit from before the first write of another checkout does not have that
+checkout’s log, and the message says so:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log a40e7716c2d95b03 is gone; this machine verified it at 112 leaves.
+</span><span data-line="2">  If it was removed on purpose, `nimvault log repin` accepts that.
+</span></pre></div>
+</div>
+<p>A commit from before <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> has no log at all:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: this vault had a signed log on this machine and has none now.
+</span><span data-line="2">  If it was removed on purpose, `nimvault log repin` accepts that.
+</span></pre></div>
+</div>
+<p>A refused command does not change what the checkout remembers. When you only
+pass through such a commit, do nothing: on the branch with the longer log,
+and after <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">stash</span> <span class="pre">pop</span></code>, the commands run again. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> fails on
+such a commit too, so the <code class="docutils literal notranslate"><span class="pre">pre-push</span></code> hook that <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">hook</span></code> installs
+refuses a push from there.</p>
+<p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">stash</span></code> puts tracked files back, the log among them, and leaves untracked
+files where they are. Commit <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> before you stash or switch, so that
+the files and the log move together.</p>
+<section id="read-an-older-commit">
+<h3><a class="toc-backref" href="#id9" role="doc-backlink">Read an older commit</a><a class="headerlink" href="#read-an-older-commit" title="Link to this heading">¶</a></h3>
+<p>Give the command an empty state directory. It then accepts every log that
+verifies, as a new clone does, and leaves what this checkout remembers alone:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nv">NIMVAULT_STATE_DIR</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span><span class="w"> </span>nimvault<span class="w"> </span>get<span class="w"> </span>~/.config/myapp/secrets.env
+</span></pre></div>
+</div>
+<p>Use a new directory for each step of a bisect, because the directory
+remembers the step before. <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">bisect</span> <span class="pre">run</span></code> takes exit code 2 for a bad
+commit, so a script that calls nimvault needs this as well.</p>
+</section>
+<section id="write-on-a-branch-with-a-shorter-log">
+<h3><a class="toc-backref" href="#id10" role="doc-backlink">Write on a branch with a shorter log</a><a class="headerlink" href="#write-on-a-branch-with-a-shorter-log" title="Link to this heading">¶</a></h3>
+<p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> on that branch first. It forgets the checkpoints of
+every log this checkout remembers and takes the ones on this branch, so look
+at <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--</span> <span class="pre">.vault/log/</span></code> before you run it.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>switch<span class="w"> </span>topic
+</span><span data-line="2">nimvault<span class="w"> </span>log<span class="w"> </span>repin
+</span><span data-line="3"><span class="c1"># This checkout trusts the vault log as it stands.</span>
+</span><span data-line="4">nimvault<span class="w"> </span>seal
+</span></pre></div>
+</div>
+<p>A switch back to a branch whose log starts with the same lines and is longer
+needs nothing. Once both branches have written, a switch between them ends in
+<code class="docutils literal notranslate"><span class="pre">went</span> <span class="pre">back</span></code> or <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">longer</span> <span class="pre">starts</span> <span class="pre">with</span></code> and needs <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> each time, and
+their merge needs the steps of the next section.</p>
+<p>A worktree avoids all of this. It has a path of its own, so it is a checkout
+with its own writer id and its own remembered checkpoints. What it writes
+goes to a second log, and the two branches merge as two machines do:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>worktree<span class="w"> </span>add<span class="w"> </span>../vault-topic<span class="w"> </span>topic
+</span></pre></div>
+</div>
+</section>
+</section>
+<section id="merge-two-branches-of-one-checkout">
+<h2><a class="toc-backref" href="#id11" role="doc-backlink">Merge two branches of one checkout</a><a class="headerlink" href="#merge-two-branches-of-one-checkout" title="Link to this heading">¶</a></h2>
+<p>When one of two branches wrote from this checkout, a merge takes its log and
+needs nothing. When both wrote, both added lines to the same log,
+<code class="docutils literal notranslate"><span class="pre">.vault/log/&lt;writer&gt;/</span></code>, and git stops the merge with a conflict in its <code class="docutils literal notranslate"><span class="pre">tail</span></code>
+and <code class="docutils literal notranslate"><span class="pre">checkpoint</span></code>, and in a segment that both filled. Until that is settled, a
+command that reads the log fails:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log 3f9c2a71d05be846: the checkpoint is not a signed note
+</span></pre></div>
+</div>
+<p>Do not join the two files by hand: a signature covers one history. Keep the
+log of the branch you are on, and sign the files the merge brought in as new
+lines.</p>
+<ol class="arabic simple">
+<li><p>Merge, and settle the entries that both branches changed. Take the same
+side for a payload and its record.</p></li>
+<li><p>Put the log directory back as this branch has it.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code>. It lists what the other branch wrote. When it stops
+with <code class="docutils literal notranslate"><span class="pre">went</span> <span class="pre">back</span></code> or <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">longer</span> <span class="pre">starts</span> <span class="pre">with</span></code>, the last nimvault command ran
+on the other branch: run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and look again.</p></li>
+<li><p>Sign the files with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code>.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>, then commit the merge.</p></li>
+</ol>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>merge<span class="w"> </span>topic
+</span><span data-line="2"><span class="c1"># CONFLICT in .vault/log/3f9c2a71d05be846/tail and checkpoint</span>
+</span><span data-line="3">git<span class="w"> </span>restore<span class="w"> </span>--source<span class="o">=</span>HEAD<span class="w"> </span>--staged<span class="w"> </span>--worktree<span class="w"> </span>--<span class="w"> </span>.vault/log/3f9c2a71d05be846
+</span><span data-line="4">nimvault<span class="w"> </span>log
+</span><span data-line="5">nimvault<span class="w"> </span>log<span class="w"> </span>accept
+</span><span data-line="6">nimvault<span class="w"> </span>check
+</span><span data-line="7">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="8">git<span class="w"> </span>commit
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">restore</span></code> with <code class="docutils literal notranslate"><span class="pre">--source=HEAD</span></code> matters in step 2. It also removes a full
+segment, <code class="docutils literal notranslate"><span class="pre">seg/&lt;n&gt;</span></code>, that only the other branch has. <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">checkout</span> <span class="pre">--ours</span></code>
+settles the two conflicts and leaves that file, and the log then fails to
+load:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log 3f9c2a71d05be846: the leaves do not hash to the signed root
+</span></pre></div>
+</div>
+<p>The lines of the other branch stay in git history and are not in the merged
+log. A checkout that has loaded that branch remembers them, and needs
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> after it pulls the merge.</p>
+<p>A rebase stops at each commit that wrote the log. <code class="docutils literal notranslate"><span class="pre">HEAD</span></code> is then the branch
+you rebase onto, with the commits replayed so far. The same steps apply up to
+<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">add</span></code>, and <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">rebase</span> <span class="pre">--continue</span></code> takes the place of <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">commit</span></code>.</p>
+</section>
+<section id="a-public-key-writer">
+<h2><a class="toc-backref" href="#id12" role="doc-backlink">A public-key writer</a><a class="headerlink" href="#a-public-key-writer" title="Link to this heading">¶</a></h2>
+<p>A writer with no secret key cannot sign a checkpoint. A public-only
+<code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> or <code class="docutils literal notranslate"><span class="pre">seal</span></code> still compares the settings with the ones the
+checkout remembers. It stops if they differ or a remembered log directory
+is gone. It can encrypt new files without reading the logs. Run
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span> <span class="pre">--public-only</span></code> to verify them with the public keys.</p>
+<p>The files it writes are not logged, and the command says so:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">note: 2 change(s) are not in the vault log; a machine with the signing key adds them with `nimvault rotate --adopt` or `nimvault log accept`
+</span></pre></div>
+</div>
+<p>The payload and the <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment stay out of the log until a machine with
+the signing key takes them in. They stop no command there. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code>
+lists them:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">unsigned, not in the log 0123456789abcdef.gpg
+</span><span data-line="2">unsigned, not in the log a/0123456789abcdef.gpg
+</span></pre></div>
+</div>
+<p>To take them in:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>pull
+</span><span data-line="2">nimvault<span class="w"> </span>rotate<span class="w"> </span>--adopt
+</span><span data-line="3">nimvault<span class="w"> </span>check
+</span><span data-line="4">git<span class="w"> </span>add<span class="w"> </span>.vault/
+</span><span data-line="5">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: adopt&quot;</span>
+</span></pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> replaces the unsigned fragment with a signed record, and
+logs the record and the payload together. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs the two files
+as they are and leaves the fragment unsigned, so <code class="docutils literal notranslate"><span class="pre">check</span></code> keeps failing on
+the fragment. See <a class="reference external" href="machine-writers.html">machine writers</a>.</p>
+</section>
+<section id="check-in-ci">
+<h2><a class="toc-backref" href="#id13" role="doc-backlink">Check in CI</a><a class="headerlink" href="#check-in-ci" title="Link to this heading">¶</a></h2>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Check the vault against its signed log</span>
+</span><span data-line="2"><span class="w">  </span><span class="nt">env</span><span class="p">:</span>
+</span><span data-line="3"><span class="w">    </span><span class="nt">NIMVAULT_NONINTERACTIVE</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;1&quot;</span>
+</span><span data-line="4"><span class="w">  </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">nimvault check --json --public-only</span>
+</span></pre></div>
+</div>
+<p>The job needs public keys only. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code> its <code class="docutils literal notranslate"><span class="pre">GNUPGHOME</span></code> has
+imported every key the config names: a log signed by a key that is missing
+there does not verify. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">ssh</span></code> the job needs the
+<code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code> file the config points at.</p>
+<p>In a vault with a log, <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> compares the files under
+<code class="docutils literal notranslate"><span class="pre">.vault/</span></code> with the signed log, and <code class="docutils literal notranslate"><span class="pre">anchor</span></code> in the JSON is <code class="docutils literal notranslate"><span class="pre">log</span></code>. A file
+that was altered, removed, or put back after its removal fails the check. So
+does a planted <code class="docutils literal notranslate"><span class="pre">e/</span></code> record under any name, and a planted payload with no
+fragment, because nobody without a signing key can add a line for it. The
+blob-index comparison of a vault without a log detects accidental drift only.</p>
+<p>The log is the anchor whenever <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> exists. When a log does not
+verify, that is the one problem in the list and <code class="docutils literal notranslate"><span class="pre">anchor</span></code> is still <code class="docutils literal notranslate"><span class="pre">log</span></code>: the
+check does not fall back to the blob-index.</p>
+<p>One kind of file passes without a line: an unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its
+payload, which is what the append of a public-key writer looks like. A
+<code class="docutils literal notranslate"><span class="pre">check</span></code> with a secret key reports them until they are adopted.</p>
+<p>The job exits 2 when a file differs from the log or a log does not verify.</p>
+<p>A fresh runner has no remembered checkpoints. Each run then accepts any log
+that verifies, and a vault rolled back to an older signed state passes. To
+keep the rollback check, point <code class="docutils literal notranslate"><span class="pre">NIMVAULT_STATE_DIR</span></code> at a directory the runner
+keeps between runs, and check the repository out at the same path each
+time. On a runner with a read-only home and no such directory, the comparison
+with the log is complete all the same, and the job prints a warning:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">warning: cannot write &lt;dir&gt;; this checkout will not notice a vault log that goes back
+</span></pre></div>
+</div>
+</section>
+<section id="move-a-checkout">
+<h2><a class="toc-backref" href="#id14" role="doc-backlink">Move a checkout</a><a class="headerlink" href="#move-a-checkout" title="Link to this heading">¶</a></h2>
+<p>The writer id, epoch, settings and checkpoints belong to the real path of
+the checkout. A checkout at a new path, moved or cloned again, starts
+with none of them. Its first command accepts the logs that verify, and its
+first write starts a new log under a new writer id. The log of the old writer
+id stays in the vault and stays valid.</p>
+<p>To carry the state over, rename its directory before the first command at
+the new path. The directory is named by the first 16 hex digits of the
+SHA-256 of the checkout’s real path:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># at the root of the repository, with the old real path spelled out</span>
+</span><span data-line="2"><span class="nv">state</span><span class="o">=</span><span class="si">${</span><span class="nv">NIMVAULT_STATE_DIR</span><span class="k">:-</span><span class="si">${</span><span class="nv">XDG_STATE_HOME</span><span class="k">:-</span><span class="nv">$HOME</span><span class="p">/.local/state</span><span class="si">}</span><span class="p">/nimvault</span><span class="si">}</span>
+</span><span data-line="3"><span class="nv">old</span><span class="o">=</span><span class="k">$(</span><span class="nb">printf</span><span class="w"> </span>%s<span class="w"> </span>/old/path/to/repo<span class="w"> </span><span class="p">|</span><span class="w"> </span>sha256sum<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-16<span class="k">)</span>
+</span><span data-line="4"><span class="nv">new</span><span class="o">=</span><span class="k">$(</span><span class="nb">printf</span><span class="w"> </span>%s<span class="w"> </span><span class="s2">&quot;</span><span class="k">$(</span>realpath<span class="w"> </span>.<span class="k">)</span><span class="s2">&quot;</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sha256sum<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-16<span class="k">)</span>
+</span><span data-line="5">mv<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$state</span><span class="s2">/</span><span class="nv">$old</span><span class="s2">&quot;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$state</span><span class="s2">/</span><span class="nv">$new</span><span class="s2">&quot;</span>
+</span></pre></div>
+</div>
+<p>Otherwise, compare the epoch, sizes and roots at the new path with a
+checkout you trust. Check the config and the keys as well.</p>
+</section>
+<section id="rotate-a-signer">
+<h2><a class="toc-backref" href="#id15" role="doc-backlink">Rotate a signer</a><a class="headerlink" href="#rotate-a-signer" title="Link to this heading">¶</a></h2>
+<p>Each writer has a checkpoint. Rotating the key on one machine leaves
+the other writers’ signatures in place. Keep the old verification key
+until a key that stays has signed both the records and a new checkpoint
+for the whole vault.</p>
+<ol class="arabic simple">
+<li><p>Pull all writers’ changes. Check the log against a trusted checkout
+and run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>. Resolve any missing files or changed bytes
+before continuing. Arrange for the other writers to pause.</p></li>
+<li><p>Add the new key while the old one still counts. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code>,
+name the new <code class="docutils literal notranslate"><span class="pre">recipient</span></code> first. Gpg uses the first configured key for
+which this machine holds the secret part. Keep the old key in a
+<code class="docutils literal notranslate"><span class="pre">wrap</span></code> rule. A rule matching no entries lets it verify signatures
+without granting access to new entries. With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">ssh</span></code>, point
+<code class="docutils literal notranslate"><span class="pre">sign_key</span></code> at the new key and list both public keys in
+<code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code>.</p></li>
+<li><p>Review the settings and the actual key fingerprints. If the settings
+changed, run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> to verify the logs under both keys.
+Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span></code> and check which key signed the records and the
+manifest. If a wrap group belongs to another machine, let it pull
+these settings, verify and repin, rewrap its records and push them.
+Pull those changes before proceeding.</p></li>
+<li><p>Check the files again. To keep the old logs, run
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">export</span> <span class="pre">--dir</span> <span class="pre">DIR</span></code> now. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code>
+on the machine with the new signing key. Check that only its log
+remains. A fresh checkout with the new verification key must be able
+to verify every record it opens and the new checkpoint.</p></li>
+<li><p>Remove the old key from the config or the allowed signers. Review the
+change, run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span></code> again.
+A full <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code> also rewraps records when settings change.
+It needs the plaintext of each entry this machine can open. Check
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">status</span></code> for missing files.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> and commit the vault, including the new log.
+On every other checkout, pull, compare the new epoch, keys and roots
+with the writer, then run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>.</p></li>
+</ol>
+<p>For a single machine that can open all entries, the order is</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>pull
+</span><span data-line="2">nimvault<span class="w"> </span>log
+</span><span data-line="3">nimvault<span class="w"> </span>check
+</span><span data-line="4"><span class="c1"># Configure both keys and verify their fingerprints.</span>
+</span><span data-line="5">nimvault<span class="w"> </span>log<span class="w"> </span>repin
+</span><span data-line="6">nimvault<span class="w"> </span>rotate
+</span><span data-line="7">nimvault<span class="w"> </span>check
+</span><span data-line="8"><span class="c1"># Verify the signatures and export any history to keep.</span>
+</span><span data-line="9">nimvault<span class="w"> </span>log<span class="w"> </span>init<span class="w"> </span>--reset
+</span><span data-line="10">nimvault<span class="w"> </span>log
+</span><span data-line="11"><span class="c1"># Remove the old key and review the resulting settings.</span>
+</span><span data-line="12">nimvault<span class="w"> </span>log<span class="w"> </span>repin
+</span><span data-line="13">nimvault<span class="w"> </span>rotate
+</span><span data-line="14">nimvault<span class="w"> </span>check
+</span></pre></div>
+</div>
+<p>If you remove the old key too soon, a checkout with pins refuses the
+changed settings. A new clone or <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> can still find a checkpoint
+that needs the old key. For example, Gpg reports</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: signature verification failed for vault log a40e7716c2d95b03:
+</span><span data-line="2">  no signature line is from a signer in .vault/config
+</span></pre></div>
+</div>
+<p>Restore the reviewed two-key settings and check the files. Replacing a
+checkpoint alone cannot repair a record signed by the wrong key. A
+record that still needs the old key can give this error.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: signature verification failed for &lt;file&gt;: signed by &lt;fingerprint&gt;, which is not a key this vault is configured for.
+</span><span data-line="2">  Signers are the recipient and the wrap-rule recipients in .vault/config.
+</span></pre></div>
+</div>
+<section id="what-a-reset-accepts">
+<h3><a class="toc-backref" href="#id16" role="doc-backlink">What a reset accepts</a><a class="headerlink" href="#what-a-reset-accepts" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> signs the covered files as they stand. It can replace
+a damaged log even when the old signatures cannot be checked. Inspect
+any warnings. Recover missing files from a trusted copy first.</p>
+<p>The new epoch starts at clock 1. Putting a writer from the old epoch
+beside the new one stops reads and repinning. Recover a consistent set
+of logs before trying again. A new clone cannot detect a wholesale
+replacement by a complete older vault on its own.</p>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> checks the logs and the current settings before replacing
+the remembered state. It also accepts an intentionally removed log.
+Use it only when you know which change to trust. It gives up the old
+rollback check for that step.</p>
+</section>
+</section>
+<section id="export-tiles">
+<h2><a class="toc-backref" href="#id17" role="doc-backlink">Export tiles</a><a class="headerlink" href="#export-tiles" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>log<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--dir<span class="w"> </span>/tmp/vault-tiles
+</span><span data-line="2"><span class="c1"># /tmp/vault-tiles/3f9c2a71d05be846</span>
+</span><span data-line="3"><span class="c1"># /tmp/vault-tiles/a40e7716c2d95b03</span>
+</span></pre></div>
+</div>
+<p>Each log becomes a tile tree
+(<a class="reference external" href="https://c2sp.org/tlog-tiles">c2sp.org/tlog-tiles</a>) in its own directory.
+<code class="docutils literal notranslate"><span class="pre">--writer</span> <span class="pre">ID</span></code> exports one log. A log of 300 lines gives:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">/tmp/vault-tiles/3f9c2a71d05be846/
+</span><span data-line="2">  checkpoint
+</span><span data-line="3">  tile/0/000
+</span><span data-line="4">  tile/0/001.p/44
+</span><span data-line="5">  tile/1/000.p/1
+</span><span data-line="6">  tile/entries/000
+</span><span data-line="7">  tile/entries/001.p/44
+</span></pre></div>
+</div>
+<p>The export is a set of static files. It holds what the log holds: file names
+under <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> and ciphertext hashes, no entry path and no plaintext
+digest.</p>
+</section>
+<section id="read-the-export-with-another-tool">
+<h2><a class="toc-backref" href="#id18" role="doc-backlink">Read the export with another tool</a><a class="headerlink" href="#read-the-export-with-another-tool" title="Link to this heading">¶</a></h2>
+<p>A tile reader takes <code class="docutils literal notranslate"><span class="pre">DIR/&lt;writer&gt;</span></code> as the log’s prefix. Check the origin
+<code class="docutils literal notranslate"><span class="pre">nimvault.invalid/log/&lt;epoch&gt;/&lt;writer&gt;</span></code> against the expected epoch and
+writer. The reader recomputes the root and builds inclusion and
+consistency proofs without nimvault. The <code class="docutils literal notranslate"><span class="pre">rfc9162</span></code> crates at
+<a class="reference external" href="https://github.com/stackhands/rfc9162">github.com/stackhands/rfc9162</a> are
+one such reader.</p>
+<p>These readers do not know the signature type the log uses. They check the
+tree against the checkpoint text and treat the signature line as one from an
+unknown key. The signature is checked with the signer’s own tool. With
+<code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">gpg</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">cd</span><span class="w"> </span>/tmp/vault-tiles/3f9c2a71d05be846
+</span><span data-line="2">head<span class="w"> </span>-n<span class="w"> </span><span class="m">3</span><span class="w"> </span>checkpoint<span class="w"> </span>&gt;<span class="w"> </span>text
+</span><span data-line="3">sed<span class="w"> </span>-n<span class="w"> </span>5p<span class="w"> </span>checkpoint<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d<span class="s1">&#39; &#39;</span><span class="w"> </span>-f3<span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-c<span class="w"> </span>+5<span class="w"> </span>&gt;<span class="w"> </span>text.sig
+</span><span data-line="4">gpg<span class="w"> </span>--verify<span class="w"> </span>text.sig<span class="w"> </span>text
+</span></pre></div>
+</div>
+<p>The first three lines are the signed text. The fifth line is the signature
+line, and its last field decodes to a four-byte key id followed by a
+detached signature. <code class="docutils literal notranslate"><span class="pre">gpg</span> <span class="pre">--verify</span></code> says which key signed. nimvault also
+requires that key to be one the config names.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">ssh</span></code> the same bytes are an ssh signature:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">ssh-keygen<span class="w"> </span>-Y<span class="w"> </span>verify<span class="w"> </span>-f<span class="w"> </span>allowed_signers<span class="w"> </span>-I<span class="w"> </span>IDENTITY<span class="w"> </span>-n<span class="w"> </span>nimvault<span class="w"> </span>-s<span class="w"> </span>text.sig<span class="w"> </span>&lt;<span class="w"> </span>text
+</span></pre></div>
+</div>
+</section>
+</section>
+
+        </article><button class="back-to-top" type="button">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+    <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+  </svg>
+  <span>Back to top</span>
+</button><div class="navigation flex print:hidden"><div class="navigation-prev">
+    <a href="machine-writers.html">
+      <i class="i-lucide chevron-left"></i>
+      <div class="page-info">
+        <span>Previous</span><div class="title">Machine writers</div></div>
+    </a>
+  </div><div class="navigation-next">
+    <a href="../reference/cli.html">
+      <div class="page-info">
+        <span>Next</span>
+        <div class="title">CLI Reference</div>
+      </div>
+      <i class="i-lucide chevron-right"></i>
+    </a>
+  </div></div></div>
+    </div>
+  </main>
+</div>
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
+  
+  <p>
+    Made with
+    
+    <a href="https://www.sphinx-doc.org/">Sphinx</a> and
+    
+    <a href="https://shibuya.lepture.com">Shibuya theme</a>.
+  </p>
+</div> <div class="sy-foot-socials">
+<a href="https://github.com/HaoZeke/nimvault" aria-label="GitHub">
+  <iconify-icon icon="simple-icons:github"></iconify-icon>
+</a></div>
+    </div>
+  </div>
+</footer>
+      <script src="../_static/documentation_options.js?v=5929fcd5"></script>
+      <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../_static/shibuya.js?v=cac61aee"></script></body>
+</html>

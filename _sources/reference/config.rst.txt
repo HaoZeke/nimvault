@@ -21,6 +21,7 @@ value wins:
 If none are set, nimvault exits with an error.
 
 .. image:: ../images/recipient_resolution.svg
+    :alt: Nimvault uses the first recipient it finds in the command options, the environment or the configuration file. It stops if all three are empty.
 
 2 Config file format
 --------------------
@@ -33,7 +34,15 @@ If none are set, nimvault exits with an error.
     recipient = 9CCCE36402CB49A6
     root = repo
 
-Whitespace around the ``=`` is ignored. Recognized keys:
+Whitespace around the ``=`` is ignored, and so is a key nimvault does not know.
+Each key but ``wrap`` takes one value. Two lines that give it different ones are
+refused, because a reader sees the first and the program would use the last:
+
+.. code:: text
+
+    FATAL: .vault/config has more than one signer line
+
+Recognized keys:
 
 ``recipient``
     GPG key ID for encryption (required).
@@ -59,7 +68,8 @@ Whitespace around the ``=`` is ignored. Recognized keys:
     ``gpg`` (default for the GPG backend), ``ssh`` (default for age),
     or ``none``. Any other value is refused, and so is ``gpg`` with ``backend = age``:
     gpg signs only what it encrypts, so it would sign and verify nothing. With
-    ``none``, ``unseal`` and ``get`` need ``--allow-unsigned``.
+    ``none``, ``unseal``, ``get`` and ``lock`` need ``--allow-unsigned``. The same signer
+    signs the checkpoints of the `vault log <log.html>`_.
 
 ``sign_key``
     SSH private key used to sign the manifest when ``signer = ssh``.
@@ -77,8 +87,19 @@ Whitespace around the ``=`` is ignored. Recognized keys:
 ``wrap`` lines decide who may sign records and who the next ``seal`` encrypts to;
 ``allowed_signers`` and ``signer_identity`` decide whose ssh signature verifies.
 Whoever can change the file can change who may sign and who can read. Review
-a diff to it as you would review code, before the next ``unseal`` or ``seal``.
-See the `threat model <../explanation/threat-model.html>`_.
+a diff to it as you would review code, before the next ``unseal`` or ``seal``. See
+the `threat model <../explanation/threat-model.html>`_.
+
+In a vault with a `vault log <log.html>`_ a checkout remembers what
+``backend``, ``recipient``, ``wrap``, ``identity``, ``signer``, ``allowed_signers``,
+``signer_identity`` and ``root`` were when it last verified the log. After a change
+to one, a command stops with exit code 2 and names it:
+
+.. code:: text
+
+    FATAL: .vault/config is not what this checkout last verified the vault log with: wrap changed.
+
+``nimvault log repin`` accepts the change. Without a log no command reports one.
 
 3 Per-path recipients
 ---------------------
@@ -118,11 +139,16 @@ can open. See `machine writers <../howto/machine-writers.html>`_.
 3.1 How it works
 ~~~~~~~~~~~~~~~~
 
-Each entry's payload is encrypted under its own data key (see the manifest
-reference). The data keys are grouped by recipient set, and each group is
-written to its own ``.vault/keys.<group>.gpg`` encrypted to that group alone. A
-machine decrypts the group files its key opens and no others, so it can read
-exactly the entries meant for it.
+Each entry's payload is encrypted under its own data key (see the
+`manifest reference <manifest.html>`_). The data key is stored in the
+entry's record under ``.vault/e/``, and the record is encrypted to the
+recipients of the rule that matches the entry's path. A machine decrypts the
+records its key opens and no others, so it can read exactly the entries meant
+for it.
+
+A vault with no per-entry records groups the data keys by recipient set
+instead: each group is written to its own ``.vault/keys.<group>.gpg``,
+encrypted to that group alone.
 
 ``unseal`` on such a machine restores what it can read. ``check`` compares
 payload blobs with the recorded digests and does not decrypt the payloads.
@@ -135,12 +161,61 @@ both ends, so ``~/x/*`` does not match ``~/x/deep/one``.
 3.2 Changing the rules
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Editing ``wrap`` rules does not move anything by itself. Run ``nimvault rotate``:
-it recomputes each entry's group and rewrites the key files, leaving payloads
-untouched. An entry that moved group has its key written to the new group's
-file and dropped from the old one.
+Editing ``wrap`` rules does not move anything by itself. A full ``nimvault seal``
+writes again the records whose recipients the edit changed, and ``nimvault rotate`` writes every record. Neither touches a payload that has a data key.
 
-3.3 A prerequisite worth stating
+3.3 Taking a recipient out
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A key that is no longer in the config opens no record written from then on. It
+keeps the data keys it has seen, so it still opens every payload that was there
+before. ``rotate --rekey`` encrypts the payloads again under new data keys.
+
+If the vault has a `vault log <log.html>`_, follow the
+`signer rotation procedure <../howto/vault-log.html>`_ before dropping a verification key.
+Keep both keys through the first rotation, check the records and reset
+the log under the key that stays. Only then remove the old key, review
+the settings and repin. Use ``rotate --rekey`` for the final rotation
+when the old recipient must lose access to new ciphertext.
+
+Without a log, the order is
+
+1. Pull, and run ``nimvault unseal``. ``--rekey`` needs every file on disk as the
+   vault holds it, and stops when one was edited.
+
+2. In ``.vault/config``, take the key out of ``recipient`` and the ``wrap`` rules, and
+   name it in one last rule that matches no file. Run ``nimvault rotate``: it signs
+   every record and the stub with a key that stays.
+
+3. Remove that rule. Run ``nimvault rotate --rekey`` and ``nimvault check``, and
+   commit ``.vault/``.
+
+.. code:: bash
+
+    git pull
+    nimvault unseal
+    # edit .vault/config: the last line is `wrap = leaving:OLDKEY`
+    nimvault rotate
+    # edit .vault/config: remove that line
+    nimvault rotate --rekey
+    nimvault check
+    git add .vault/
+    git commit -m "vault: new data keys"
+
+The rule in step 2 is there for the signatures: a record the old key signed is
+refused once the config no longer names that key. With ``signer = ssh`` the old
+public key stays in ``allowed_signers`` until step 3.
+
+``rotate`` says when records do not open on this machine. Commit and push then,
+and run the same command on a machine that opens them before you go on.
+
+A new epoch prevents an old writer's checkpoint from rejoining the
+current logs. It does not change any payload key.
+
+The old payloads stay in git history, and the key has read them. Replace the
+secrets themselves as well.
+
+3.4 A prerequisite worth stating
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Groups are only worth anything when the machines hold **different** keys. If
@@ -148,7 +223,7 @@ every machine shares one private key, every machine can open every group and
 the split is decoration. Give each machine its own key and exchange public
 keys before relying on this.
 
-3.4 Break-glass recovery
+3.5 Break-glass recovery
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
 Because a group takes several recipients, an offline key -- generated once,
@@ -169,7 +244,9 @@ exactly:
 - Email: ``user@example.com`` or ``<user@example.com>``
 
 - Subkey ID or fingerprint, optionally with gpg's trailing ``!``. The key it
-  belongs to is the one allowed to sign.
+  belongs to is the one allowed to sign. A subkey that several keys in the
+  keyring carry is refused, since anybody can bind the public half of a subkey
+  to a key of their own: name the fingerprint of the primary key.
 
 - 8-hex short key IDs are refused.
 
@@ -179,6 +256,9 @@ matches such a string anywhere in a user ID, so ``Alice`` also names
 ``Malice <malice@example.com>``, and that key could then sign records.
 
 Use a 16-hex key ID or a full fingerprint when naming keys by hex.
+
+The public key has to be in the keyring. gpg does not look it up on the
+network, and the trust you gave it does not matter.
 
 4.1 Who may sign
 ~~~~~~~~~~~~~~~~
@@ -212,11 +292,23 @@ imported.
     allowed to prompt. A prompt exits 3.
 
 ``NIMVAULT_PUBLIC_ONLY=1``
-    same as ``--public-only`` on the commands that
-    take it. Do not use a secret key, even if this home has one.
+    same as ``--public-only``: do not open records or
+    sign them with a secret key, even if this home has one. It also reaches the
+    commands that do not take the flag. One that has to open records, such as
+    ``get`` or ``list``, exits 3.
 
 A gpg home with no secret key, or an age config whose identity file is not
 on this machine, takes that lane without the switch.
+
+``NIMVAULT_STATE_DIR``
+    where a checkout keeps its writer id, and the
+    checkpoints and settings it last verified the `vault log <log.html>`_
+    with. An absolute path, or one that starts with ``~/``; any other is refused.
+    Default: ``$XDG_STATE_HOME/nimvault``, else ``~/.local/state/nimvault``. A CI job
+    that keeps this directory between runs keeps its rollback check. When the
+    directory cannot be written, a command prints a warning and still verifies
+    the log. The checkout then keeps no new checkpoint, and a log that goes back
+    later can pass.
 
 5.1 Finding your key ID
 ~~~~~~~~~~~~~~~~~~~~~~~

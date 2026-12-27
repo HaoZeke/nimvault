@@ -20,15 +20,50 @@
 
 <!-- JS -->
 <script type="text/javascript" src="dochack.js?v=2.2.2"></script>
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<style>
+.manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
+.manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
+.manual-services img{max-width:100%;height:auto}
+html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
+.manual-services button.sembr-toggle{min-height:44px;white-space:normal;color:inherit}
+.manual-services :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.manual-services .service-provider{font-size:.9em;text-decoration:underline}
+@media(max-width:44rem){
+  article,main,.document,.navigation-next,.navigation-prev,.rgdesc-hero span,.rgdesc-btn{min-width:0;overflow-wrap:anywhere}
+  :is(article,main,.document) :is(code,.literal,.sig,.sig-param,.pre):not(pre *){white-space:normal;overflow-wrap:anywhere}
+  .navigation-next,.navigation-prev,.navigation-title,.navigation-prev span,.navigation-next span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :is(article,main,.document) pre{max-width:100%;overflow-x:auto}
+  :is(article,main,.document) table{display:block;max-width:100%;overflow-x:auto}
+}
+</style>
 </head>
 <body>
   <div class="document" id="documentId">
     <div class="container">
       <h1 class="title">Index</h1>
-      Modules: <a href="nimvault.html">nimvault</a>, <a href="nimvault/age.html">nimvault/age</a>, <a href="nimvault/cli.html">nimvault/cli</a>, <a href="nimvault/commands.html">nimvault/commands</a>, <a href="nimvault/crypto.html">nimvault/crypto</a>, <a href="nimvault/dek.html">nimvault/dek</a>, <a href="nimvault/fsat.html">nimvault/fsat</a>, <a href="nimvault/gpg.html">nimvault/gpg</a>, <a href="nimvault/lock.html">nimvault/lock</a>, <a href="nimvault/manifest.html">nimvault/manifest</a>, <a href="nimvault/vaultrepo.html">nimvault/vaultrepo</a>, <a href="nimvault/version.html">nimvault/version</a>.<br/><p /><h2>API symbols</h2>
-<dl><dt><a name="acquire" href="#acquire"><span>acquire:</span></a></dt><dd><ul class="simple">
+<label for="theme-select">Theme</label>
+<select id="theme-select" onchange="setTheme(this.value)">
+  <option value="auto">Match system</option>
+  <option value="dark">Dark</option>
+  <option value="light">Light</option>
+</select>
+      Modules: <a href="nimvault.html">nimvault</a>, <a href="nimvault/age.html">nimvault/age</a>, <a href="nimvault/cli.html">nimvault/cli</a>, <a href="nimvault/commands.html">nimvault/commands</a>, <a href="nimvault/crypto.html">nimvault/crypto</a>, <a href="nimvault/dek.html">nimvault/dek</a>, <a href="nimvault/fsat.html">nimvault/fsat</a>, <a href="nimvault/gpg.html">nimvault/gpg</a>, <a href="nimvault/lock.html">nimvault/lock</a>, <a href="nimvault/manifest.html">nimvault/manifest</a>, <a href="nimvault/tlog.html">nimvault/tlog</a>, <a href="nimvault/vaultlog.html">nimvault/vaultlog</a>, <a href="nimvault/vaultrepo.html">nimvault/vaultrepo</a>, <a href="nimvault/version.html">nimvault/version</a>.<br/><p /><h2>API symbols</h2>
+<dl><dt><a name="acceptChanges" href="#acceptChanges"><span>acceptChanges:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc acceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
+    LogChange]" href="nimvault/vaultlog.html#acceptChanges%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">vaultlog: proc acceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
+    LogChange]</a></li>
+          </ul></dd>
+<dt><a name="acquire" href="#acquire"><span>acquire:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="lock: proc acquire(repo: string; timeoutMs = 30000): VaultLock" href="nimvault/lock.html#acquire%2Cstring%2Cint">lock: proc acquire(repo: string; timeoutMs = 30000): VaultLock</a></li>
+          </ul></dd>
+<dt><a name="acquireIf" href="#acquireIf"><span>acquireIf:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="lock: proc acquireIf(needed: bool; repo: string): VaultLock" href="nimvault/lock.html#acquireIf%2Cbool%2Cstring">lock: proc acquireIf(needed: bool; repo: string): VaultLock</a></li>
           </ul></dd>
 <dt><a name="add" href="#add"><span>add:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -49,10 +84,6 @@
 <dt><a name="ageBinary" href="#ageBinary"><span>ageBinary:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="age: proc ageBinary(): string" href="nimvault/age.html#ageBinary">age: proc ageBinary(): string</a></li>
-          </ul></dd>
-<dt><a name="ageDecrypt" href="#ageDecrypt"><span>ageDecrypt:</span></a></dt><dd><ul class="simple">
-<li><a class="reference external"
-          data-doc-search-tag="age: proc ageDecrypt(cfg: GpgConfig; inPath, outPath: string)" href="nimvault/age.html#ageDecrypt%2CGpgConfig%2Cstring%2Cstring">age: proc ageDecrypt(cfg: GpgConfig; inPath, outPath: string)</a></li>
           </ul></dd>
 <dt><a name="ageDecryptBytesToString" href="#ageDecryptBytesToString"><span>ageDecryptBytesToString:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -106,6 +137,18 @@
 <li><a class="reference external"
           data-doc-search-tag="fsat: var AtSymlinkNoFollow" href="nimvault/fsat.html#AtSymlinkNoFollow">fsat: var AtSymlinkNoFollow</a></li>
           </ul></dd>
+<dt><a name="b64" href="#b64"><span>b64:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc b64(raw: string): string" href="nimvault/tlog.html#b64%2Cstring">tlog: proc b64(raw: string): string</a></li>
+          </ul></dd>
+<dt><a name="beginLog" href="#beginLog"><span>beginLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc beginLog(repo: string; cfg: GpgConfig): VaultLog" href="nimvault/vaultlog.html#beginLog%2Cstring%2CGpgConfig">vaultlog: proc beginLog(repo: string; cfg: GpgConfig): VaultLog</a></li>
+          </ul></dd>
+<dt><a name="beginOutput" href="#beginOutput"><span>beginOutput:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc beginOutput(): OutputHash" href="nimvault/fsat.html#beginOutput">fsat: proc beginOutput(): OutputHash</a></li>
+          </ul></dd>
 <dt><a name="blobExt" href="#blobExt"><span>blobExt:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc blobExt(cfg: GpgConfig): string" href="nimvault/crypto.html#blobExt%2CGpgConfig">crypto: proc blobExt(cfg: GpgConfig): string</a></li>
@@ -137,12 +180,28 @@
 <dt><a name="check" href="#check"><span>check:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc check(repo: string; cfg: GpgConfig; digests = &quot;&quot;; writeDigests = &quot;&quot;;
-      asJson = false): int" href="nimvault/commands.html#check%2Cstring%2CGpgConfig%2Cstring%2Cstring">commands: proc check(repo: string; cfg: GpgConfig; digests = &quot;&quot;; writeDigests = &quot;&quot;;
-      asJson = false): int</a></li>
+      asJson = false; requireLog = false): int" href="nimvault/commands.html#check%2Cstring%2CGpgConfig%2Cstring%2Cstring">commands: proc check(repo: string; cfg: GpgConfig; digests = &quot;&quot;; writeDigests = &quot;&quot;;
+      asJson = false; requireLog = false): int</a></li>
+          </ul></dd>
+<dt><a name="checkedOutput" href="#checkedOutput"><span>checkedOutput:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc checkedOutput(path: string; ctx: var OutputHash): string" href="nimvault/crypto.html#checkedOutput%2Cstring%2COutputHash">crypto: proc checkedOutput(path: string; ctx: var OutputHash): string</a></li>
           </ul></dd>
 <dt><a name="checkJson" href="#checkJson"><span>checkJson:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc checkJson(r: CheckResult): string" href="nimvault/commands.html#checkJson%2CCheckResult">commands: proc checkJson(r: CheckResult): string</a></li>
+          </ul></dd>
+<dt><a name="Checkpoint" href="#Checkpoint"><span>Checkpoint:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: object Checkpoint" href="nimvault/tlog.html#Checkpoint">tlog: object Checkpoint</a></li>
+          </ul></dd>
+<dt><a name="CheckpointName" href="#CheckpointName"><span>CheckpointName:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: const CheckpointName" href="nimvault/vaultlog.html#CheckpointName">vaultlog: const CheckpointName</a></li>
+          </ul></dd>
+<dt><a name="checkpointText" href="#checkpointText"><span>checkpointText:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc checkpointText(c: Checkpoint): string" href="nimvault/tlog.html#checkpointText%2CCheckpoint">tlog: proc checkpointText(c: Checkpoint): string</a></li>
           </ul></dd>
 <dt><a name="checkReport" href="#checkReport"><span>checkReport:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -154,19 +213,31 @@
           </ul></dd>
 <dt><a name="checkVault" href="#checkVault"><span>checkVault:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="commands: proc checkVault(repo: string; cfg: GpgConfig; digests = &quot;&quot;): CheckResult" href="nimvault/commands.html#checkVault%2Cstring%2CGpgConfig%2Cstring">commands: proc checkVault(repo: string; cfg: GpgConfig; digests = &quot;&quot;): CheckResult</a></li>
+          data-doc-search-tag="commands: proc checkVault(repo: string; cfg: GpgConfig; digests = &quot;&quot;; requireLog = false): CheckResult" href="nimvault/commands.html#checkVault%2Cstring%2CGpgConfig%2Cstring">commands: proc checkVault(repo: string; cfg: GpgConfig; digests = &quot;&quot;; requireLog = false): CheckResult</a></li>
           </ul></dd>
 <dt><a name="childEnv" href="#childEnv"><span>childEnv:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc childEnv(): StringTableRef" href="nimvault/gpg.html#childEnv">gpg: proc childEnv(): StringTableRef</a></li>
           </ul></dd>
+<dt><a name="closeLog" href="#closeLog"><span>closeLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc closeLog(repo: string; cfg: GpgConfig; log: var VaultLog)" href="nimvault/vaultlog.html#closeLog%2Cstring%2CGpgConfig%2CVaultLog">vaultlog: proc closeLog(repo: string; cfg: GpgConfig; log: var VaultLog)</a></li>
+          </ul></dd>
+<dt><a name="contradicts" href="#contradicts"><span>contradicts:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc contradicts(d: LogDrift): int" href="nimvault/vaultlog.html#contradicts%2CLogDrift">vaultlog: proc contradicts(d: LogDrift): int</a></li>
+          </ul></dd>
+<dt><a name="copyVaultFile" href="#copyVaultFile"><span>copyVaultFile:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc copyVaultFile(src, dest: string)" href="nimvault/gpg.html#copyVaultFile%2Cstring%2Cstring">gpg: proc copyVaultFile(src, dest: string)</a></li>
+          </ul></dd>
+<dt><a name="covered" href="#covered"><span>covered:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc covered(rel: string): bool" href="nimvault/vaultlog.html#covered%2Cstring">vaultlog: proc covered(rel: string): bool</a></li>
+          </ul></dd>
 <dt><a name="Decrypted" href="#Decrypted"><span>Decrypted:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: tuple Decrypted" href="nimvault/crypto.html#Decrypted">crypto: tuple Decrypted</a></li>
-          </ul></dd>
-<dt><a name="decryptFile" href="#decryptFile"><span>decryptFile:</span></a></dt><dd><ul class="simple">
-<li><a class="reference external"
-          data-doc-search-tag="crypto: proc decryptFile(cfg: GpgConfig; inPath, outPath: string; verifySig = false)" href="nimvault/crypto.html#decryptFile%2CGpgConfig%2Cstring%2Cstring">crypto: proc decryptFile(cfg: GpgConfig; inPath, outPath: string; verifySig = false)</a></li>
           </ul></dd>
 <dt><a name="decryptManyToString" href="#decryptManyToString"><span>decryptManyToString:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -185,8 +256,12 @@
 <dt><a name="decryptToString" href="#decryptToString"><span>decryptToString:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
-                checkPresent = false): string" href="nimvault/crypto.html#decryptToString%2CGpgConfig%2Cstring">crypto: proc decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
-                checkPresent = false): string</a></li>
+                checkPresent = false; limit = 0): string" href="nimvault/crypto.html#decryptToString%2CGpgConfig%2Cstring%2Cint">crypto: proc decryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
+                checkPresent = false; limit = 0): string</a></li>
+          </ul></dd>
+<dt><a name="decryptWithDekBytesToString" href="#decryptWithDekBytesToString"><span>decryptWithDekBytesToString:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc decryptWithDekBytesToString(cfg: GpgConfig; dek, cipher: string): string" href="nimvault/dek.html#decryptWithDekBytesToString%2CGpgConfig%2Cstring%2Cstring">dek: proc decryptWithDekBytesToString(cfg: GpgConfig; dek, cipher: string): string</a></li>
           </ul></dd>
 <dt><a name="decryptWithDekStream" href="#decryptWithDekStream"><span>decryptWithDekStream:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -195,6 +270,10 @@
 <dt><a name="decryptWithDekToString" href="#decryptWithDekToString"><span>decryptWithDekToString:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="dek: proc decryptWithDekToString(cfg: GpgConfig; dek, inPath: string): string" href="nimvault/dek.html#decryptWithDekToString%2CGpgConfig%2Cstring%2Cstring">dek: proc decryptWithDekToString(cfg: GpgConfig; dek, inPath: string): string</a></li>
+          </ul></dd>
+<dt><a name="dekStatusProblem" href="#dekStatusProblem"><span>dekStatusProblem:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc dekStatusProblem(cfg: GpgConfig; status: string): string" href="nimvault/dek.html#dekStatusProblem%2CGpgConfig%2Cstring">dek: proc dekStatusProblem(cfg: GpgConfig; status: string): string</a></li>
           </ul></dd>
 <dt><a name="DekTable" href="#DekTable"><span>DekTable:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -208,9 +287,13 @@
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc discardPrivate(dir: string)" href="nimvault/crypto.html#discardPrivate%2Cstring">crypto: proc discardPrivate(dir: string)</a></li>
           </ul></dd>
+<dt><a name="diskState" href="#diskState"><span>diskState:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc diskState(repo: string; payloads = true): Table[string, string]" href="nimvault/vaultlog.html#diskState%2Cstring">vaultlog: proc diskState(repo: string; payloads = true): Table[string, string]</a></li>
+          </ul></dd>
 <dt><a name="doctor" href="#doctor"><span>doctor:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="commands: proc doctor(repo: string; cfg: GpgConfig; asJson = false)" href="nimvault/commands.html#doctor%2Cstring%2CGpgConfig">commands: proc doctor(repo: string; cfg: GpgConfig; asJson = false)</a></li>
+          data-doc-search-tag="commands: proc doctor(repo: string; cfg: GpgConfig; asJson = false): int" href="nimvault/commands.html#doctor%2Cstring%2CGpgConfig">commands: proc doctor(repo: string; cfg: GpgConfig; asJson = false): int</a></li>
           </ul></dd>
 <dt><a name="DoctorInfo" href="#DoctorInfo"><span>DoctorInfo:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -236,6 +319,10 @@
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc drain(jobs: var openArray[Drain])" href="nimvault/fsat.html#drain%2CopenArray%5BDrain%5D">fsat: proc drain(jobs: var openArray[Drain])</a></li>
           </ul></dd>
+<dt><a name="driftLines" href="#driftLines"><span>driftLines:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc driftLines(d: LogDrift): seq[string]" href="nimvault/vaultlog.html#driftLines%2CLogDrift">vaultlog: proc driftLines(d: LogDrift): seq[string]</a></li>
+          </ul></dd>
 <dt><a name="dropAppendRecord" href="#dropAppendRecord"><span>dropAppendRecord:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc dropAppendRecord(repo: string; cfg: GpgConfig; id: string)" href="nimvault/manifest.html#dropAppendRecord%2Cstring%2CGpgConfig%2Cstring">manifest: proc dropAppendRecord(repo: string; cfg: GpgConfig; id: string)</a></li>
@@ -256,9 +343,19 @@
 <li><a class="reference external"
           data-doc-search-tag="manifest: EntryKind.ekFile" href="nimvault/manifest.html#ekFile">manifest: EntryKind.ekFile</a></li>
           </ul></dd>
+<dt><a name="encodeBundle" href="#encodeBundle"><span>encodeBundle:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc encodeBundle(entries: openArray[string]): string" href="nimvault/tlog.html#encodeBundle%2CopenArray%5Bstring%5D">tlog: proc encodeBundle(entries: openArray[string]): string</a></li>
+          </ul></dd>
 <dt><a name="encryptFile" href="#encryptFile"><span>encryptFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc encryptFile(cfg: GpgConfig; inPath, outPath: string)" href="nimvault/crypto.html#encryptFile%2CGpgConfig%2Cstring%2Cstring">crypto: proc encryptFile(cfg: GpgConfig; inPath, outPath: string)</a></li>
+          </ul></dd>
+<dt><a name="encryptFileHash" href="#encryptFileHash"><span>encryptFileHash:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc encryptFileHash(cfg: GpgConfig; recipients: seq[string];
+                inPath, outPath: string; sign = true): string" href="nimvault/crypto.html#encryptFileHash%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring">crypto: proc encryptFileHash(cfg: GpgConfig; recipients: seq[string];
+                inPath, outPath: string; sign = true): string</a></li>
           </ul></dd>
 <dt><a name="encryptFileTo" href="#encryptFileTo"><span>encryptFileTo:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -266,13 +363,13 @@
               sign = true)" href="nimvault/crypto.html#encryptFileTo%2CGpgConfig%2Cseq%5Bstring%5D%2Cstring%2Cstring">crypto: proc encryptFileTo(cfg: GpgConfig; recipients: seq[string]; inPath, outPath: string;
               sign = true)</a></li>
           </ul></dd>
-<dt><a name="encryptProcess" href="#encryptProcess"><span>encryptProcess:</span></a></dt><dd><ul class="simple">
-<li><a class="reference external"
-          data-doc-search-tag="crypto: proc encryptProcess(cfg: GpgConfig; inPath, outPath: string): Process" href="nimvault/crypto.html#encryptProcess%2CGpgConfig%2Cstring%2Cstring">crypto: proc encryptProcess(cfg: GpgConfig; inPath, outPath: string): Process</a></li>
-          </ul></dd>
 <dt><a name="encryptWithDek" href="#encryptWithDek"><span>encryptWithDek:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="dek: proc encryptWithDek(cfg: GpgConfig; dek, inPath, outPath: string)" href="nimvault/dek.html#encryptWithDek%2CGpgConfig%2Cstring%2Cstring%2Cstring">dek: proc encryptWithDek(cfg: GpgConfig; dek, inPath, outPath: string)</a></li>
+          </ul></dd>
+<dt><a name="encryptWithDekHash" href="#encryptWithDekHash"><span>encryptWithDekHash:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc encryptWithDekHash(cfg: GpgConfig; dek, inPath, outPath: string): string" href="nimvault/dek.html#encryptWithDekHash%2CGpgConfig%2Cstring%2Cstring%2Cstring">dek: proc encryptWithDekHash(cfg: GpgConfig; dek, inPath, outPath: string): string</a></li>
           </ul></dd>
 <dt><a name="ensureOwnerDir" href="#ensureOwnerDir"><span>ensureOwnerDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -281,6 +378,10 @@
 <dt><a name="ensureVaultDir" href="#ensureVaultDir"><span>ensureVaultDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc ensureVaultDir(repo: string)" href="nimvault/crypto.html#ensureVaultDir%2Cstring">crypto: proc ensureVaultDir(repo: string)</a></li>
+          </ul></dd>
+<dt><a name="entriesPath" href="#entriesPath"><span>entriesPath:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc entriesPath(index, width: int): string" href="nimvault/tlog.html#entriesPath%2Cint%2Cint">tlog: proc entriesPath(index, width: int): string</a></li>
           </ul></dd>
 <dt><a name="entryDir" href="#entryDir"><span>entryDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -308,9 +409,11 @@
           </ul></dd>
 <dt><a name="exchangeProcess" href="#exchangeProcess"><span>exchangeProcess:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="fsat: proc exchangeProcess(p: Process; input: var string; outFd: cint = -1): tuple[
-    output, err: string, code, writeErr: int]" href="nimvault/fsat.html#exchangeProcess%2CProcess%2Cstring%2Ccint">fsat: proc exchangeProcess(p: Process; input: var string; outFd: cint = -1): tuple[
-    output, err: string, code, writeErr: int]</a></li>
+          data-doc-search-tag="fsat: proc exchangeProcess(p: Process; input: var string; outFd: cint = -1;
+                hash: ptr OutputHash = nil): tuple[output, err: string,
+    code, writeErr: int]" href="nimvault/fsat.html#exchangeProcess%2CProcess%2Cstring%2Ccint%2Cptr.OutputHash">fsat: proc exchangeProcess(p: Process; input: var string; outFd: cint = -1;
+                hash: ptr OutputHash = nil): tuple[output, err: string,
+    code, writeErr: int]</a></li>
           </ul></dd>
 <dt><a name="expandHome" href="#expandHome"><span>expandHome:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -319,6 +422,10 @@
 <dt><a name="explicitPublicOnly" href="#explicitPublicOnly"><span>explicitPublicOnly:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc explicitPublicOnly(cfg: GpgConfig): bool" href="nimvault/gpg.html#explicitPublicOnly%2CGpgConfig">gpg: proc explicitPublicOnly(cfg: GpgConfig): bool</a></li>
+          </ul></dd>
+<dt><a name="exportTiles" href="#exportTiles"><span>exportTiles:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc exportTiles(repo: string; cfg: GpgConfig; dest: string; writer = &quot;&quot;): seq[string]" href="nimvault/vaultlog.html#exportTiles%2Cstring%2CGpgConfig%2Cstring%2Cstring">vaultlog: proc exportTiles(repo: string; cfg: GpgConfig; dest: string; writer = &quot;&quot;): seq[string]</a></li>
           </ul></dd>
 <dt><a name="findAppendFile" href="#findAppendFile"><span>findAppendFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -332,17 +439,33 @@
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc findEntryFile(repo: string; cfg: GpgConfig; id: string): string" href="nimvault/manifest.html#findEntryFile%2Cstring%2CGpgConfig%2Cstring">manifest: proc findEntryFile(repo: string; cfg: GpgConfig; id: string): string</a></li>
           </ul></dd>
-<dt><a name="findKeysFile" href="#findKeysFile"><span>findKeysFile:</span></a></dt><dd><ul class="simple">
-<li><a class="reference external"
-          data-doc-search-tag="dek: proc findKeysFile(repo: string; cfg: GpgConfig): string" href="nimvault/dek.html#findKeysFile%2Cstring%2CGpgConfig">dek: proc findKeysFile(repo: string; cfg: GpgConfig): string</a></li>
-          </ul></dd>
 <dt><a name="findManifest" href="#findManifest"><span>findManifest:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc findManifest(repo: string; cfg: GpgConfig): string" href="nimvault/crypto.html#findManifest%2Cstring%2CGpgConfig">crypto: proc findManifest(repo: string; cfg: GpgConfig): string</a></li>
           </ul></dd>
+<dt><a name="finishLog" href="#finishLog"><span>finishLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc finishLog(repo: string; cfg: GpgConfig; log: var VaultLog)" href="nimvault/vaultlog.html#finishLog%2Cstring%2CGpgConfig%2CVaultLog">vaultlog: proc finishLog(repo: string; cfg: GpgConfig; log: var VaultLog)</a></li>
+          </ul></dd>
+<dt><a name="finishOutput" href="#finishOutput"><span>finishOutput:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc finishOutput(ctx: var OutputHash): string" href="nimvault/fsat.html#finishOutput%2COutputHash">fsat: proc finishOutput(ctx: var OutputHash): string</a></li>
+          </ul></dd>
+<dt><a name="finishPublish" href="#finishPublish"><span>finishPublish:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc finishPublish(cfg: GpgConfig; dest: string): bool" href="nimvault/crypto.html#finishPublish%2CGpgConfig%2Cstring">crypto: proc finishPublish(cfg: GpgConfig; dest: string): bool</a></li>
+          </ul></dd>
 <dt><a name="forgetBlob" href="#forgetBlob"><span>forgetBlob:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc forgetBlob(repo, id: string)" href="nimvault/manifest.html#forgetBlob%2Cstring%2Cstring">manifest: proc forgetBlob(repo, id: string)</a></li>
+          </ul></dd>
+<dt><a name="forgetLog" href="#forgetLog"><span>forgetLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc forgetLog(repo: string)" href="nimvault/vaultlog.html#forgetLog%2Cstring">vaultlog: proc forgetLog(repo: string)</a></li>
+          </ul></dd>
+<dt><a name="forgetWritten" href="#forgetWritten"><span>forgetWritten:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc forgetWritten()" href="nimvault/crypto.html#forgetWritten">crypto: proc forgetWritten()</a></li>
           </ul></dd>
 <dt><a name="fstatAt" href="#fstatAt"><span>fstatAt:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -383,8 +506,12 @@
 <dt><a name="gpgDecryptToString" href="#gpgDecryptToString"><span>gpgDecryptToString:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc gpgDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
-                   checkPresent = false): string" href="nimvault/gpg.html#gpgDecryptToString%2CGpgConfig%2Cstring">gpg: proc gpgDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
-                   checkPresent = false): string</a></li>
+                   checkPresent = false; limit = 0): string" href="nimvault/gpg.html#gpgDecryptToString%2CGpgConfig%2Cstring%2Cint">gpg: proc gpgDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;
+                   checkPresent = false; limit = 0): string</a></li>
+          </ul></dd>
+<dt><a name="gpgDetachSign" href="#gpgDetachSign"><span>gpgDetachSign:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc gpgDetachSign(cfg: GpgConfig; inPath: string): string" href="nimvault/gpg.html#gpgDetachSign%2CGpgConfig%2Cstring">gpg: proc gpgDetachSign(cfg: GpgConfig; inPath: string): string</a></li>
           </ul></dd>
 <dt><a name="gpgEncrypt" href="#gpgEncrypt"><span>gpgEncrypt:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -420,6 +547,10 @@
            allowed: seq[string]; checkPresent = false): string" href="nimvault/gpg.html#gpgVerdict%2Cstring%2Cstring%2Cint%2Cbool%2Cseq%5Bstring%5D">gpg: proc gpgVerdict(status, path: string; code: int; verifySig: bool;
            allowed: seq[string]; checkPresent = false): string</a></li>
           </ul></dd>
+<dt><a name="gpgVerifyDetached" href="#gpgVerifyDetached"><span>gpgVerifyDetached:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)" href="nimvault/gpg.html#gpgVerifyDetached%2CGpgConfig%2Cstring%2Cstring%2Cstring">gpg: proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)</a></li>
+          </ul></dd>
 <dt><a name="groupId" href="#groupId"><span>groupId:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="dek: proc groupId(recips: seq[string]): string" href="nimvault/dek.html#groupId%2Cseq%5Bstring%5D">dek: proc groupId(recips: seq[string]): string</a></li>
@@ -432,6 +563,10 @@
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc hasAppendEntries(repo: string): bool" href="nimvault/manifest.html#hasAppendEntries%2Cstring">manifest: proc hasAppendEntries(repo: string): bool</a></li>
           </ul></dd>
+<dt><a name="HashLen" href="#HashLen"><span>HashLen:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: const HashLen" href="nimvault/tlog.html#HashLen">tlog: const HashLen</a></li>
+          </ul></dd>
 <dt><a name="hasSplitEntries" href="#hasSplitEntries"><span>hasSplitEntries:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc hasSplitEntries(repo: string): bool" href="nimvault/manifest.html#hasSplitEntries%2Cstring">manifest: proc hasSplitEntries(repo: string): bool</a></li>
@@ -439,6 +574,10 @@
 <dt><a name="initGpgConfig" href="#initGpgConfig"><span>initGpgConfig:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc initGpgConfig(cliRecipient: string; repo: string): GpgConfig" href="nimvault/gpg.html#initGpgConfig%2Cstring%2Cstring">gpg: proc initGpgConfig(cliRecipient: string; repo: string): GpgConfig</a></li>
+          </ul></dd>
+<dt><a name="initLog" href="#initLog"><span>initLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc initLog(repo: string; cfg: GpgConfig; reset = false): int" href="nimvault/vaultlog.html#initLog%2Cstring%2CGpgConfig">vaultlog: proc initLog(repo: string; cfg: GpgConfig; reset = false): int</a></li>
           </ul></dd>
 <dt><a name="initVault" href="#initVault"><span>initVault:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -452,9 +591,29 @@
 <li><a class="reference external"
           data-doc-search-tag="commands: proc installHooks(repo: string)" href="nimvault/commands.html#installHooks%2Cstring">commands: proc installHooks(repo: string)</a></li>
           </ul></dd>
+<dt><a name="isId" href="#isId"><span>isId:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: proc isId(s: string): bool" href="nimvault/manifest.html#isId%2Cstring">manifest: proc isId(s: string): bool</a></li>
+          </ul></dd>
 <dt><a name="isPathSafe" href="#isPathSafe"><span>isPathSafe:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc isPathSafe(cfg: GpgConfig; manifestPath: string): bool" href="nimvault/manifest.html#isPathSafe%2CGpgConfig%2Cstring">manifest: proc isPathSafe(cfg: GpgConfig; manifestPath: string): bool</a></li>
+          </ul></dd>
+<dt><a name="isPayload" href="#isPayload"><span>isPayload:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc isPayload(rel: string): bool" href="nimvault/vaultlog.html#isPayload%2Cstring">vaultlog: proc isPayload(rel: string): bool</a></li>
+          </ul></dd>
+<dt><a name="isSha256" href="#isSha256"><span>isSha256:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: proc isSha256(s: string): bool" href="nimvault/manifest.html#isSha256%2Cstring">manifest: proc isSha256(s: string): bool</a></li>
+          </ul></dd>
+<dt><a name="isWriterId" href="#isWriterId"><span>isWriterId:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc isWriterId(s: string): bool" href="nimvault/vaultlog.html#isWriterId%2Cstring">vaultlog: proc isWriterId(s: string): bool</a></li>
+          </ul></dd>
+<dt><a name="keepBytes" href="#keepBytes"><span>keepBytes:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc keepBytes(repo: string)" href="nimvault/vaultlog.html#keepBytes%2Cstring">vaultlog: proc keepBytes(repo: string)</a></li>
           </ul></dd>
 <dt><a name="keyFiles" href="#keyFiles"><span>keyFiles:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -467,6 +626,18 @@
 <dt><a name="keysPath" href="#keysPath"><span>keysPath:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="dek: proc keysPath(repo: string; cfg: GpgConfig): string" href="nimvault/dek.html#keysPath%2Cstring%2CGpgConfig">dek: proc keysPath(repo: string; cfg: GpgConfig): string</a></li>
+          </ul></dd>
+<dt><a name="leafHash" href="#leafHash"><span>leafHash:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc leafHash(leaf: string): string" href="nimvault/tlog.html#leafHash%2Cstring">tlog: proc leafHash(leaf: string): string</a></li>
+          </ul></dd>
+<dt><a name="leafLine" href="#leafLine"><span>leafLine:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc leafLine(l: LogLeaf): string" href="nimvault/vaultlog.html#leafLine%2CLogLeaf">vaultlog: proc leafLine(l: LogLeaf): string</a></li>
+          </ul></dd>
+<dt><a name="LinkMark" href="#LinkMark"><span>LinkMark:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: const LinkMark" href="nimvault/vaultlog.html#LinkMark">vaultlog: const LinkMark</a></li>
           </ul></dd>
 <dt><a name="list" href="#list"><span>list:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -493,20 +664,30 @@
 <dt><a name="loadManifestMeta" href="#loadManifestMeta"><span>loadManifestMeta:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
-                 checkPresent = false; adoptUnsigned = false): tuple[
-    entries: seq[VaultEntry], sealKey: string, envelope: bool,
-    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]" href="nimvault/manifest.html#loadManifestMeta%2Cstring">manifest: proc loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
-                 checkPresent = false; adoptUnsigned = false): tuple[
-    entries: seq[VaultEntry], sealKey: string, envelope: bool,
-    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]</a></li>
+                 checkPresent = false; adoptUnsigned = false): ManifestMeta" href="nimvault/manifest.html#loadManifestMeta%2Cstring">manifest: proc loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
+                 checkPresent = false; adoptUnsigned = false): ManifestMeta</a></li>
+          </ul></dd>
+<dt><a name="loadRecordDeks" href="#loadRecordDeks"><span>loadRecordDeks:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc loadRecordDeks(repo: string; cfg: GpgConfig): DekTable" href="nimvault/dek.html#loadRecordDeks%2Cstring%2CGpgConfig">dek: proc loadRecordDeks(repo: string; cfg: GpgConfig): DekTable</a></li>
           </ul></dd>
 <dt><a name="loadSplitEntries" href="#loadSplitEntries"><span>loadSplitEntries:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;
                  checkPresent = false): tuple[entries: seq[VaultEntry],
-    deks: DekTable, unread, unparsed: int]" href="nimvault/manifest.html#loadSplitEntries%2Cstring%2CGpgConfig">manifest: proc loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;
+    deks: DekTable, wraps: Table[string, string], unread, unparsed: int,
+    misnamed: seq[tuple[name, id: string]]]" href="nimvault/manifest.html#loadSplitEntries%2Cstring%2CGpgConfig">manifest: proc loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;
                  checkPresent = false): tuple[entries: seq[VaultEntry],
-    deks: DekTable, unread, unparsed: int]</a></li>
+    deks: DekTable, wraps: Table[string, string], unread, unparsed: int,
+    misnamed: seq[tuple[name, id: string]]]</a></li>
+          </ul></dd>
+<dt><a name="loadVaultLog" href="#loadVaultLog"><span>loadVaultLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc loadVaultLog(repo: string; cfg: GpgConfig): VaultLog" href="nimvault/vaultlog.html#loadVaultLog%2Cstring%2CGpgConfig">vaultlog: proc loadVaultLog(repo: string; cfg: GpgConfig): VaultLog</a></li>
+          </ul></dd>
+<dt><a name="localWriter" href="#localWriter"><span>localWriter:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc localWriter(repo: string; create = true): string" href="nimvault/vaultlog.html#localWriter%2Cstring">vaultlog: proc localWriter(repo: string; create = true): string</a></li>
           </ul></dd>
 <dt><a name="lockPath" href="#lockPath"><span>lockPath:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -516,13 +697,103 @@
 <li><a class="reference external"
           data-doc-search-tag="commands: proc lockPlaintext(repo: string; cfg: GpgConfig; allowUnsigned = false)" href="nimvault/commands.html#lockPlaintext%2Cstring%2CGpgConfig">commands: proc lockPlaintext(repo: string; cfg: GpgConfig; allowUnsigned = false)</a></li>
           </ul></dd>
+<dt><a name="logAccept" href="#logAccept"><span>logAccept:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logAccept(repo: string; cfg: GpgConfig; only: seq[string] = @[]): int" href="nimvault/commands.html#logAccept%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc logAccept(repo: string; cfg: GpgConfig; only: seq[string] = @[]): int</a></li>
+          </ul></dd>
+<dt><a name="logAcceptChanges" href="#logAcceptChanges"><span>logAcceptChanges:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logAcceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
+    LogChange]" href="nimvault/commands.html#logAcceptChanges%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc logAcceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
+    LogChange]</a></li>
+          </ul></dd>
+<dt><a name="LogChange" href="#LogChange"><span>LogChange:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: tuple LogChange" href="nimvault/vaultlog.html#LogChange">vaultlog: tuple LogChange</a></li>
+          </ul></dd>
+<dt><a name="logCommand" href="#logCommand"><span>logCommand:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logCommand(repo: string; cfg: GpgConfig; action: string;
+           paths: seq[string] = @[]; dest = &quot;&quot;; writer = &quot;&quot;; reset = false;
+           asJson = false)" href="nimvault/commands.html#logCommand%2Cstring%2CGpgConfig%2Cstring%2Cseq%5Bstring%5D%2Cstring%2Cstring">commands: proc logCommand(repo: string; cfg: GpgConfig; action: string;
+           paths: seq[string] = @[]; dest = &quot;&quot;; writer = &quot;&quot;; reset = false;
+           asJson = false)</a></li>
+          </ul></dd>
+<dt><a name="logDir" href="#logDir"><span>logDir:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc logDir(repo: string): string" href="nimvault/vaultlog.html#logDir%2Cstring">vaultlog: proc logDir(repo: string): string</a></li>
+          </ul></dd>
+<dt><a name="LogDirName" href="#LogDirName"><span>LogDirName:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: const LogDirName" href="nimvault/vaultlog.html#LogDirName">vaultlog: const LogDirName</a></li>
+          </ul></dd>
+<dt><a name="LogDrift" href="#LogDrift"><span>LogDrift:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: tuple LogDrift" href="nimvault/vaultlog.html#LogDrift">vaultlog: tuple LogDrift</a></li>
+          </ul></dd>
+<dt><a name="logDrift" href="#logDrift"><span>logDrift:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc logDrift(log: VaultLog; disk: Table[string, string]; payloads = true): LogDrift" href="nimvault/vaultlog.html#logDrift%2CVaultLog%2CTable%5Bstring%2Cstring%5D">vaultlog: proc logDrift(log: VaultLog; disk: Table[string, string]; payloads = true): LogDrift</a></li>
+          </ul></dd>
+<dt><a name="logEnabled" href="#logEnabled"><span>logEnabled:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc logEnabled(repo: string): bool" href="nimvault/vaultlog.html#logEnabled%2Cstring">vaultlog: proc logEnabled(repo: string): bool</a></li>
+          </ul></dd>
+<dt><a name="logExport" href="#logExport"><span>logExport:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logExport(repo: string; cfg: GpgConfig; dest: string; writer = &quot;&quot;): seq[string]" href="nimvault/commands.html#logExport%2Cstring%2CGpgConfig%2Cstring%2Cstring">commands: proc logExport(repo: string; cfg: GpgConfig; dest: string; writer = &quot;&quot;): seq[string]</a></li>
+          </ul></dd>
+<dt><a name="logInit" href="#logInit"><span>logInit:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logInit(repo: string; cfg: GpgConfig; reset = false): int" href="nimvault/commands.html#logInit%2Cstring%2CGpgConfig">commands: proc logInit(repo: string; cfg: GpgConfig; reset = false): int</a></li>
+          </ul></dd>
+<dt><a name="logJson" href="#logJson"><span>logJson:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logJson(repo: string; cfg: GpgConfig): string" href="nimvault/commands.html#logJson%2Cstring%2CGpgConfig">commands: proc logJson(repo: string; cfg: GpgConfig): string</a></li>
+          </ul></dd>
+<dt><a name="LogLeaf" href="#LogLeaf"><span>LogLeaf:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: object LogLeaf" href="nimvault/vaultlog.html#LogLeaf">vaultlog: object LogLeaf</a></li>
+          </ul></dd>
+<dt><a name="logRemembered" href="#logRemembered"><span>logRemembered:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc logRemembered(repo: string): bool" href="nimvault/vaultlog.html#logRemembered%2Cstring">vaultlog: proc logRemembered(repo: string): bool</a></li>
+          </ul></dd>
+<dt><a name="logRepin" href="#logRepin"><span>logRepin:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logRepin(repo: string; cfg: GpgConfig)" href="nimvault/commands.html#logRepin%2Cstring%2CGpgConfig">commands: proc logRepin(repo: string; cfg: GpgConfig)</a></li>
+          </ul></dd>
+<dt><a name="logReport" href="#logReport"><span>logReport:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logReport(repo: string; cfg: GpgConfig): string" href="nimvault/commands.html#logReport%2Cstring%2CGpgConfig">commands: proc logReport(repo: string; cfg: GpgConfig): string</a></li>
+          </ul></dd>
 <dt><a name="main" href="#main"><span>main:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="cli: proc main(args: seq[string] = commandLineParams())" href="nimvault/cli.html#main%2Cseq%5Bstring%5D">cli: proc main(args: seq[string] = commandLineParams())</a></li>
           </ul></dd>
+<dt><a name="ManifestMeta" href="#ManifestMeta"><span>ManifestMeta:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: object ManifestMeta" href="nimvault/manifest.html#ManifestMeta">manifest: object ManifestMeta</a></li>
+          </ul></dd>
 <dt><a name="manifestPath" href="#manifestPath"><span>manifestPath:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc manifestPath(repo: string; cfg: GpgConfig): string" href="nimvault/crypto.html#manifestPath%2Cstring%2CGpgConfig">crypto: proc manifestPath(repo: string; cfg: GpgConfig): string</a></li>
+          </ul></dd>
+<dt><a name="MaxClock" href="#MaxClock"><span>MaxClock:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: const MaxClock" href="nimvault/vaultlog.html#MaxClock">vaultlog: const MaxClock</a></li>
+          </ul></dd>
+<dt><a name="MaxEntryLen" href="#MaxEntryLen"><span>MaxEntryLen:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: const MaxEntryLen" href="nimvault/tlog.html#MaxEntryLen">tlog: const MaxEntryLen</a></li>
+          </ul></dd>
+<dt><a name="MaxNoteSigs" href="#MaxNoteSigs"><span>MaxNoteSigs:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: const MaxNoteSigs" href="nimvault/tlog.html#MaxNoteSigs">tlog: const MaxNoteSigs</a></li>
+          </ul></dd>
+<dt><a name="MaxRecordBytes" href="#MaxRecordBytes"><span>MaxRecordBytes:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: const MaxRecordBytes" href="nimvault/crypto.html#MaxRecordBytes">crypto: const MaxRecordBytes</a></li>
           </ul></dd>
 <dt><a name="mkdirAt" href="#mkdirAt"><span>mkdirAt:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -544,6 +815,10 @@
 <li><a class="reference external"
           data-doc-search-tag="gpg: object NimvaultError" href="nimvault/gpg.html#NimvaultError">gpg: object NimvaultError</a></li>
           </ul></dd>
+<dt><a name="nodeHash" href="#nodeHash"><span>nodeHash:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc nodeHash(left, right: string): string" href="nimvault/tlog.html#nodeHash%2Cstring%2Cstring">tlog: proc nodeHash(left, right: string): string</a></li>
+          </ul></dd>
 <dt><a name="normalizedRecipients" href="#normalizedRecipients"><span>normalizedRecipients:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="dek: proc normalizedRecipients(recips: seq[string]): seq[string]" href="nimvault/dek.html#normalizedRecipients%2Cseq%5Bstring%5D">dek: proc normalizedRecipients(recips: seq[string]): seq[string]</a></li>
@@ -551,6 +826,22 @@
 <dt><a name="noteBlob" href="#noteBlob"><span>noteBlob:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc noteBlob(repo, id, hash: string)" href="nimvault/manifest.html#noteBlob%2Cstring%2Cstring%2Cstring">manifest: proc noteBlob(repo, id, hash: string)</a></li>
+          </ul></dd>
+<dt><a name="NoteDash" href="#NoteDash"><span>NoteDash:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: const NoteDash" href="nimvault/tlog.html#NoteDash">tlog: const NoteDash</a></li>
+          </ul></dd>
+<dt><a name="NoteSig" href="#NoteSig"><span>NoteSig:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: object NoteSig" href="nimvault/tlog.html#NoteSig">tlog: object NoteSig</a></li>
+          </ul></dd>
+<dt><a name="noteText" href="#noteText"><span>noteText:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc noteText(text: string; sigs: openArray[NoteSig]): string" href="nimvault/tlog.html#noteText%2Cstring%2CopenArray%5BNoteSig%5D">tlog: proc noteText(text: string; sigs: openArray[NoteSig]): string</a></li>
+          </ul></dd>
+<dt><a name="noteWritten" href="#noteWritten"><span>noteWritten:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc noteWritten(path: string)" href="nimvault/crypto.html#noteWritten%2Cstring">crypto: proc noteWritten(path: string)</a></li>
           </ul></dd>
 <dt><a name="nvNonInteractive" href="#nvNonInteractive"><span>nvNonInteractive:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -580,17 +871,61 @@
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc openAt(dirFd: cint; path: cstring; flags: cint): cint" href="nimvault/fsat.html#openAt%2Ccint%2Ccstring%2Ccint">fsat: proc openAt(dirFd: cint; path: cstring; flags: cint): cint</a></li>
           </ul></dd>
+<dt><a name="openOwnedOutput" href="#openOwnedOutput"><span>openOwnedOutput:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc openOwnedOutput(path: string): cint" href="nimvault/gpg.html#openOwnedOutput%2Cstring">gpg: proc openOwnedOutput(path: string): cint</a></li>
+          </ul></dd>
+<dt><a name="originFor" href="#originFor"><span>originFor:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc originFor(epoch, writer: string): string" href="nimvault/vaultlog.html#originFor%2Cstring%2Cstring">vaultlog: proc originFor(epoch, writer: string): string</a></li>
+          </ul></dd>
+<dt><a name="OriginPrefix" href="#OriginPrefix"><span>OriginPrefix:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: const OriginPrefix" href="nimvault/vaultlog.html#OriginPrefix">vaultlog: const OriginPrefix</a></li>
+          </ul></dd>
 <dt><a name="orphans" href="#orphans"><span>orphans:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc orphans(repo: string; cfg: GpgConfig): seq[string]" href="nimvault/commands.html#orphans%2Cstring%2CGpgConfig">commands: proc orphans(repo: string; cfg: GpgConfig): seq[string]</a></li>
+          </ul></dd>
+<dt><a name="OutputHash" href="#OutputHash"><span>OutputHash:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: type OutputHash" href="nimvault/fsat.html#OutputHash">fsat: type OutputHash</a></li>
           </ul></dd>
 <dt><a name="overwriteFd" href="#overwriteFd"><span>overwriteFd:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc overwriteFd(fd: cint)" href="nimvault/fsat.html#overwriteFd%2Ccint">fsat: proc overwriteFd(fd: cint)</a></li>
           </ul></dd>
+<dt><a name="parseCheckpoint" href="#parseCheckpoint"><span>parseCheckpoint:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc parseCheckpoint(text: string): tuple[ok: bool, cp: Checkpoint]" href="nimvault/tlog.html#parseCheckpoint%2Cstring">tlog: proc parseCheckpoint(text: string): tuple[ok: bool, cp: Checkpoint]</a></li>
+          </ul></dd>
+<dt><a name="parseLeaf" href="#parseLeaf"><span>parseLeaf:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc parseLeaf(line: string): tuple[ok: bool, leaf: LogLeaf]" href="nimvault/vaultlog.html#parseLeaf%2Cstring">vaultlog: proc parseLeaf(line: string): tuple[ok: bool, leaf: LogLeaf]</a></li>
+          </ul></dd>
+<dt><a name="parseNote" href="#parseNote"><span>parseNote:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc parseNote(note: string): tuple[ok: bool, text: string, sigs: seq[NoteSig]]" href="nimvault/tlog.html#parseNote%2Cstring">tlog: proc parseNote(note: string): tuple[ok: bool, text: string, sigs: seq[NoteSig]]</a></li>
+          </ul></dd>
+<dt><a name="PartialHeader" href="#PartialHeader"><span>PartialHeader:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: const PartialHeader" href="nimvault/manifest.html#PartialHeader">manifest: const PartialHeader</a></li>
+          </ul></dd>
+<dt><a name="pathElements" href="#pathElements"><span>pathElements:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc pathElements(index: int): string" href="nimvault/tlog.html#pathElements%2Cint">tlog: proc pathElements(index: int): string</a></li>
+          </ul></dd>
 <dt><a name="payloadBlobHashes" href="#payloadBlobHashes"><span>payloadBlobHashes:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc payloadBlobHashes(repo: string): Table[string, string]" href="nimvault/manifest.html#payloadBlobHashes%2Cstring">manifest: proc payloadBlobHashes(repo: string): Table[string, string]</a></li>
+          </ul></dd>
+<dt><a name="payloadFiles" href="#payloadFiles"><span>payloadFiles:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: proc payloadFiles(repo: string): Table[string, string]" href="nimvault/manifest.html#payloadFiles%2Cstring">manifest: proc payloadFiles(repo: string): Table[string, string]</a></li>
+          </ul></dd>
+<dt><a name="payloadOnDisk" href="#payloadOnDisk"><span>payloadOnDisk:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc payloadOnDisk(repo, id: string): bool" href="nimvault/dek.html#payloadOnDisk%2Cstring%2Cstring">dek: proc payloadOnDisk(repo, id: string): bool</a></li>
           </ul></dd>
 <dt><a name="pinentryInsert" href="#pinentryInsert"><span>pinentryInsert:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -603,6 +938,10 @@
 <dt><a name="prepareOwnedFile" href="#prepareOwnedFile"><span>prepareOwnedFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc prepareOwnedFile(path: string)" href="nimvault/gpg.html#prepareOwnedFile%2Cstring">gpg: proc prepareOwnedFile(path: string)</a></li>
+          </ul></dd>
+<dt><a name="privateOutput" href="#privateOutput"><span>privateOutput:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc privateOutput(path: string): cint" href="nimvault/fsat.html#privateOutput%2Cstring">fsat: proc privateOutput(path: string): cint</a></li>
           </ul></dd>
 <dt><a name="privateWorkDir" href="#privateWorkDir"><span>privateWorkDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -619,6 +958,8 @@
 <dt><a name="publishSigned" href="#publishSigned"><span>publishSigned:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc publishSigned(cfg: GpgConfig; tmp, dest: string)" href="nimvault/crypto.html#publishSigned%2CGpgConfig%2Cstring%2Cstring">crypto: proc publishSigned(cfg: GpgConfig; tmp, dest: string)</a></li>
+          <li><a class="reference external"
+          data-doc-search-tag="crypto: proc publishSigned(cfg: GpgConfig; tmp, dest, emitted: string)" href="nimvault/crypto.html#publishSigned%2CGpgConfig%2Cstring%2Cstring%2Cstring">crypto: proc publishSigned(cfg: GpgConfig; tmp, dest, emitted: string)</a></li>
           </ul></dd>
 <dt><a name="readBlobIndex" href="#readBlobIndex"><span>readBlobIndex:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -632,6 +973,14 @@
 <li><a class="reference external"
           data-doc-search-tag="vaultrepo: proc readPointer(dir: string): string" href="nimvault/vaultrepo.html#readPointer%2Cstring">vaultrepo: proc readPointer(dir: string): string</a></li>
           </ul></dd>
+<dt><a name="readVaultBytes" href="#readVaultBytes"><span>readVaultBytes:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc readVaultBytes(path: string): string" href="nimvault/gpg.html#readVaultBytes%2Cstring">gpg: proc readVaultBytes(path: string): string</a></li>
+          </ul></dd>
+<dt><a name="readyToWrite" href="#readyToWrite"><span>readyToWrite:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc readyToWrite(repo: string; cfg: GpgConfig; log: VaultLog)" href="nimvault/vaultlog.html#readyToWrite%2Cstring%2CGpgConfig%2CVaultLog">vaultlog: proc readyToWrite(repo: string; cfg: GpgConfig; log: VaultLog)</a></li>
+          </ul></dd>
 <dt><a name="recalledRecord" href="#recalledRecord"><span>recalledRecord:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc recalledRecord(cfg: GpgConfig; path: string): string" href="nimvault/crypto.html#recalledRecord%2CGpgConfig%2Cstring">crypto: proc recalledRecord(cfg: GpgConfig; path: string): string</a></li>
@@ -639,6 +988,14 @@
 <dt><a name="recipientsFor" href="#recipientsFor"><span>recipientsFor:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="dek: proc recipientsFor(cfg: GpgConfig; path: string): seq[string]" href="nimvault/dek.html#recipientsFor%2CGpgConfig%2Cstring">dek: proc recipientsFor(cfg: GpgConfig; path: string): seq[string]</a></li>
+          </ul></dd>
+<dt><a name="RecordKey" href="#RecordKey"><span>RecordKey:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: tuple RecordKey" href="nimvault/dek.html#RecordKey">dek: tuple RecordKey</a></li>
+          </ul></dd>
+<dt><a name="recordPaths" href="#recordPaths"><span>recordPaths:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: iterator recordPaths(dir: string): string" href="nimvault/gpg.html#recordPaths.i%2Cstring">gpg: iterator recordPaths(dir: string): string</a></li>
           </ul></dd>
 <dt><a name="redirectedHooksDir" href="#redirectedHooksDir"><span>redirectedHooksDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -656,6 +1013,10 @@
 <li><a class="reference external"
           data-doc-search-tag="commands: proc remove(repo, path: string; cfg: GpgConfig)" href="nimvault/commands.html#remove%2Cstring%2Cstring%2CGpgConfig">commands: proc remove(repo, path: string; cfg: GpgConfig)</a></li>
           </ul></dd>
+<dt><a name="removeNoted" href="#removeNoted"><span>removeNoted:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc removeNoted(path: string)" href="nimvault/crypto.html#removeNoted%2Cstring">crypto: proc removeNoted(path: string)</a></li>
+          </ul></dd>
 <dt><a name="removeReport" href="#removeReport"><span>removeReport:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc removeReport(repo, path: string; cfg: GpgConfig): string" href="nimvault/commands.html#removeReport%2Cstring%2Cstring%2CGpgConfig">commands: proc removeReport(repo, path: string; cfg: GpgConfig): string</a></li>
@@ -672,13 +1033,23 @@
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc renameReplace(src, dest: string)" href="nimvault/crypto.html#renameReplace%2Cstring%2Cstring">crypto: proc renameReplace(src, dest: string)</a></li>
           </ul></dd>
+<dt><a name="repinLog" href="#repinLog"><span>repinLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc repinLog(repo: string; cfg: GpgConfig)" href="nimvault/vaultlog.html#repinLog%2Cstring%2CGpgConfig">vaultlog: proc repinLog(repo: string; cfg: GpgConfig)</a></li>
+          </ul></dd>
 <dt><a name="replacePath" href="#replacePath"><span>replacePath:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc replacePath(src, dest: string): cint" href="nimvault/fsat.html#replacePath%2Cstring%2Cstring">fsat: proc replacePath(src, dest: string): cint</a></li>
           </ul></dd>
+<dt><a name="resetFile" href="#resetFile"><span>resetFile:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc resetFile(fd: cint): bool" href="nimvault/fsat.html#resetFile%2Ccint">fsat: proc resetFile(fd: cint): bool</a></li>
+          </ul></dd>
 <dt><a name="resolveBlob" href="#resolveBlob"><span>resolveBlob:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="crypto: proc resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string): string" href="nimvault/crypto.html#resolveBlob%2Cstring%2CGpgConfig%2Cstring%2Cstring">crypto: proc resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string): string</a></li>
+          data-doc-search-tag="crypto: proc resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string;
+            promote = true): string" href="nimvault/crypto.html#resolveBlob%2Cstring%2CGpgConfig%2Cstring%2Cstring">crypto: proc resolveBlob(repo: string; cfg: GpgConfig; id, expectedHash: string;
+            promote = true): string</a></li>
           </ul></dd>
 <dt><a name="resolvePath" href="#resolvePath"><span>resolvePath:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -692,9 +1063,19 @@
 <li><a class="reference external"
           data-doc-search-tag="vaultrepo: proc resolveVaultRepo(cliVault = &quot;&quot;): string" href="nimvault/vaultrepo.html#resolveVaultRepo%2Cstring">vaultrepo: proc resolveVaultRepo(cliVault = &quot;&quot;): string</a></li>
           </ul></dd>
+<dt><a name="retireKeyFiles" href="#retireKeyFiles"><span>retireKeyFiles:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc retireKeyFiles(repo: string; cfg: GpgConfig; groups: seq[string] = @[];
+               snapshot = initTable[string, RecordKey]()): int" href="nimvault/dek.html#retireKeyFiles%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">dek: proc retireKeyFiles(repo: string; cfg: GpgConfig; groups: seq[string] = @[];
+               snapshot = initTable[string, RecordKey]()): int</a></li>
+          </ul></dd>
 <dt><a name="rotate" href="#rotate"><span>rotate:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc rotate(repo: string; cfg: GpgConfig; rekey = false; adopt = false)" href="nimvault/commands.html#rotate%2Cstring%2CGpgConfig">commands: proc rotate(repo: string; cfg: GpgConfig; rekey = false; adopt = false)</a></li>
+          </ul></dd>
+<dt><a name="runtimeBase" href="#runtimeBase"><span>runtimeBase:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc runtimeBase(): string" href="nimvault/crypto.html#runtimeBase">crypto: proc runtimeBase(): string</a></li>
           </ul></dd>
 <dt><a name="sameFile" href="#sameFile"><span>sameFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -723,22 +1104,30 @@
           data-doc-search-tag="manifest: proc saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
              sealKey = &quot;&quot;; envelope = false;
              knownDeks: DekTable = initTable[string, string]();
-             haveDeks = false; splitEntries = true)" href="nimvault/manifest.html#saveManifest%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2Cstring%2CDekTable">manifest: proc saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
+             haveDeks = false; splitEntries = true;
+             rewrap = initHashSet[string](); restub = false; partial = false;
+             changed = none(seq[string]))" href="nimvault/manifest.html#saveManifest%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2Cstring%2CDekTable">manifest: proc saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
              sealKey = &quot;&quot;; envelope = false;
              knownDeks: DekTable = initTable[string, string]();
-             haveDeks = false; splitEntries = true)</a></li>
+             haveDeks = false; splitEntries = true;
+             rewrap = initHashSet[string](); restub = false; partial = false;
+             changed = none(seq[string]))</a></li>
           </ul></dd>
 <dt><a name="saveManifestKeep" href="#saveManifestKeep"><span>saveManifestKeep:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
-                 envelope = false)" href="nimvault/manifest.html#saveManifestKeep%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig">manifest: proc saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
-                 envelope = false)</a></li>
+                 envelope = false;
+                 knownDeks: DekTable = initTable[string, string]();
+                 haveDeks = false; changed = none(seq[string]))" href="nimvault/manifest.html#saveManifestKeep%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2CDekTable">manifest: proc saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
+                 envelope = false;
+                 knownDeks: DekTable = initTable[string, string]();
+                 haveDeks = false; changed = none(seq[string]))</a></li>
           </ul></dd>
 <dt><a name="saveSplitEntries" href="#saveSplitEntries"><span>saveSplitEntries:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];
-                 deks: DekTable; force = false)" href="nimvault/manifest.html#saveSplitEntries%2Cstring%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CDekTable">manifest: proc saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];
-                 deks: DekTable; force = false)</a></li>
+                 deks: DekTable; rewrap = initHashSet[string]())" href="nimvault/manifest.html#saveSplitEntries%2Cstring%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CDekTable">manifest: proc saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];
+                 deks: DekTable; rewrap = initHashSet[string]())</a></li>
           </ul></dd>
 <dt><a name="scan" href="#scan"><span>scan:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -758,7 +1147,9 @@
           </ul></dd>
 <dt><a name="seal" href="#seal"><span>seal:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="commands: proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[])" href="nimvault/commands.html#seal%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[])</a></li>
+          data-doc-search-tag="commands: proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[];
+     refuseEdited = false)" href="nimvault/commands.html#seal%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[];
+     refuseEdited = false)</a></li>
           </ul></dd>
 <dt><a name="sealKey" href="#sealKey"><span>sealKey:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -772,6 +1163,14 @@
 <li><a class="reference external"
           data-doc-search-tag="commands: proc sealReport(repo: string; cfg: GpgConfig): string" href="nimvault/commands.html#sealReport%2Cstring%2CGpgConfig">commands: proc sealReport(repo: string; cfg: GpgConfig): string</a></li>
           </ul></dd>
+<dt><a name="settledRecipient" href="#settledRecipient"><span>settledRecipient:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc settledRecipient(cfg: GpgConfig): string" href="nimvault/gpg.html#settledRecipient%2CGpgConfig">gpg: proc settledRecipient(cfg: GpgConfig): string</a></li>
+          </ul></dd>
+<dt><a name="sha256Raw" href="#sha256Raw"><span>sha256Raw:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc sha256Raw(parts: varargs[string]): string" href="nimvault/tlog.html#sha256Raw%2Cvarargs%5Bstring%5D">tlog: proc sha256Raw(parts: varargs[string]): string</a></li>
+          </ul></dd>
 <dt><a name="sha256sum" href="#sha256sum"><span>sha256sum:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc sha256sum(path: string): string" href="nimvault/gpg.html#sha256sum%2Cstring">gpg: proc sha256sum(path: string): string</a></li>
@@ -779,6 +1178,10 @@
 <dt><a name="sha256sumBytes" href="#sha256sumBytes"><span>sha256sumBytes:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc sha256sumBytes(data: string): string" href="nimvault/gpg.html#sha256sumBytes%2Cstring">gpg: proc sha256sumBytes(data: string): string</a></li>
+          </ul></dd>
+<dt><a name="shown" href="#shown"><span>shown:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc shown(name: string): string" href="nimvault/tlog.html#shown%2Cstring">tlog: proc shown(name: string): string</a></li>
           </ul></dd>
 <dt><a name="shredFile" href="#shredFile"><span>shredFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -804,6 +1207,12 @@
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc signManifest(cfg: GpgConfig; path: string)" href="nimvault/crypto.html#signManifest%2CGpgConfig%2Cstring">crypto: proc signManifest(cfg: GpgConfig; path: string)</a></li>
           </ul></dd>
+<dt><a name="spentKeyFiles" href="#spentKeyFiles"><span>spentKeyFiles:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="dek: proc spentKeyFiles(repo: string; cfg: GpgConfig; groups: seq[string] = @[];
+              snapshot = initTable[string, RecordKey]()): seq[string]" href="nimvault/dek.html#spentKeyFiles%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">dek: proc spentKeyFiles(repo: string; cfg: GpgConfig; groups: seq[string] = @[];
+              snapshot = initTable[string, RecordKey]()): seq[string]</a></li>
+          </ul></dd>
 <dt><a name="splitRecordIds" href="#splitRecordIds"><span>splitRecordIds:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc splitRecordIds(repo: string): HashSet[string]" href="nimvault/manifest.html#splitRecordIds%2Cstring">manifest: proc splitRecordIds(repo: string): HashSet[string]</a></li>
@@ -811,6 +1220,10 @@
 <dt><a name="sshSign" href="#sshSign"><span>sshSign:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="age: proc sshSign(cfg: GpgConfig; path: string)" href="nimvault/age.html#sshSign%2CGpgConfig%2Cstring">age: proc sshSign(cfg: GpgConfig; path: string)</a></li>
+          </ul></dd>
+<dt><a name="sshSigningKey" href="#sshSigningKey"><span>sshSigningKey:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="age: proc sshSigningKey(cfg: GpgConfig): string" href="nimvault/age.html#sshSigningKey%2CGpgConfig">age: proc sshSigningKey(cfg: GpgConfig): string</a></li>
           </ul></dd>
 <dt><a name="sshVerify" href="#sshVerify"><span>sshVerify:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -821,6 +1234,12 @@
 <dt><a name="stagedPlaintext" href="#stagedPlaintext"><span>stagedPlaintext:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc stagedPlaintext(repo: string; cfg: GpgConfig): seq[string]" href="nimvault/commands.html#stagedPlaintext%2Cstring%2CGpgConfig">commands: proc stagedPlaintext(repo: string; cfg: GpgConfig): seq[string]</a></li>
+          </ul></dd>
+<dt><a name="staleWraps" href="#staleWraps"><span>staleWraps:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: proc staleWraps(cfg: GpgConfig; entries: seq[VaultEntry];
+           wraps: Table[string, string]; moved: bool): HashSet[string]" href="nimvault/manifest.html#staleWraps%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CTable%5Bstring%2Cstring%5D%2Cbool">manifest: proc staleWraps(cfg: GpgConfig; entries: seq[VaultEntry];
+           wraps: Table[string, string]; moved: bool): HashSet[string]</a></li>
           </ul></dd>
 <dt><a name="status" href="#status"><span>status:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -846,6 +1265,38 @@
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc syncPath(path: string)" href="nimvault/crypto.html#syncPath%2Cstring">crypto: proc syncPath(path: string)</a></li>
           </ul></dd>
+<dt><a name="TileFile" href="#TileFile"><span>TileFile:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: tuple TileFile" href="nimvault/tlog.html#TileFile">tlog: tuple TileFile</a></li>
+          </ul></dd>
+<dt><a name="tileFiles" href="#tileFiles"><span>tileFiles:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc tileFiles(leaves: openArray[string]): seq[TileFile]" href="nimvault/tlog.html#tileFiles%2CopenArray%5Bstring%5D">tlog: proc tileFiles(leaves: openArray[string]): seq[TileFile]</a></li>
+          </ul></dd>
+<dt><a name="tilePath" href="#tilePath"><span>tilePath:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc tilePath(level, index, width: int): string" href="nimvault/tlog.html#tilePath%2Cint%2Cint%2Cint">tlog: proc tilePath(level, index, width: int): string</a></li>
+          </ul></dd>
+<dt><a name="TileWidth" href="#TileWidth"><span>TileWidth:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: const TileWidth" href="nimvault/tlog.html#TileWidth">tlog: const TileWidth</a></li>
+          </ul></dd>
+<dt><a name="toHexLower" href="#toHexLower"><span>toHexLower:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc toHexLower(raw: string): string" href="nimvault/tlog.html#toHexLower%2Cstring">tlog: proc toHexLower(raw: string): string</a></li>
+          </ul></dd>
+<dt><a name="treeRoot" href="#treeRoot"><span>treeRoot:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc treeRoot(hashes: openArray[string]): string" href="nimvault/tlog.html#treeRoot%2CopenArray%5Bstring%5D">tlog: proc treeRoot(hashes: openArray[string]): string</a></li>
+          </ul></dd>
+<dt><a name="trustSettings" href="#trustSettings"><span>trustSettings:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc trustSettings(repo: string): seq[tuple[name, value: string]]" href="nimvault/gpg.html#trustSettings%2Cstring">gpg: proc trustSettings(repo: string): seq[tuple[name, value: string]]</a></li>
+          </ul></dd>
+<dt><a name="unb64" href="#unb64"><span>unb64:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc unb64(text: string): tuple[ok: bool, raw: string]" href="nimvault/tlog.html#unb64%2Cstring">tlog: proc unb64(text: string): tuple[ok: bool, raw: string]</a></li>
+          </ul></dd>
 <dt><a name="unlinkAt" href="#unlinkAt"><span>unlinkAt:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc unlinkAt(dirFd: cint; path: cstring; flags: cint): cint" href="nimvault/fsat.html#unlinkAt%2Ccint%2Ccstring%2Ccint">fsat: proc unlinkAt(dirFd: cint; path: cstring; flags: cint): cint</a></li>
@@ -862,9 +1313,17 @@
              only: seq[string] = @[]): string" href="nimvault/commands.html#unsealReport%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc unsealReport(repo: string; cfg: GpgConfig; allowUnsigned = false;
              only: seq[string] = @[]): string</a></li>
           </ul></dd>
+<dt><a name="userOutput" href="#userOutput"><span>userOutput:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc userOutput(path: string): cint" href="nimvault/fsat.html#userOutput%2Cstring">fsat: proc userOutput(path: string): cint</a></li>
+          </ul></dd>
 <dt><a name="usesAge" href="#usesAge"><span>usesAge:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc usesAge(cfg: GpgConfig): bool" href="nimvault/crypto.html#usesAge%2CGpgConfig">crypto: proc usesAge(cfg: GpgConfig): bool</a></li>
+          </ul></dd>
+<dt><a name="validName" href="#validName"><span>validName:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="tlog: proc validName(name: string): bool" href="nimvault/tlog.html#validName%2Cstring">tlog: proc validName(name: string): bool</a></li>
           </ul></dd>
 <dt><a name="validSigners" href="#validSigners"><span>validSigners:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -878,6 +1337,10 @@
 <li><a class="reference external"
           data-doc-search-tag="gpg: tuple VaultConfigFile" href="nimvault/gpg.html#VaultConfigFile">gpg: tuple VaultConfigFile</a></li>
           </ul></dd>
+<dt><a name="vaultDigest" href="#vaultDigest"><span>vaultDigest:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc vaultDigest(path: string): string" href="nimvault/gpg.html#vaultDigest%2Cstring">gpg: proc vaultDigest(path: string): string</a></li>
+          </ul></dd>
 <dt><a name="vaultDir" href="#vaultDir"><span>vaultDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc vaultDir(repo: string): string" href="nimvault/manifest.html#vaultDir%2Cstring">manifest: proc vaultDir(repo: string): string</a></li>
@@ -886,9 +1349,17 @@
 <li><a class="reference external"
           data-doc-search-tag="manifest: tuple VaultEntry" href="nimvault/manifest.html#VaultEntry">manifest: tuple VaultEntry</a></li>
           </ul></dd>
+<dt><a name="vaultInputFd" href="#vaultInputFd"><span>vaultInputFd:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="fsat: proc vaultInputFd(path: string): cint" href="nimvault/fsat.html#vaultInputFd%2Cstring">fsat: proc vaultInputFd(path: string): cint</a></li>
+          </ul></dd>
 <dt><a name="VaultLock" href="#VaultLock"><span>VaultLock:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="lock: object VaultLock" href="nimvault/lock.html#VaultLock">lock: object VaultLock</a></li>
+          </ul></dd>
+<dt><a name="VaultLog" href="#VaultLog"><span>VaultLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: object VaultLog" href="nimvault/vaultlog.html#VaultLog">vaultlog: object VaultLog</a></li>
           </ul></dd>
 <dt><a name="vaultSigners" href="#vaultSigners"><span>vaultSigners:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -930,11 +1401,13 @@
 <li><a class="reference external"
           data-doc-search-tag="commands: proc whoReport(repo: string; cfg: GpgConfig; only: seq[string] = @[]): string" href="nimvault/commands.html#whoReport%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc whoReport(repo: string; cfg: GpgConfig; only: seq[string] = @[]): string</a></li>
           </ul></dd>
+<dt><a name="WhoRow" href="#WhoRow"><span>WhoRow:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: tuple WhoRow" href="nimvault/commands.html#WhoRow">commands: tuple WhoRow</a></li>
+          </ul></dd>
 <dt><a name="whoRows" href="#whoRows"><span>whoRows:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="commands: proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
-    (string, seq[string], string)]" href="nimvault/commands.html#whoRows%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
-    (string, seq[string], string)]</a></li>
+          data-doc-search-tag="commands: proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[WhoRow]" href="nimvault/commands.html#whoRows%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[WhoRow]</a></li>
           </ul></dd>
 <dt><a name="withOwnedFd" href="#withOwnedFd"><span>withOwnedFd:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -944,9 +1417,13 @@
 <li><a class="reference external"
           data-doc-search-tag="crypto: template withPrivateUmask(body: untyped)" href="nimvault/crypto.html#withPrivateUmask.t%2Cuntyped">crypto: template withPrivateUmask(body: untyped)</a></li>
           </ul></dd>
-<dt><a name="withVaultLock" href="#withVaultLock"><span>withVaultLock:</span></a></dt><dd><ul class="simple">
+<dt><a name="WrapHeader" href="#WrapHeader"><span>WrapHeader:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
-          data-doc-search-tag="lock: template withVaultLock(repo: string; body: untyped)" href="nimvault/lock.html#withVaultLock.t%2Cstring%2Cuntyped">lock: template withVaultLock(repo: string; body: untyped)</a></li>
+          data-doc-search-tag="manifest: const WrapHeader" href="nimvault/manifest.html#WrapHeader">manifest: const WrapHeader</a></li>
+          </ul></dd>
+<dt><a name="wrapKey" href="#wrapKey"><span>wrapKey:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: proc wrapKey(cfg: GpgConfig; path: string): string" href="nimvault/manifest.html#wrapKey%2CGpgConfig%2Cstring">manifest: proc wrapKey(cfg: GpgConfig; path: string): string</a></li>
           </ul></dd>
 <dt><a name="wrapMatch" href="#wrapMatch"><span>wrapMatch:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -958,15 +1435,53 @@
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc writeAll(fd: cint; data: pointer; len: int): cint" href="nimvault/fsat.html#writeAll%2Ccint%2Cpointer%2Cint">fsat: proc writeAll(fd: cint; data: pointer; len: int): cint</a></li>
           </ul></dd>
+<dt><a name="writeAtomic" href="#writeAtomic"><span>writeAtomic:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc writeAtomic(path, content: string)" href="nimvault/crypto.html#writeAtomic%2Cstring%2Cstring">crypto: proc writeAtomic(path, content: string)</a></li>
+          </ul></dd>
 <dt><a name="writeDigestFile" href="#writeDigestFile"><span>writeDigestFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc writeDigestFile(path: string; rows: seq[(string, string)])" href="nimvault/manifest.html#writeDigestFile%2Cstring%2Cseq%5B%5D">manifest: proc writeDigestFile(path: string; rows: seq[(string, string)])</a></li>
           </ul></dd>
+<dt><a name="writePrivateFile" href="#writePrivateFile"><span>writePrivateFile:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc writePrivateFile(path, data: string; sync = false)" href="nimvault/crypto.html#writePrivateFile%2Cstring%2Cstring">crypto: proc writePrivateFile(path, data: string; sync = false)</a></li>
+          </ul></dd>
+<dt><a name="WriterLog" href="#WriterLog"><span>WriterLog:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: object WriterLog" href="nimvault/vaultlog.html#WriterLog">vaultlog: object WriterLog</a></li>
+          </ul></dd>
+<dt><a name="writeUserFile" href="#writeUserFile"><span>writeUserFile:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc writeUserFile(path, data: string)" href="nimvault/crypto.html#writeUserFile%2Cstring%2Cstring">crypto: proc writeUserFile(path, data: string)</a></li>
+          </ul></dd>
+<dt><a name="writtenFiles" href="#writtenFiles"><span>writtenFiles:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="crypto: proc writtenFiles(): HashSet[string]" href="nimvault/crypto.html#writtenFiles">crypto: proc writtenFiles(): HashSet[string]</a></li>
+          </ul></dd>
 </dl>
-      <div class="twelve-columns footer">
+      <footer class="nimvault-manual"><a href="../index.html">Nimvault manual</a><div class="manual-services" role="group" aria-label="Reading, citations and statistics">
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div></footer>
+<div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-26 21:21:43 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-27 04:34:38 UTC</small>
       </div>
     </div>
   </div>

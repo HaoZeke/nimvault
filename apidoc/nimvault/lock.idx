@@ -1,6 +1,6 @@
 nimTitle	lock	nimvault/lock.html	module nimvault/lock		0
-nim	VaultLock	nimvault/lock.html#VaultLock	object VaultLock		45
-nim	lockPath	nimvault/lock.html#lockPath,string	proc lockPath(repo: string): string		64
-nim	release	nimvault/lock.html#release,VaultLock	proc release(l: var VaultLock)		95
-nim	acquire	nimvault/lock.html#acquire,string,int	proc acquire(repo: string; timeoutMs = 30000): VaultLock		149
-nim	withVaultLock	nimvault/lock.html#withVaultLock.t,string,untyped	template withVaultLock(repo: string; body: untyped)		232
+nim	VaultLock	nimvault/lock.html#VaultLock	object VaultLock		40
+nim	lockPath	nimvault/lock.html#lockPath,string	proc lockPath(repo: string): string		53
+nim	release	nimvault/lock.html#release,VaultLock	proc release(l: var VaultLock)		91
+nim	acquire	nimvault/lock.html#acquire,string,int	proc acquire(repo: string; timeoutMs = 30000): VaultLock		140
+nim	acquireIf	nimvault/lock.html#acquireIf,bool,string	proc acquireIf(needed: bool; repo: string): VaultLock		249

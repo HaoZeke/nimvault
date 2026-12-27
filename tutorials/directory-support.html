@@ -2,7 +2,7 @@
 <html lang="en" data-accent-color="teal" data-content_root="../">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Encrypting Directories - nimvault documentation</title><link rel="shortcut icon" href="../_static/favicon-32.png"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Keybase GPG Key Management" href="../howto/keybase.html" /><link rel="prev" title="Tutorial" href="../quickstart.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Encrypting Directories - nimvault documentation</title><link rel="shortcut icon" href="../_static/favicon-32.png"/><link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Keybase GPG Key Management" href="../howto/keybase.html" /><link rel="prev" title="Restore a file from a vault" href="../quickstart.html" />
       <link rel="canonical" href="https://nimvault.rgoswami.me/tutorials/directory-support.html" /><script>
     function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
     setColorMode(localStorage._theme||"auto");
@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul class="current">
-<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../howto/vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -143,7 +145,7 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#prerequisites">Prerequisites</a></li>
 <li><a class="reference internal" href="#create-a-test-directory">Create a test directory</a></li>
 <li><a class="reference internal" href="#add-the-directory-to-the-vault">Add the directory to the vault</a></li>
-<li><a class="reference internal" href="#seal-and-commit">Seal and commit</a></li>
+<li><a class="reference internal" href="#commit">Commit</a></li>
 <li><a class="reference internal" href="#verify-the-status">Verify the status</a></li>
 <li><a class="reference internal" href="#test-the-round-trip">Test the round-trip</a></li>
 <li><a class="reference internal" href="#modify-and-re-seal">Modify and re-seal</a></li>
@@ -251,7 +253,8 @@ files.</p>
 <h2>Prerequisites<a class="headerlink" href="#prerequisites" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>nimvault installed (<code class="docutils literal notranslate"><span class="pre">nimble</span> <span class="pre">install</span> <span class="pre">nimvault</span></code>)</p></li>
-<li><p>A git repository with <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> configured</p></li>
+<li><p>A git repository with <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> configured. With the line <code class="docutils literal notranslate"><span class="pre">root</span> <span class="pre">=</span> <span class="pre">repo</span></code> in
+it, paths are stored and shown relative to the repository, as below</p></li>
 <li><p>GPG key set up</p></li>
 </ul>
 </section>
@@ -305,25 +308,13 @@ files.</p>
 <li><p>The manifest was updated with all 4 entries</p></li>
 </ul>
 </section>
-<section id="seal-and-commit">
-<h2>Seal and commit<a class="headerlink" href="#seal-and-commit" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>seal
-</span><span data-line="2">git<span class="w"> </span>add<span class="w"> </span>.vault/<span class="w"> </span>.gitignore
-</span><span data-line="3">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add secrets directory&quot;</span>
+<section id="commit">
+<h2>Commit<a class="headerlink" href="#commit" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>add<span class="w"> </span>.vault/<span class="w"> </span>.gitignore
+</span><span data-line="2">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add secrets directory&quot;</span>
 </span></pre></div>
 </div>
-<p>Output:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">------------------------------------------------------------------------
-</span><span data-line="2">  Sealing vault ...
-</span><span data-line="3">------------------------------------------------------------------------
-</span><span data-line="4">  .secrets/api_key.txt
-</span><span data-line="5">  .secrets/database.conf
-</span><span data-line="6">  .secrets/tokens/jwt_secret.txt
-</span><span data-line="7">  .secrets/tokens/refresh_token.txt
-</span><span data-line="8">
-</span><span data-line="9">Sealed 4 file(s).
-</span></pre></div>
-</div>
+<p><code class="docutils literal notranslate"><span class="pre">add-dir</span></code> has encrypted the files. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code> is for the ones you edit later.</p>
 </section>
 <section id="verify-the-status">
 <h2>Verify the status<a class="headerlink" href="#verify-the-status" title="Link to this heading">¶</a></h2>
@@ -382,12 +373,14 @@ files.</p>
 </section>
 <section id="modify-and-re-seal">
 <h2>Modify and re-seal<a class="headerlink" href="#modify-and-re-seal" title="Link to this heading">¶</a></h2>
-<p>Add a new file to the directory:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">cat<span class="w"> </span>&gt;<span class="w"> </span>.secrets/tokens/access_token.txt<span class="w"> </span><span class="s">&lt;&lt; EOF</span>
-</span><span data-line="2"><span class="s">access-token-xyz789</span>
-</span><span data-line="3"><span class="s">EOF</span>
-</span><span data-line="4">
-</span><span data-line="5">nimvault<span class="w"> </span>status
+<p>Edit one file, and put a new one in the directory:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;DB_PORT=5432&quot;</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>.secrets/database.conf
+</span><span data-line="2">
+</span><span data-line="3">cat<span class="w"> </span>&gt;<span class="w"> </span>.secrets/tokens/access_token.txt<span class="w"> </span><span class="s">&lt;&lt; EOF</span>
+</span><span data-line="4"><span class="s">access-token-xyz789</span>
+</span><span data-line="5"><span class="s">EOF</span>
+</span><span data-line="6">
+</span><span data-line="7">nimvault<span class="w"> </span>status
 </span></pre></div>
 </div>
 <p>Output:</p>
@@ -395,15 +388,16 @@ files.</p>
 </span><span data-line="2">  Vault status
 </span><span data-line="3">------------------------------------------------------------------------
 </span><span data-line="4">  [in-sync]   .secrets/api_key.txt
-</span><span data-line="5">  [in-sync]   .secrets/database.conf
+</span><span data-line="5">  [modified]  .secrets/database.conf
 </span><span data-line="6">  [in-sync]   .secrets/tokens/jwt_secret.txt
 </span><span data-line="7">  [in-sync]   .secrets/tokens/refresh_token.txt
-</span><span data-line="8">  [missing]   .secrets/tokens/access_token.txt
 </span></pre></div>
 </div>
-<p>The new file shows as <code class="docutils literal notranslate"><span class="pre">[missing]</span></code> because it’s not in the vault yet. Add it:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>add<span class="w"> </span>.secrets/tokens/access_token.txt
-</span><span data-line="2">nimvault<span class="w"> </span>seal
+<p><code class="docutils literal notranslate"><span class="pre">status</span></code> goes through the entries of the vault, so it does not list the new file.
+<code class="docutils literal notranslate"><span class="pre">[missing]</span></code> would be the opposite: an entry whose file is not on disk. Seal the
+edit and add the new file:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>seal
+</span><span data-line="2">nimvault<span class="w"> </span>add<span class="w"> </span>.secrets/tokens/access_token.txt
 </span><span data-line="3">git<span class="w"> </span>add<span class="w"> </span>.vault/<span class="w"> </span>.gitignore
 </span><span data-line="4">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add access_token&quot;</span>
 </span></pre></div>
@@ -428,9 +422,9 @@ files.</p>
 <p>You have successfully:</p>
 <ol class="arabic simple">
 <li><p>Added a directory with nested structure to the vault</p></li>
-<li><p>Sealed and committed the encrypted blobs</p></li>
+<li><p>Committed the encrypted blobs</p></li>
 <li><p>Tested the unseal round-trip (directory structure restored)</p></li>
-<li><p>Modified files and re-sealed</p></li>
+<li><p>Edited a file, sealed it, and added a new one</p></li>
 <li><p>Removed files from the vault</p></li>
 </ol>
 </section>
@@ -463,7 +457,7 @@ files.</p>
     <a href="../quickstart.html">
       <i class="i-lucide chevron-left"></i>
       <div class="page-info">
-        <span>Previous</span><div class="title">Tutorial</div></div>
+        <span>Previous</span><div class="title">Restore a file from a vault</div></div>
     </a>
   </div><div class="navigation-next">
     <a href="../howto/keybase.html">
@@ -480,23 +474,23 @@ files.</p>
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

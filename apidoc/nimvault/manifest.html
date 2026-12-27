@@ -20,6 +20,25 @@
 
 <!-- JS -->
 <script type="text/javascript" src="../dochack.js?v=2.2.2"></script>
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<style>
+.manual-services{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem 1rem;padding:1rem 0;max-width:100%;box-sizing:border-box}
+.manual-services a{display:inline-flex;align-items:center;min-height:44px;max-width:100%}
+.manual-services img{max-width:100%;height:auto}
+html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
+.manual-services button.sembr-toggle{min-height:44px;white-space:normal;color:inherit}
+.manual-services :focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.manual-services .service-provider{font-size:.9em;text-decoration:underline}
+@media(max-width:44rem){
+  article,main,.document,.navigation-next,.navigation-prev,.rgdesc-hero span,.rgdesc-btn{min-width:0;overflow-wrap:anywhere}
+  :is(article,main,.document) :is(code,.literal,.sig,.sig-param,.pre):not(pre *){white-space:normal;overflow-wrap:anywhere}
+  .navigation-next,.navigation-prev,.navigation-title,.navigation-prev span,.navigation-next span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+  :is(article,main,.document) pre{max-width:100%;overflow-x:auto}
+  :is(article,main,.document) table{display:block;max-width:100%;overflow-x:auto}
+}
+</style>
 </head>
 <body>
   <div class="document" id="documentId">
@@ -63,6 +82,21 @@
   ekFile = &quot;file&quot;,          ## Regular file entry
   ekDir = &quot;dir&quot;              ## Directory entry
                              ## hash = SHA-256 of ciphertext blob; contentHash = SHA-256 of plaintext (optional, v4+).">EntryKind</a></li>
+<li><a class="reference" href="#ManifestMeta" title="ManifestMeta = object
+  entries*: seq[VaultEntry]
+  sealKey*: string           ## what the vault was last sealed under, &quot;&quot; when unknown
+  envelope*: bool            ## payloads sit under their own data keys
+  partial*: bool             ## the seal key may not speak for every record
+  stubUnread*: bool          ## no secret key here opens the combined manifest
+  unopened*: int             ## records no secret key here opens
+  unparsed*: int             ## records and rows that open and hold no entry
+  misnamed*: seq[tuple[name, id: string]] ## record files that hold the entry `id` under another name
+  deks*: DekTable            ## from the records, never from a key file
+  wraps*: Table[string, string] ## `wrapKey` of each record that states one
+  rows*: bool                ## the combined manifest still lists entries
+  unmoved*: int              ## rows among `entries`: they have no record yet
+  adopted*: seq[AppendSkip]  ## fragments this load took in
+  skippedAppends*: seq[AppendSkip] ## fragments it did not">ManifestMeta</a></li>
 <li><a class="reference" href="#VaultEntry" title="VaultEntry = tuple[id, path, hash: string, kind: EntryKind, contentHash: string]">VaultEntry</a></li>
 
     </ul>
@@ -79,7 +113,9 @@
 <li><a class="reference" href="#EntryDirName" title="EntryDirName = &quot;e&quot;">EntryDirName</a></li>
 <li><a class="reference" href="#EntryHeader" title="EntryHeader = &quot;# vault-entry-v7&quot;">EntryHeader</a></li>
 <li><a class="reference" href="#EnvelopeHeader" title="EnvelopeHeader = &quot;# vault-envelope&quot;">EnvelopeHeader</a></li>
+<li><a class="reference" href="#PartialHeader" title="PartialHeader = &quot;# vault-unwrapped&quot;">PartialHeader</a></li>
 <li><a class="reference" href="#SealKeyHeader" title="SealKeyHeader = &quot;# vault-seal-key&quot;">SealKeyHeader</a></li>
+<li><a class="reference" href="#WrapHeader" title="WrapHeader = &quot;# vault-wrap&quot;">WrapHeader</a></li>
 
     </ul>
   </details>
@@ -148,8 +184,16 @@
   <li><a class="reference" href="#hasSplitEntries%2Cstring" title="hasSplitEntries(repo: string): bool">hasSplitEntries(repo: string): bool</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">isId
+  <li><a class="reference" href="#isId%2Cstring" title="isId(s: string): bool">isId(s: string): bool</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">isPathSafe
   <li><a class="reference" href="#isPathSafe%2CGpgConfig%2Cstring" title="isPathSafe(cfg: GpgConfig; manifestPath: string): bool">isPathSafe(cfg: GpgConfig; manifestPath: string): bool</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">isSha256
+  <li><a class="reference" href="#isSha256%2Cstring" title="isSha256(s: string): bool">isSha256(s: string): bool</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">loadManifest
@@ -160,20 +204,18 @@
 </ul>
 <ul class="simple nested-toc-section">loadManifestMeta
   <li><a class="reference" href="#loadManifestMeta%2Cstring" title="loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
-                 checkPresent = false; adoptUnsigned = false): tuple[
-    entries: seq[VaultEntry], sealKey: string, envelope: bool,
-    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]">loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
-                 checkPresent = false; adoptUnsigned = false): tuple[
-    entries: seq[VaultEntry], sealKey: string, envelope: bool,
-    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]</a></li>
+                 checkPresent = false; adoptUnsigned = false): ManifestMeta">loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
+                 checkPresent = false; adoptUnsigned = false): ManifestMeta</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">loadSplitEntries
   <li><a class="reference" href="#loadSplitEntries%2Cstring%2CGpgConfig" title="loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;
                  checkPresent = false): tuple[entries: seq[VaultEntry],
-    deks: DekTable, unread, unparsed: int]">loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;
+    deks: DekTable, wraps: Table[string, string], unread, unparsed: int,
+    misnamed: seq[tuple[name, id: string]]]">loadSplitEntries(repo: string; cfg: GpgConfig; verifySig = false;
                  checkPresent = false): tuple[entries: seq[VaultEntry],
-    deks: DekTable, unread, unparsed: int]</a></li>
+    deks: DekTable, wraps: Table[string, string], unread, unparsed: int,
+    misnamed: seq[tuple[name, id: string]]]</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">noteBlob
@@ -182,6 +224,10 @@
 </ul>
 <ul class="simple nested-toc-section">payloadBlobHashes
   <li><a class="reference" href="#payloadBlobHashes%2Cstring" title="payloadBlobHashes(repo: string): Table[string, string]">payloadBlobHashes(repo: string): Table[string, string]</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">payloadFiles
+  <li><a class="reference" href="#payloadFiles%2Cstring" title="payloadFiles(repo: string): Table[string, string]">payloadFiles(repo: string): Table[string, string]</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">readBlobIndex
@@ -208,22 +254,30 @@
   <li><a class="reference" href="#saveManifest%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2Cstring%2CDekTable" title="saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
              sealKey = &quot;&quot;; envelope = false;
              knownDeks: DekTable = initTable[string, string]();
-             haveDeks = false; splitEntries = true)">saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
+             haveDeks = false; splitEntries = true;
+             rewrap = initHashSet[string](); restub = false; partial = false;
+             changed = none(seq[string]))">saveManifest(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
              sealKey = &quot;&quot;; envelope = false;
              knownDeks: DekTable = initTable[string, string]();
-             haveDeks = false; splitEntries = true)</a></li>
+             haveDeks = false; splitEntries = true;
+             rewrap = initHashSet[string](); restub = false; partial = false;
+             changed = none(seq[string]))</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">saveManifestKeep
-  <li><a class="reference" href="#saveManifestKeep%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig" title="saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
-                 envelope = false)">saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
-                 envelope = false)</a></li>
+  <li><a class="reference" href="#saveManifestKeep%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2CDekTable" title="saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
+                 envelope = false;
+                 knownDeks: DekTable = initTable[string, string]();
+                 haveDeks = false; changed = none(seq[string]))">saveManifestKeep(repo: string; entries: seq[VaultEntry]; cfg: GpgConfig;
+                 envelope = false;
+                 knownDeks: DekTable = initTable[string, string]();
+                 haveDeks = false; changed = none(seq[string]))</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">saveSplitEntries
   <li><a class="reference" href="#saveSplitEntries%2Cstring%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CDekTable" title="saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];
-                 deks: DekTable; force = false)">saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];
-                 deks: DekTable; force = false)</a></li>
+                 deks: DekTable; rewrap = initHashSet[string]())">saveSplitEntries(repo: string; cfg: GpgConfig; entries: seq[VaultEntry];
+                 deks: DekTable; rewrap = initHashSet[string]())</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">sealKey
@@ -232,6 +286,12 @@
 </ul>
 <ul class="simple nested-toc-section">splitRecordIds
   <li><a class="reference" href="#splitRecordIds%2Cstring" title="splitRecordIds(repo: string): HashSet[string]">splitRecordIds(repo: string): HashSet[string]</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">staleWraps
+  <li><a class="reference" href="#staleWraps%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CTable%5Bstring%2Cstring%5D%2Cbool" title="staleWraps(cfg: GpgConfig; entries: seq[VaultEntry];
+           wraps: Table[string, string]; moved: bool): HashSet[string]">staleWraps(cfg: GpgConfig; entries: seq[VaultEntry];
+           wraps: Table[string, string]; moved: bool): HashSet[string]</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">storePath
@@ -244,6 +304,10 @@
 </ul>
 <ul class="simple nested-toc-section">vaultDir
   <li><a class="reference" href="#vaultDir%2Cstring" title="vaultDir(repo: string): string">vaultDir(repo: string): string</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">wrapKey
+  <li><a class="reference" href="#wrapKey%2CGpgConfig%2Cstring" title="wrapKey(cfg: GpgConfig; path: string): string">wrapKey(cfg: GpgConfig; path: string): string</a></li>
 
 </ul>
 <ul class="simple nested-toc-section">writeDigestFile
@@ -266,7 +330,7 @@
     <div class="section" id="6">
   <h1><a class="toc-backref" href="#6">Imports</a></h1>
   <dl class="item">
-    <a class="reference external" href="gpg.html">gpg</a>, <a class="reference external" href="crypto.html">crypto</a>, <a class="reference external" href="dek.html">dek</a>
+    <a class="reference external" href="gpg.html">gpg</a>, <a class="reference external" href="crypto.html">crypto</a>, <a class="reference external" href="dek.html">dek</a>, <a class="reference external" href="tlog.html">tlog</a>
   </dl>
 </div>
 <div class="section" id="7">
@@ -291,6 +355,28 @@
   <dt id="ekFile"><code>ekFile</code></dt><dd>A regular file, stored as <code>file</code>.</dd>
   <dt id="ekDir"><code>ekDir</code></dt><dd>A directory, stored as <code>dir</code>.</dd>
 </dl>
+    
+  </dd>
+</div>
+<div id="ManifestMeta">
+  <dt><pre><a href="manifest.html#ManifestMeta"><span class="Identifier">ManifestMeta</span></a> <span class="Other">=</span> <span class="Keyword">object</span>
+  <span class="Identifier">entries</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span>
+  <span class="Identifier">sealKey</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>           <span class="Comment">## what the vault was last sealed under, &quot;&quot; when unknown</span>
+  <span class="Identifier">envelope</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>            <span class="Comment">## payloads sit under their own data keys</span>
+  <span class="Identifier">partial</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>             <span class="Comment">## the seal key may not speak for every record</span>
+  <span class="Identifier">stubUnread</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>          <span class="Comment">## no secret key here opens the combined manifest</span>
+  <span class="Identifier">unopened</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int</span>             <span class="Comment">## records no secret key here opens</span>
+  <span class="Identifier">unparsed</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int</span>             <span class="Comment">## records and rows that open and hold no entry</span>
+  <span class="Identifier">misnamed</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Keyword">tuple</span><span class="Other">[</span><span class="Identifier">name</span><span class="Other">,</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">]</span><span class="Other">]</span> <span class="Comment">## record files that hold the entry `id` under another name</span>
+  <span class="Identifier">deks</span><span class="Operator">*</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a>            <span class="Comment">## from the records, never from a key file</span>
+  <span class="Identifier">wraps</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">Table</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">]</span> <span class="Comment">## `wrapKey` of each record that states one</span>
+  <span class="Identifier">rows</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>                <span class="Comment">## the combined manifest still lists entries</span>
+  <span class="Identifier">unmoved</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">int</span>              <span class="Comment">## rows among `entries`: they have no record yet</span>
+  <span class="Identifier">adopted</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#AppendSkip"><span class="Identifier">AppendSkip</span></a><span class="Other">]</span>  <span class="Comment">## fragments this load took in</span>
+  <span class="Identifier">skippedAppends</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#AppendSkip"><span class="Identifier">AppendSkip</span></a><span class="Other">]</span> <span class="Comment">## fragments it did not</span></pre></dt>
+  <dd>
+    
+    
     
   </dd>
 </div>
@@ -364,11 +450,27 @@
     
   </dd>
 </div>
+<div id="PartialHeader">
+  <dt><pre><a href="manifest.html#PartialHeader"><span class="Identifier">PartialHeader</span></a> <span class="Other">=</span> <span class="StringLit">&quot;# vault-unwrapped&quot;</span></pre></dt>
+  <dd>
+    
+    In the stub: some record that does not state its settings may be older than the seal key says. The machine that changed the settings could not open it.
+    
+  </dd>
+</div>
 <div id="SealKeyHeader">
   <dt><pre><a href="manifest.html#SealKeyHeader"><span class="Identifier">SealKeyHeader</span></a> <span class="Other">=</span> <span class="StringLit">&quot;# vault-seal-key&quot;</span></pre></dt>
   <dd>
     
     Comment header, so every older reader skips it as a comment.
+    
+  </dd>
+</div>
+<div id="WrapHeader">
+  <dt><pre><a href="manifest.html#WrapHeader"><span class="Identifier">WrapHeader</span></a> <span class="Other">=</span> <span class="StringLit">&quot;# vault-wrap&quot;</span></pre></dt>
+  <dd>
+    
+    In a record: <tt class="docutils literal"><span class="pre"><span class="Identifier">wrapKey</span></span></tt> of the settings it was sealed under. Every reader skips it as a comment.
     
   </dd>
 </div>
@@ -380,7 +482,8 @@
   <dl class="item">
     <div id="appendDir-procs-all">
   <div id="appendDir,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#appendDir%2Cstring"><span class="Identifier">appendDir</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#appendDir%2Cstring"><span class="Identifier">appendDir</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
+                                       <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -391,8 +494,8 @@
 </div>
 <div id="appendFile-procs-all">
   <div id="appendFile,string,GpgConfig,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#appendFile%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">appendFile</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#appendFile%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">appendFile</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -403,8 +506,8 @@
 </div>
 <div id="appendRecordIds-procs-all">
   <div id="appendRecordIds,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#appendRecordIds%2Cstring"><span class="Identifier">appendRecordIds</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">HashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#appendRecordIds%2Cstring"><span class="Identifier">appendRecordIds</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">HashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -428,7 +531,8 @@
 <div id="dropAppendRecord-procs-all">
   <div id="dropAppendRecord,string,GpgConfig,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#dropAppendRecord%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">dropAppendRecord</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Remove one public-key fragment. A signed <tt class="docutils literal"><span class="pre"><span class="Identifier">e</span><span class="Operator">/</span></span></tt> record has replaced it, or the entry itself is gone.
@@ -440,7 +544,8 @@
 <div id="dropEntryRecord-procs-all">
   <div id="dropEntryRecord,string,GpgConfig,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#dropEntryRecord%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">dropEntryRecord</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Remove one split record this command just deleted. Other stems stay.
@@ -451,7 +556,8 @@
 </div>
 <div id="entryDir-procs-all">
   <div id="entryDir,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#entryDir%2Cstring"><span class="Identifier">entryDir</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#entryDir%2Cstring"><span class="Identifier">entryDir</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
+                                      <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -462,8 +568,8 @@
 </div>
 <div id="entryFile-procs-all">
   <div id="entryFile,string,GpgConfig,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#entryFile%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">entryFile</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#entryFile%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">entryFile</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -488,7 +594,7 @@
 <div id="findAppendFile-procs-all">
   <div id="findAppendFile,string,GpgConfig,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#findAppendFile%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">findAppendFile</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -500,7 +606,7 @@
 <div id="findEntryFile-procs-all">
   <div id="findEntryFile,string,GpgConfig,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#findEntryFile%2Cstring%2CGpgConfig%2Cstring"><span class="Identifier">findEntryFile</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -512,8 +618,7 @@
 <div id="forgetBlob-procs-all">
   <div id="forgetBlob,string,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#forgetBlob%2Cstring%2Cstring"><span class="Identifier">forgetBlob</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">,</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span>
-    <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-                                <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
@@ -535,7 +640,7 @@
 </div>
 <div id="hasAppendEntries-procs-all">
   <div id="hasAppendEntries,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#hasAppendEntries%2Cstring"><span class="Identifier">hasAppendEntries</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
+  <dt><pre><span class="Keyword">proc</span> <a href="#hasAppendEntries%2Cstring"><span class="Identifier">hasAppendEntries</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
     <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
@@ -547,11 +652,22 @@
 </div>
 <div id="hasSplitEntries-procs-all">
   <div id="hasSplitEntries,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#hasSplitEntries%2Cstring"><span class="Identifier">hasSplitEntries</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
+  <dt><pre><span class="Keyword">proc</span> <a href="#hasSplitEntries%2Cstring"><span class="Identifier">hasSplitEntries</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
     <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
+    
+  </dd>
+</div>
+
+</div>
+<div id="isId-procs-all">
+  <div id="isId,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#isId%2Cstring"><span class="Identifier">isId</span></a><span class="Other">(</span><span class="Identifier">s</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    What <tt class="docutils literal"><span class="pre"><span class="Identifier">genId</span></span></tt> returns. An id names files, so nothing else is one.
     
   </dd>
 </div>
@@ -569,19 +685,28 @@
 </div>
 
 </div>
+<div id="isSha256-procs-all">
+  <div id="isSha256,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#isSha256%2Cstring"><span class="Identifier">isSha256</span></a><span class="Other">(</span><span class="Identifier">s</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">bool</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Lower-case hex, as every hash in a vault is written.
+    
+  </dd>
+</div>
+
+</div>
 <div id="loadManifest-procs-all">
   <div id="loadManifest,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#loadManifest%2Cstring"><span class="Identifier">loadManifest</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">cfg</span> <span class="Other">=</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">;</span>
                   <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
     <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Entries only; see <a class="reference internal nimdoc" title="proc loadManifestMeta(repo: string; verifySig = false; cfg = GpgConfig();
-                 checkPresent = false; adoptUnsigned = false): tuple[
-    entries: seq[VaultEntry], sealKey: string, envelope: bool,
-    unopened, unparsed: int, deks: DekTable, skippedAppends: seq[AppendSkip]]" href="#loadManifestMeta,string">loadManifestMeta</a> when the seal key matters.
+                 checkPresent = false; adoptUnsigned = false): ManifestMeta" href="#loadManifestMeta,string">loadManifestMeta</a> when the seal key matters.
     
   </dd>
 </div>
@@ -590,15 +715,14 @@
 <div id="loadManifestMeta-procs-all">
   <div id="loadManifestMeta,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#loadManifestMeta%2Cstring"><span class="Identifier">loadManifestMeta</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">cfg</span> <span class="Other">=</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">;</span>
-                      <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">adoptUnsigned</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Keyword">tuple</span><span class="Other">[</span>
-    <span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">sealKey</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">envelope</span><span class="Other">:</span> <span class="Identifier">bool</span><span class="Other">,</span>
-    <span class="Identifier">unopened</span><span class="Other">,</span> <span class="Identifier">unparsed</span><span class="Other">:</span> <span class="Identifier">int</span><span class="Other">,</span> <span class="Identifier">deks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a><span class="Other">,</span> <span class="Identifier">skippedAppends</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#AppendSkip"><span class="Identifier">AppendSkip</span></a><span class="Other">]</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
-    <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+                      <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">adoptUnsigned</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <a href="manifest.html#ManifestMeta"><span class="Identifier">ManifestMeta</span></a> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
     <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    <p>Decrypt and parse the vault manifest, with the seal key it was written under (empty for v4 and earlier, which did not record one). Returns empty seq if no manifest exists. <tt class="docutils literal"><span class="pre"><span class="Identifier">unparsed</span></span></tt> counts records and manifest lines that opened but hold no entry this binary can read. Supports v1–v5 (v4 adds plaintext contentHash for fast <tt class="docutils literal"><span class="pre"><span class="Identifier">status</span></span></tt>; v5 adds the <tt class="docutils literal"><span class="pre"><span class="Comment"># vault-seal-key</span></span></tt> header).</p>
+    <p>Decrypt and parse the vault manifest, with the seal key it was written under (empty for v4 and earlier, which did not record one). Returns no entries if no manifest exists. Supports v1 to v5 (v4 adds plaintext contentHash for fast <tt class="docutils literal"><span class="pre"><span class="Identifier">status</span></span></tt>; v5 adds the <tt class="docutils literal"><span class="pre"><span class="Comment"># vault-seal-key</span></span></tt> header) and the per-entry records of v7.</p>
+<p>Moving a combined manifest to records writes one record per entry, and can stop in between. A row that has no record and whose payload is on disk is therefore an entry too; the next write gives it its record. <tt class="docutils literal"><span class="pre"><span class="Identifier">rm</span></span></tt> takes the payload away, so a row an older version left behind for a removed entry does not come back.</p>
 <p><tt class="docutils literal"><span class="pre"><span class="Identifier">cfg</span></span></tt> is optional so the many call sites that only read a gpg vault stay unchanged. <tt class="docutils literal"><span class="pre"><span class="Identifier">findManifest</span></span></tt> still refuses to report a vault sealed by the other backend as empty, so omitting it fails loudly rather than quietly.</p>
 <p><tt class="docutils literal"><span class="pre"><span class="Identifier">checkPresent</span></span></tt> is <tt class="docutils literal"><span class="pre"><span class="Operator">--</span><span class="Identifier">allow</span><span class="Operator">-</span><span class="Identifier">unsigned</span></span></tt>: with <tt class="docutils literal"><span class="pre"><span class="Identifier">verifySig</span></span></tt> off, a signature that is present must still verify and come from a configured signer.</p>
 <p><tt class="docutils literal"><span class="pre"><span class="Identifier">adoptUnsigned</span></span></tt> merges an unsigned <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span><span class="Operator">/</span><span class="Identifier">a</span><span class="Operator">/</span></span></tt> fragment into the result so <tt class="docutils literal"><span class="pre"><span class="Identifier">rotate</span> <span class="Operator">--</span><span class="Identifier">adopt</span></span></tt> can rewrite it as a signed record. Without it, and while <tt class="docutils literal"><span class="pre"><span class="Identifier">verifySig</span></span></tt> is set, those fragments are listed in <tt class="docutils literal"><span class="pre"><span class="Identifier">skippedAppends</span></span></tt> and are not entries. A duplicate id or path is always a skip: the signed entry wins.</p>
@@ -612,13 +736,16 @@
   <div id="loadSplitEntries,string,GpgConfig">
   <dt><pre><span class="Keyword">proc</span> <a href="#loadSplitEntries%2Cstring%2CGpgConfig"><span class="Identifier">loadSplitEntries</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">verifySig</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
                       <span class="Identifier">checkPresent</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Keyword">tuple</span><span class="Other">[</span><span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">deks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a><span class="Other">,</span> <span class="Identifier">unread</span><span class="Other">,</span> <span class="Identifier">unparsed</span><span class="Other">:</span> <span class="Identifier">int</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span>
-    <span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
-    <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">deks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a><span class="Other">,</span> <span class="Identifier">wraps</span><span class="Other">:</span> <span class="Identifier">Table</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">unread</span><span class="Other">,</span> <span class="Identifier">unparsed</span><span class="Other">:</span> <span class="Identifier">int</span><span class="Other">,</span>
+    <span class="Identifier">misnamed</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Keyword">tuple</span><span class="Other">[</span><span class="Identifier">name</span><span class="Other">,</span> <span class="Identifier">id</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">]</span><span class="Other">]</span><span class="Other">]</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
+    <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Union of every per-entry record this machine can open. <tt class="docutils literal"><span class="pre"><span class="Identifier">unparsed</span></span></tt> counts records that opened and verified but hold no entry line.
+    <p>Union of every per-entry record this machine can open. <tt class="docutils literal"><span class="pre"><span class="Identifier">unparsed</span></span></tt> counts records that opened and verified but hold no entry line. <tt class="docutils literal"><span class="pre"><span class="Identifier">wraps</span></span></tt> holds the <tt class="docutils literal"><span class="pre"><span class="Identifier">wrapKey</span></span></tt> of each record that states one.</p>
+<p>A record is named after its entry. One under another name is <tt class="docutils literal"><span class="pre"><span class="Identifier">misnamed</span></span></tt> and no entry: it is a copy, possibly of an old version, and its signature verifies whatever the file is called.</p>
+
     
   </dd>
 </div>
@@ -627,8 +754,8 @@
 <div id="noteBlob-procs-all">
   <div id="noteBlob,string,string,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#noteBlob%2Cstring%2Cstring%2Cstring"><span class="Identifier">noteBlob</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">,</span> <span class="Identifier">id</span><span class="Other">,</span> <span class="Identifier">hash</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span>
-    <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span>
+                                        <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Record one payload hash and leave every other id alone. A writer who cannot read those entries must not drop their lines.
@@ -644,7 +771,19 @@
     <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Top-level <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span><span class="Operator">/&lt;</span><span class="DecNumber">16</span> <span class="Identifier">hex</span><span class="Operator">&gt;.</span><span class="Identifier">gpg</span></span></tt> files. Key files are <tt class="docutils literal"><span class="pre"><span class="Identifier">keys</span><span class="Operator">.&lt;</span><span class="Identifier">id</span><span class="Operator">&gt;.</span><span class="Identifier">gpg</span></span></tt> and are not payloads.
+    Id to SHA-256 of the <tt class="docutils literal"><span class="pre"><span class="Identifier">payloadFiles</span></span></tt>.
+    
+  </dd>
+</div>
+
+</div>
+<div id="payloadFiles-procs-all">
+  <div id="payloadFiles,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#payloadFiles%2Cstring"><span class="Identifier">payloadFiles</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">Table</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Id to path of the top-level <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span><span class="Operator">/&lt;</span><span class="DecNumber">16</span> <span class="Identifier">hex</span><span class="Operator">&gt;.</span><span class="Identifier">gpg</span></span></tt> files. Key files are <tt class="docutils literal"><span class="pre"><span class="Identifier">keys</span><span class="Operator">.&lt;</span><span class="Identifier">id</span><span class="Operator">&gt;.</span><span class="Identifier">gpg</span></span></tt> and are not payloads.
     
   </dd>
 </div>
@@ -656,7 +795,9 @@
     <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Payload id to ciphertext sha256. No paths. Empty when the file is absent.
+    <p>Payload id to ciphertext sha256. No paths. Empty when the file is absent.</p>
+<p>The file is plain text in a repository others push to, and every write carries its rows over. Only what <tt class="docutils literal"><span class="pre"><span class="Identifier">writeBlobIndex</span></span></tt> writes is taken, and nothing through a symbolic link: it could name any file of this user.</p>
+
     
   </dd>
 </div>
@@ -689,10 +830,9 @@
 <div id="saveAppendRecord-procs-all">
   <div id="saveAppendRecord,string,GpgConfig,VaultEntry,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#saveAppendRecord%2Cstring%2CGpgConfig%2CVaultEntry%2Cstring"><span class="Identifier">saveAppendRecord</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">e</span><span class="Other">:</span> <a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">;</span> <span class="Identifier">dek</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
-    <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span>
-    <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
-                                   <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
-                                   <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
+    <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     <p>One encrypted fragment for a writer with no secret key.</p>
@@ -707,10 +847,10 @@
 <div id="saveEntryRecord-procs-all">
   <div id="saveEntryRecord,string,GpgConfig,VaultEntry,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#saveEntryRecord%2Cstring%2CGpgConfig%2CVaultEntry%2Cstring"><span class="Identifier">saveEntryRecord</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">e</span><span class="Other">:</span> <a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">;</span> <span class="Identifier">dek</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
-    <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span>
-    <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span>
-                                   <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
-                                   <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span>
+    <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Write one signed encrypted record. A different id is a different path, which is why two adds merge.
@@ -724,29 +864,39 @@
   <dt><pre><span class="Keyword">proc</span> <a href="#saveManifest%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2Cstring%2CDekTable"><span class="Identifier">saveManifest</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span>
                   <span class="Identifier">sealKey</span> <span class="Other">=</span> <span class="StringLit">&quot;&quot;</span><span class="Other">;</span> <span class="Identifier">envelope</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
                   <span class="Identifier">knownDeks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a> <span class="Other">=</span> <span class="Identifier">initTable</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">]</span><span class="Other">(</span><span class="Other">)</span><span class="Other">;</span>
-                  <span class="Identifier">haveDeks</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">splitEntries</span> <span class="Other">=</span> <span class="Identifier">true</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
+                  <span class="Identifier">haveDeks</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">splitEntries</span> <span class="Other">=</span> <span class="Identifier">true</span><span class="Other">;</span>
+                  <span class="Identifier">rewrap</span> <span class="Other">=</span> <span class="Identifier">initHashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">(</span><span class="Other">)</span><span class="Other">;</span> <span class="Identifier">restub</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
+                  <span class="Identifier">partial</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">changed</span> <span class="Other">=</span> <span class="Identifier">none</span><span class="Other">(</span><span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">)</span><span class="Other">)</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span>
     <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">,</span>
     <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">,</span>
-    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Serialize entries (v4: blob hash, kind, plaintext content hash) and encrypt. A non-empty <tt class="docutils literal"><span class="pre"><span class="Identifier">sealKey</span></span></tt> records what the blobs are encrypted to (v5), which is what lets a later <tt class="docutils literal"><span class="pre"><span class="Identifier">seal</span></span></tt> skip unchanged files without going stale across a recipient change.
+    <p>Serialize entries (v4: blob hash, kind, plaintext content hash) and encrypt. A non-empty <tt class="docutils literal"><span class="pre"><span class="Identifier">sealKey</span></span></tt> records what the blobs are encrypted to (v5), which is what lets a later <tt class="docutils literal"><span class="pre"><span class="Identifier">seal</span></span></tt> skip unchanged files without going stale across a recipient change.</p>
+<p><tt class="docutils literal"><span class="pre"><span class="Identifier">rewrap</span></span></tt> names the records to write although their fields match, see <tt class="docutils literal"><span class="pre"><span class="Identifier">saveSplitEntries</span></span></tt>. <tt class="docutils literal"><span class="pre"><span class="Identifier">restub</span></span></tt> writes the combined stub again although it says the same: it carries a signature and recipients of its own, and one by a key that is about to leave the config would stop every later load. <tt class="docutils literal"><span class="pre"><span class="Identifier">partial</span></span></tt> goes into the stub: <tt class="docutils literal"><span class="pre"><span class="Identifier">sealKey</span></span></tt> may not speak for a record this machine could not open.</p>
+<p>With <tt class="docutils literal"><span class="pre"><span class="Identifier">changed</span></span></tt> only the records of those ids are written, as long as every entry has a record. Two machines that each add a file must not both write the record of a third entry, whatever this one thinks of it.</p>
+
     
   </dd>
 </div>
 
 </div>
 <div id="saveManifestKeep-procs-all">
-  <div id="saveManifestKeep,string,seq[VaultEntry],GpgConfig">
-  <dt><pre><span class="Keyword">proc</span> <a href="#saveManifestKeep%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig"><span class="Identifier">saveManifestKeep</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span>
-                      <span class="Identifier">envelope</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+  <div id="saveManifestKeep,string,seq[VaultEntry],GpgConfig,DekTable">
+  <dt><pre><span class="Keyword">proc</span> <a href="#saveManifestKeep%2Cstring%2Cseq%5BVaultEntry%5D%2CGpgConfig%2CDekTable"><span class="Identifier">saveManifestKeep</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span>
+                      <span class="Identifier">envelope</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span>
+                      <span class="Identifier">knownDeks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a> <span class="Other">=</span> <span class="Identifier">initTable</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">]</span><span class="Other">(</span><span class="Other">)</span><span class="Other">;</span>
+                      <span class="Identifier">haveDeks</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">;</span> <span class="Identifier">changed</span> <span class="Other">=</span> <span class="Identifier">none</span><span class="Other">(</span><span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">)</span><span class="Other">)</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
     <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span>
-    <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    Rewrite the entry list without dropping the seal key or the envelope mark. add/rm/mv/addDir used to call <tt class="docutils literal"><span class="pre"><span class="Identifier">saveManifest</span></span></tt> with the defaults and so forced the next seal to re-encrypt every blob.
+    <p>Rewrite the entry list and keep the seal key and the envelope mark, or the next seal would take the settings for changed. <tt class="docutils literal"><span class="pre"><span class="Identifier">changed</span></span></tt> holds the ids the command touched, see <tt class="docutils literal"><span class="pre"><span class="Identifier">saveManifest</span></span></tt>.</p>
+<p><tt class="docutils literal"><span class="pre"><span class="Identifier">knownDeks</span></span></tt> with <tt class="docutils literal"><span class="pre"><span class="Identifier">haveDeks</span></span></tt> hands over the data keys the caller holds, the key of a payload it has just written among them. Without it the keys are read back from the vault, which finds a new one only if something else stored it first.</p>
+<p>The first entry of a vault records the seal key at once: every record there is then sealed under it.</p>
+
     
   </dd>
 </div>
@@ -755,14 +905,14 @@
 <div id="saveSplitEntries-procs-all">
   <div id="saveSplitEntries,string,GpgConfig,seq[VaultEntry],DekTable">
   <dt><pre><span class="Keyword">proc</span> <a href="#saveSplitEntries%2Cstring%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CDekTable"><span class="Identifier">saveSplitEntries</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">;</span>
-                      <span class="Identifier">deks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a><span class="Other">;</span> <span class="Identifier">force</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span> {.
+                      <span class="Identifier">deks</span><span class="Other">:</span> <a href="dek.html#DekTable"><span class="Identifier">DekTable</span></a><span class="Other">;</span> <span class="Identifier">rewrap</span> <span class="Other">=</span> <span class="Identifier">initHashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">(</span><span class="Other">)</span><span class="Other">)</span> {.
     <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
     <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span>
-    <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    <p>Write the records this identity can open. Unchanged stems stay as they are on disk so a sibling add is a new path, not a rewrite. <tt class="docutils literal"><span class="pre"><span class="Identifier">force</span></span></tt> is for rotate, which must rewrap even when the fields match. Unread stems stay; <tt class="docutils literal"><span class="pre"><span class="Identifier">dropEntryRecord</span></span></tt> is the only remover.</p>
-<p>Unsigned fragments are not in <tt class="docutils literal"><span class="pre"><span class="Identifier">entries</span></span></tt> unless the caller adopted them. <tt class="docutils literal"><span class="pre"><span class="Identifier">force</span></span></tt> (rotate --adopt, or a rewrap) rewrites every listed entry as a signed <tt class="docutils literal"><span class="pre"><span class="Identifier">e</span><span class="Operator">/</span></span></tt> record and deletes the fragment. <tt class="docutils literal"><span class="pre"><span class="Identifier">seal</span></span></tt> does not pass unadopted fragments in, so an unchanged fragment stays unsigned.</p>
+    <p>Write the records this identity can open. Unchanged stems stay as they are on disk so a sibling add is a new path, not a rewrite. The ids in <tt class="docutils literal"><span class="pre"><span class="Identifier">rewrap</span></span></tt> are written although their fields match: a record names its recipients and its signer in the ciphertext, not in the fields. Unread stems stay; <tt class="docutils literal"><span class="pre"><span class="Identifier">dropEntryRecord</span></span></tt> is the only remover.</p>
+<p>Unsigned fragments are not in <tt class="docutils literal"><span class="pre"><span class="Identifier">entries</span></span></tt> unless the caller adopted them. One that is, and is in <tt class="docutils literal"><span class="pre"><span class="Identifier">rewrap</span></span></tt>, becomes a signed <tt class="docutils literal"><span class="pre"><span class="Identifier">e</span><span class="Operator">/</span></span></tt> record and the fragment goes. <tt class="docutils literal"><span class="pre"><span class="Identifier">seal</span></span></tt> does not pass unadopted fragments in, so an unchanged fragment stays unsigned.</p>
 
     
   </dd>
@@ -771,11 +921,14 @@
 </div>
 <div id="sealKey-procs-all">
   <div id="sealKey,GpgConfig">
-  <dt><pre><span class="Keyword">proc</span> <a href="#sealKey%2CGpgConfig"><span class="Identifier">sealKey</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#sealKey%2CGpgConfig"><span class="Identifier">sealKey</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span>
+    <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span>
+                           <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    <p>Fingerprint of everything that decides what a blob is encrypted to.</p>
-<p><tt class="docutils literal"><span class="pre"><span class="Identifier">seal</span></span></tt> may only skip a file whose plaintext is unchanged; that is sound for content, and wrong the moment the recipient, backend or signer moves, because then unchanged plaintext still owes a fresh blob under the new key. Recording this alongside the entries turns a key rotation into a full re-seal instead of a vault half-sealed to a key that is gone.</p>
+    <p>Fingerprint of everything that decides what a vault is encrypted to.</p>
+<p><tt class="docutils literal"><span class="pre"><span class="Identifier">seal</span></span></tt> may only skip a file whose plaintext is unchanged; that is sound for content, and wrong the moment the recipient, backend or signer moves, because then an unchanged file still owes a fresh record, or a fresh payload where that names the recipient itself. The stub records this key, and it speaks for each entry whose record does not state its own <tt class="docutils literal"><span class="pre"><span class="Identifier">wrapKey</span></span></tt>.</p>
+<p>The recipient and the identity count as <tt class="docutils literal"><span class="pre"><span class="Operator">.</span><span class="Identifier">vault</span><span class="Operator">/</span><span class="Identifier">config</span></span></tt> has them, so a machine that overrides their spelling does not look like a new recipient.</p>
 
     
   </dd>
@@ -784,11 +937,26 @@
 </div>
 <div id="splitRecordIds-procs-all">
   <div id="splitRecordIds,string">
-  <dt><pre><span class="Keyword">proc</span> <a href="#splitRecordIds%2Cstring"><span class="Identifier">splitRecordIds</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">HashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dt><pre><span class="Keyword">proc</span> <a href="#splitRecordIds%2Cstring"><span class="Identifier">splitRecordIds</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">HashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ReadDirEffect</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     
+    
+  </dd>
+</div>
+
+</div>
+<div id="staleWraps-procs-all">
+  <div id="staleWraps,GpgConfig,seq[VaultEntry],Table[string,string],bool">
+  <dt><pre><span class="Keyword">proc</span> <a href="#staleWraps%2CGpgConfig%2Cseq%5BVaultEntry%5D%2CTable%5Bstring%2Cstring%5D%2Cbool"><span class="Identifier">staleWraps</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">entries</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><a href="manifest.html#VaultEntry"><span class="Identifier">VaultEntry</span></a><span class="Other">]</span><span class="Other">;</span>
+                <span class="Identifier">wraps</span><span class="Other">:</span> <span class="Identifier">Table</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">]</span><span class="Other">;</span> <span class="Identifier">moved</span><span class="Other">:</span> <span class="Identifier">bool</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">HashSet</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">KeyError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    The ids whose record names other recipients or another signer than the configuration does now. A record says what it was sealed under; one that an older version wrote does not, and goes by <tt class="docutils literal"><span class="pre"><span class="Identifier">moved</span></span></tt>: whether the settings of the vault as a whole have changed.
     
   </dd>
 </div>
@@ -831,12 +999,24 @@
 </div>
 
 </div>
+<div id="wrapKey-procs-all">
+  <div id="wrapKey,GpgConfig,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#wrapKey%2CGpgConfig%2Cstring"><span class="Identifier">wrapKey</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span>
+    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    Fingerprint of what the record of <tt class="docutils literal"><span class="pre"><span class="Identifier">path</span></span></tt> is sealed to: the recipients the wrap rules give that one path, the backend, and the key that signs. <tt class="docutils literal"><span class="pre"><span class="Identifier">sealKey</span></span></tt> moves with every rule; this moves only for the entries a change concerns. What only verifies a signature (<tt class="docutils literal"><span class="pre"><span class="Identifier">allowed_signers</span></span></tt>, <tt class="docutils literal"><span class="pre"><span class="Identifier">signer_identity</span></span></tt>) is no part of a record, so it is not in here.
+    
+  </dd>
+</div>
+
+</div>
 <div id="writeDigestFile-procs-all">
   <div id="writeDigestFile,string,seq[]">
   <dt><pre><span class="Keyword">proc</span> <a href="#writeDigestFile%2Cstring%2Cseq%5B%5D"><span class="Identifier">writeDigestFile</span></a><span class="Other">(</span><span class="Identifier">path</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">rows</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Other">(</span><span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">]</span><span class="Other">)</span> {.
-    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">Exception</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">WriteIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadDirEffect</span><span class="Other">,</span> <span class="Identifier">WriteDirEffect</span><span class="Other">,</span> <span class="Identifier">ReadIOEffect</span><span class="Other">]</span><span class="Other">,</span>
-    <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+    <span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
     Snapshot of ciphertext hashes. This is what is on disk, not a claim that it matches a previous snapshot.
@@ -852,10 +1032,28 @@
   </div>
 </div>
 
-      <div class="twelve-columns footer">
+      <footer class="nimvault-manual"><a href="../../index.html">Nimvault manual</a><div class="manual-services" role="group" aria-label="Reading, citations and statistics">
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div></footer>
+<div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-26 21:21:42 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-27 04:34:37 UTC</small>
       </div>
     </div>
   </div>

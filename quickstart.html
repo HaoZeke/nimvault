@@ -2,7 +2,7 @@
 <html lang="en" data-accent-color="teal" data-content_root="./">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Tutorial - nimvault documentation</title><link rel="shortcut icon" href="_static/favicon-32.png"/><link rel="index" title="Index" href="genindex.html" /><link rel="search" title="Search" href="search.html" /><link rel="next" title="Encrypting Directories" href="tutorials/directory-support.html" /><link rel="prev" title="nimvault" href="index.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Restore a file from a vault - nimvault documentation</title><link rel="shortcut icon" href="_static/favicon-32.png"/><link rel="index" title="Index" href="genindex.html" /><link rel="search" title="Search" href="search.html" /><link rel="next" title="Encrypting Directories" href="tutorials/directory-support.html" /><link rel="prev" title="nimvault" href="index.html" />
       <link rel="canonical" href="https://nimvault.rgoswami.me/quickstart.html" /><script>
     function setColorMode(t){let e=document.documentElement;e.setAttribute("data-color-mode",t);let a=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches,s=t;"auto"===t&&(s=a?"dark":"light"),"light"===s?(e.classList.remove("dark"),e.classList.add("light")):(e.classList.remove("light"),e.classList.add("dark"))}
     setColorMode(localStorage._theme||"auto");
@@ -22,13 +22,13 @@
   <meta property="og:type" content="website"/>
   <meta property="og:site_name" content="nimvault"/>
   <meta property="og:url" content="https://nimvault.rgoswami.me/quickstart.html"/>
-  <meta property="og:title" content="Tutorial"/>
+  <meta property="og:title" content="Restore a file from a vault"/>
   <meta property="og:description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
   <meta property="og:image" content="https://nimvault.rgoswami.me/_static/og-card.png"/>
   <meta property="og:image:width" content="1200"/>
   <meta property="og:image:height" content="630"/>
   <meta name="twitter:card" content="summary_large_image"/>
-  <meta name="twitter:title" content="Tutorial"/>
+  <meta name="twitter:title" content="Restore a file from a vault"/>
   <meta name="twitter:description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
   <meta name="twitter:image" content="https://nimvault.rgoswami.me/_static/og-card.png"/>
   <script type="application/ld+json">
@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul class="current">
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Tutorial</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="howto/service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="howto/headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="howto/machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="howto/vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul>
 <li class="toctree-l1 _expand"><a class="reference internal" href="reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -141,16 +143,11 @@ data-aria-dark="Switch to auto color mode">
     </button>
     <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
 <li><a class="reference internal" href="#install-nimvault">Install nimvault</a></li>
-<li><a class="reference internal" href="#set-up-a-test-repo">Set up a test repo</a></li>
-<li><a class="reference internal" href="#create-a-secret-file">Create a secret file</a></li>
-<li><a class="reference internal" href="#configure-the-vault-recipient">Configure the vault recipient</a></li>
-<li><a class="reference internal" href="#add-the-file-to-the-vault">Add the file to the vault</a></li>
-<li><a class="reference internal" href="#seal-the-vault">Seal the vault</a></li>
-<li><a class="reference internal" href="#commit">Commit</a></li>
-<li><a class="reference internal" href="#check-status">Check status</a></li>
-<li><a class="reference internal" href="#simulate-a-fresh-checkout">Simulate a fresh checkout</a></li>
-<li><a class="reference internal" href="#clean-up">Clean up</a></li>
-<li><a class="reference internal" href="#next-steps">Next steps</a></li>
+<li><a class="reference internal" href="#create-a-repository-and-choose-a-key">Create a repository and choose a key</a></li>
+<li><a class="reference internal" href="#add-a-file">Add a file</a></li>
+<li><a class="reference internal" href="#save-the-vault">Save the vault</a></li>
+<li><a class="reference internal" href="#restore-and-compare">Restore and compare</a></li>
+<li><a class="reference internal" href="#read-more">Read more</a></li>
 </ul>
 </div><a class="js-repo-stats repo-stats flex items-center" href="https://github.com/HaoZeke/nimvault"
   data-type="github" data-user="HaoZeke" data-repo="nimvault">
@@ -191,7 +188,7 @@ data-aria-dark="Switch to auto color mode">
         <span>/</span>
         <meta itemprop="position" content="1" />
       </li><li itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
-        <strong itemprop="name">Tutorial</strong>
+        <strong itemprop="name">Restore a file from a vault</strong>
         <meta itemprop="position" content="2" />
       </li></ol>
     <div class="xl:hidden ml-1">
@@ -239,146 +236,98 @@ data-aria-dark="Switch to auto color mode">
     </div>
   </div>
 </div><article class="yue dark-code" role="main">
-          <section id="tutorial">
-<h1>Tutorial<a class="headerlink" href="#tutorial" title="Link to this heading">¶</a></h1>
-<p>In this tutorial you will encrypt a secret file into a git-safe vault and
-restore it on a fresh clone. Here is the end result:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">$ nimvault status
-</span><span data-line="2">------------------------------------------------------------------------
-</span><span data-line="3">  Vault status
-</span><span data-line="4">------------------------------------------------------------------------
-</span><span data-line="5">  [in-sync]   ~/.config/myapp/secrets.env
-</span></pre></div>
-</div>
-<p>Your secrets are now committed as opaque GPG blobs. Clone on another machine,
-run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code>, and the plaintext files reappear.</p>
+          <section id="restore-a-file-from-a-vault">
+<h1>Restore a file from a vault<a class="headerlink" href="#restore-a-file-from-a-vault" title="Link to this heading">¶</a></h1>
+<p>This tutorial saves one file in a new Git repository. Move the file
+aside, restore it from the vault and compare the two copies byte for
+byte. All the example files stay in one temporary directory.</p>
 <section id="install-nimvault">
 <h2>Install nimvault<a class="headerlink" href="#install-nimvault" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Requires Nim &gt;= 2.0</span>
-</span><span data-line="2">nimble<span class="w"> </span>install<span class="w"> </span>nimvault
+<p>Use Bash, Git and GnuPG with a key that can sign and encrypt. To build
+the command with Nimble, install Nim 2.0 or later.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimble<span class="w"> </span>install<span class="w"> </span>nimvault
 </span></pre></div>
 </div>
-<p>Verify:</p>
+<p>Check the installed version. Run the remaining commands in the same
+shell so they share the path to the example.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>--version
-</span><span data-line="2"><span class="c1"># nimvault 0.5.3</span>
 </span></pre></div>
 </div>
 </section>
-<section id="set-up-a-test-repo">
-<h2>Set up a test repo<a class="headerlink" href="#set-up-a-test-repo" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Create a throwaway repo to practice with</span>
-</span><span data-line="2">mkdir<span class="w"> </span>/tmp/vault-demo<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>/tmp/vault-demo
-</span><span data-line="3">git<span class="w"> </span>init
+<section id="create-a-repository-and-choose-a-key">
+<h2>Create a repository and choose a key<a class="headerlink" href="#create-a-repository-and-choose-a-key" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nv">demo</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span>
+</span><span data-line="2">git<span class="w"> </span>init<span class="w"> </span>-q<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$demo</span><span class="s2">/vault&quot;</span>
+</span><span data-line="3"><span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$demo</span><span class="s2">/vault&quot;</span>
+</span><span data-line="4">gpg<span class="w"> </span>--list-secret-keys<span class="w"> </span>--fingerprint
+</span></pre></div>
+</div>
+<p>Copy the full fingerprint of your key. Paste it at the prompt.
+The setting <code class="docutils literal notranslate"><span class="pre">root</span> <span class="pre">=</span> <span class="pre">repo</span></code> makes the stored path relative to the
+repository, so the file can move with the checkout.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>-p<span class="w"> </span><span class="s1">&#39;Key fingerprint: &#39;</span><span class="w"> </span>recipient
+</span><span data-line="2">nimvault<span class="w"> </span>init<span class="w"> </span>--recipient<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$recipient</span><span class="s2">&quot;</span>
+</span><span data-line="3"><span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;root = repo\n&#39;</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>.vault/config
 </span></pre></div>
 </div>
 </section>
-<section id="create-a-secret-file">
-<h2>Create a secret file<a class="headerlink" href="#create-a-secret-file" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># This file will be encrypted into the vault</span>
-</span><span data-line="2">mkdir<span class="w"> </span>-p<span class="w"> </span>~/.config/myapp
-</span><span data-line="3"><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;DB_PASSWORD=hunter2&quot;</span><span class="w"> </span>&gt;<span class="w"> </span>~/.config/myapp/secrets.env
+<section id="add-a-file">
+<h2>Add a file<a class="headerlink" href="#add-a-file" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;colour=blue\n&#39;</span><span class="w"> </span>&gt;<span class="w"> </span>example.env
+</span><span data-line="2">nimvault<span class="w"> </span>add<span class="w"> </span>example.env
+</span><span data-line="3">git<span class="w"> </span>check-ignore<span class="w"> </span>example.env
+</span><span data-line="4">nimvault<span class="w"> </span>seal
+</span><span data-line="5">nimvault<span class="w"> </span>status
 </span></pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">add</span></code> encrypts the file and records the current settings. With the same
+settings and file content, <code class="docutils literal notranslate"><span class="pre">seal</span></code> has nothing to write. The status
+line for <code class="docutils literal notranslate"><span class="pre">example.env</span></code> should say <code class="docutils literal notranslate"><span class="pre">[in-sync]</span></code>.</p>
 </section>
-<section id="configure-the-vault-recipient">
-<h2>Configure the vault recipient<a class="headerlink" href="#configure-the-vault-recipient" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Find your GPG key ID</span>
-</span><span data-line="2">gpg<span class="w"> </span>--list-keys<span class="w"> </span>--keyid-format<span class="w"> </span>long
-</span><span data-line="3"><span class="c1"># pub   rsa4096/9CCCE36402CB49A6 2024-01-01 [SC]</span>
-</span><span data-line="4"><span class="c1">#                ^^^^^^^^^^^^^^^^ copy this</span>
-</span><span data-line="5">
-</span><span data-line="6"><span class="c1"># Tell nimvault which key to encrypt to</span>
-</span><span data-line="7">mkdir<span class="w"> </span>-p<span class="w"> </span>.vault
-</span><span data-line="8"><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;recipient = 9CCCE36402CB49A6&quot;</span><span class="w"> </span>&gt;<span class="w"> </span>.vault/config
-</span><span data-line="9"><span class="c1"># ^ replace with YOUR key ID</span>
+<section id="save-the-vault">
+<h2>Save the vault<a class="headerlink" href="#save-the-vault" title="Link to this heading">¶</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>add<span class="w"> </span>.vault/<span class="w"> </span>.gitignore
+</span><span data-line="2">git<span class="w"> </span>diff<span class="w"> </span>--cached<span class="w"> </span>--name-only
 </span></pre></div>
 </div>
+<p>Inspect the list before committing. It should include <code class="docutils literal notranslate"><span class="pre">.gitignore</span></code>
+and files under <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>. The ignore line names <code class="docutils literal notranslate"><span class="pre">example.env</span></code>.
+The file itself stays outside the commit.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;chore(vault): save the example&quot;</span>
+</span><span data-line="2">nimvault<span class="w"> </span>check
+</span></pre></div>
+</div>
+<p>The commit includes an encrypted record in <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code>. Each record
+lists the path, the data key and the payload digest. A writer can wrap
+the record for a new recipient and keep the same payload.
+<code class="docutils literal notranslate"><span class="pre">check</span></code> compares each payload with the digest in its record. The
+recipient in <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> and the random identifiers and hashes
+in <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code> remain visible in Git.</p>
 </section>
-<section id="add-the-file-to-the-vault">
-<h2>Add the file to the vault<a class="headerlink" href="#add-the-file-to-the-vault" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>add<span class="w"> </span>~/.config/myapp/secrets.env
-</span><span data-line="2"><span class="c1"># Added:</span>
-</span><span data-line="3"><span class="c1">#   id:   7f3a2b1c9e4d8f06</span>
-</span><span data-line="4"><span class="c1">#   path: ~/.config/myapp/secrets.env</span>
-</span><span data-line="5"><span class="c1">#   blob: .vault/7f3a2b1c9e4d8f06.gpg</span>
+<section id="restore-and-compare">
+<h2>Restore and compare<a class="headerlink" href="#restore-and-compare" title="Link to this heading">¶</a></h2>
+<p>Keep a copy outside the repository. The first status check should
+show <code class="docutils literal notranslate"><span class="pre">[missing]</span></code>. With one entry, <code class="docutils literal notranslate"><span class="pre">unseal</span></code> restores just that file.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">mv<span class="w"> </span>example.env<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$demo</span><span class="s2">/original&quot;</span>
+</span><span data-line="2">nimvault<span class="w"> </span>status
+</span><span data-line="3">nimvault<span class="w"> </span>unseal
+</span><span data-line="4">cmp<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$demo</span><span class="s2">/original&quot;</span><span class="w"> </span>example.env
+</span><span data-line="5">nimvault<span class="w"> </span>status
 </span></pre></div>
 </div>
-<p>The file path is stored with <code class="docutils literal notranslate"><span class="pre">~/</span></code> so it works on any machine. The ID is a
-random 16-char hex string.</p>
+<p><code class="docutils literal notranslate"><span class="pre">cmp</span></code> prints nothing when the files match. The final status should
+show <code class="docutils literal notranslate"><span class="pre">[in-sync]</span></code>. Run <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">status</span> <span class="pre">--short</span></code> to confirm the restored
+file stays outside the index.</p>
 </section>
-<section id="seal-the-vault">
-<h2>Seal the vault<a class="headerlink" href="#seal-the-vault" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>seal
-</span><span data-line="2"><span class="c1"># Encrypting ~/.config/myapp/secrets.env</span>
-</span><span data-line="3"><span class="c1"># Sealed 1 file(s).</span>
-</span></pre></div>
-</div>
-</section>
-<section id="commit">
-<h2>Commit<a class="headerlink" href="#commit" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>add<span class="w"> </span>.vault/
-</span><span data-line="2">git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add myapp secrets&quot;</span>
-</span></pre></div>
-</div>
-<p>Only encrypted material is committed: the blobs, the signed manifest, and the
-data-key file that lets a second machine be added without re-encrypting
-everything. The original filename (<code class="docutils literal notranslate"><span class="pre">secrets.env</span></code>) never appears in git history.</p>
-</section>
-<section id="check-status">
-<h2>Check status<a class="headerlink" href="#check-status" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>status
-</span><span data-line="2"><span class="c1"># [in-sync]   ~/.config/myapp/secrets.env</span>
-</span></pre></div>
-</div>
-<p><code class="docutils literal notranslate"><span class="pre">status</span></code> compares the plaintext on this machine against the manifest. To check
-the vault itself is intact, use <code class="docutils literal notranslate"><span class="pre">check</span></code>. It compares payload blobs to the
-digests in records this identity can open, reports how many records it could
-not open, and does not decrypt the payloads. The digests are stored in the
-encrypted records:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>check
-</span><span data-line="2"><span class="c1"># 1 entries consistent with the manifest.</span>
-</span></pre></div>
-</div>
-</section>
-<section id="simulate-a-fresh-checkout">
-<h2>Simulate a fresh checkout<a class="headerlink" href="#simulate-a-fresh-checkout" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Delete the plaintext to simulate a new machine</span>
-</span><span data-line="2">rm<span class="w"> </span>~/.config/myapp/secrets.env
-</span><span data-line="3">
-</span><span data-line="4">nimvault<span class="w"> </span>status
-</span><span data-line="5"><span class="c1"># [missing]   ~/.config/myapp/secrets.env</span>
-</span><span data-line="6">
-</span><span data-line="7"><span class="c1"># Restore from the vault</span>
-</span><span data-line="8">nimvault<span class="w"> </span>unseal
-</span><span data-line="9"><span class="c1"># Unsealing ~/.config/myapp/secrets.env</span>
-</span><span data-line="10"><span class="c1"># Unsealed 1 file(s).</span>
-</span><span data-line="11">
-</span><span data-line="12"><span class="c1"># Verify the file is back (permissions: 600)</span>
-</span><span data-line="13">cat<span class="w"> </span>~/.config/myapp/secrets.env
-</span><span data-line="14"><span class="c1"># DB_PASSWORD=hunter2</span>
-</span><span data-line="15">
-</span><span data-line="16">ls<span class="w"> </span>-la<span class="w"> </span>~/.config/myapp/secrets.env
-</span><span data-line="17"><span class="c1"># -rw------- 1 user user ... secrets.env</span>
-</span></pre></div>
-</div>
-</section>
-<section id="clean-up">
-<h2>Clean up<a class="headerlink" href="#clean-up" title="Link to this heading">¶</a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Remove the demo repo and test file</span>
-</span><span data-line="2">rm<span class="w"> </span>-rf<span class="w"> </span>/tmp/vault-demo
-</span><span data-line="3">rm<span class="w"> </span>~/.config/myapp/secrets.env
-</span><span data-line="4">rmdir<span class="w"> </span>~/.config/myapp<span class="w"> </span><span class="m">2</span>&gt;/dev/null
-</span></pre></div>
-</div>
-</section>
-<section id="next-steps">
-<h2>Next steps<a class="headerlink" href="#next-steps" title="Link to this heading">¶</a></h2>
+<section id="read-more">
+<h2>Read more<a class="headerlink" href="#read-more" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p><a class="reference external" href="tutorials/directory-support.html">Encrypting directories</a> – add entire directories with <code class="docutils literal notranslate"><span class="pre">add-dir</span></code></p></li>
-<li><p><a class="reference external" href="howto/chezmoi.html">chezmoi integration</a> – use nimvault to encrypt dotfiles secrets</p></li>
-<li><p><a class="reference external" href="reference/cli.html">CLI reference</a> – all commands and flags</p></li>
-<li><p><a class="reference external" href="reference/config.html">Configuration</a> – recipient resolution chain</p></li>
-<li><p><a class="reference external" href="reference/manifest.html">Manifest format</a> – how the encrypted index works</p></li>
+<li><p><a class="reference external" href="tutorials/directory-support.html">Encrypt a directory</a> with <code class="docutils literal notranslate"><span class="pre">add-dir</span></code>.</p></li>
+<li><p><a class="reference external" href="howto/chezmoi.html">Manage files with chezmoi</a>.</p></li>
+<li><p><a class="reference external" href="howto/vault-log.html">Start a signed vault log</a> and check its history.</p></li>
+<li><p><a class="reference external" href="reference/cli.html">Look up a command or flag</a>.</p></li>
+<li><p><a class="reference external" href="reference/config.html">Set the recipient and the root directory</a>.</p></li>
+<li><p><a class="reference external" href="reference/manifest.html">Read about the manifest format</a>.</p></li>
 </ul>
 </section>
 </section>
@@ -409,23 +358,23 @@ encrypted records:</p>
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

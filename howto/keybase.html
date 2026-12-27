@@ -106,7 +106,7 @@ data-aria-dark="Switch to auto color mode">
       <div class="sy-scrollbar p-6">
         <div class="globaltoc" data-expand-depth="1"><p class="caption" role="heading" aria-level="3"><span class="caption-text">Getting Started</span></p>
 <ul>
-<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Tutorial</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../quickstart.html">Restore a file from a vault</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../tutorials/directory-support.html">Encrypting Directories</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">How-To Guides</span></p>
@@ -117,12 +117,14 @@ data-aria-dark="Switch to auto color mode">
 <li class="toctree-l1 _expand"><a class="reference internal" href="service-vault.html">Service Vaults</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="headless-gpg.html">Headless and CI GPG</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="machine-writers.html">Machine writers</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="vault-log.html">Keep a signed log of the vault</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Reference</span></p>
 <ul>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/cli.html">CLI Reference</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/config.html">Configuration</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../reference/manifest.html">Manifest Format</a></li>
+<li class="toctree-l1 _expand"><a class="reference internal" href="../reference/log.html">Vault Log Format</a></li>
 <li class="toctree-l1 _expand"><a class="reference internal" href="../explanation/threat-model.html">Threat model</a></li>
 </ul>
 <p class="caption" role="heading" aria-level="3"><span class="caption-text">Development</span></p>
@@ -255,7 +257,7 @@ data-aria-dark="Switch to auto color mode">
 </nav>
 <p>Use <a class="reference external" href="https://keybase.io">Keybase</a> as a portable store for your GPG private key. On any new machine,
 pull the key from Keybase to provision GPG, and <code class="docutils literal notranslate"><span class="pre">nimvault</span></code> works immediately.</p>
-<img alt="../_images/keybase_flow.svg" src="../_images/keybase_flow.svg" />
+<img alt="Set up the key on Keybase once. On a new machine, sign in and import the key into GPG before running nimvault unseal." src="../_images/keybase_flow.svg" />
 <section id="why-keybase">
 <h2><a class="toc-backref" href="#id2" role="doc-backlink">Why Keybase</a><a class="headerlink" href="#why-keybase" title="Link to this heading">¶</a></h2>
 <p>GPG private keys are the single point of failure for any vault system. Without
@@ -317,14 +319,15 @@ key is stored in Keybase and tied to your identity proofs.</p>
 </span><span data-line="7"><span class="c1"># 3. Also export the public half</span>
 </span><span data-line="8">keybase<span class="w"> </span>pgp<span class="w"> </span><span class="nb">export</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--import
 </span><span data-line="9">
-</span><span data-line="10"><span class="c1"># 4. Set trust level to ultimate (required for encryption without prompts)</span>
+</span><span data-line="10"><span class="c1"># 4. Optional: set the trust level to ultimate, for gpg commands of your own</span>
 </span><span data-line="11">gpg<span class="w"> </span>--edit-key<span class="w"> </span>YOUR_KEY_FINGERPRINT
 </span><span data-line="12"><span class="c1"># At the gpg&gt; prompt: trust -&gt; 5 (ultimate) -&gt; quit</span>
 </span></pre></div>
 </div>
 <p>Replace <code class="docutils literal notranslate"><span class="pre">YOUR_KEY_FINGERPRINT</span></code> with the full fingerprint shown by
 <code class="docutils literal notranslate"><span class="pre">keybase</span> <span class="pre">pgp</span> <span class="pre">list</span></code>, e.g. <code class="docutils literal notranslate"><span class="pre">74B1F67D8E43A94A755407689CCCE36402CB49A6</span></code>.</p>
-<p>After this, <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code> works immediately because GPG has the private key.</p>
+<p>After this, <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">unseal</span></code> works immediately because GPG has the private key.
+nimvault names its recipients exactly and does not look at the trust level.</p>
 </section>
 <section id="complete-workflow">
 <h2><a class="toc-backref" href="#id6" role="doc-backlink">Complete workflow</a><a class="headerlink" href="#complete-workflow" title="Link to this heading">¶</a></h2>
@@ -332,20 +335,18 @@ key is stored in Keybase and tied to your identity proofs.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># Machine A: add secrets and push</span>
 </span><span data-line="2"><span class="nb">cd</span><span class="w"> </span>~/dotfiles
 </span><span data-line="3">nimvault<span class="w"> </span>add<span class="w"> </span>~/.config/secret/tokens.json
-</span><span data-line="4">nimvault<span class="w"> </span>seal
-</span><span data-line="5">git<span class="w"> </span>add<span class="w"> </span>.vault/<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add tokens&quot;</span>
-</span><span data-line="6">git<span class="w"> </span>push
-</span><span data-line="7">
-</span><span data-line="8"><span class="c1"># Machine B: provision GPG via Keybase and pull secrets</span>
-</span><span data-line="9">keybase<span class="w"> </span>login
-</span><span data-line="10">keybase<span class="w"> </span>pgp<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--secret<span class="w"> </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--import
-</span><span data-line="11">keybase<span class="w"> </span>pgp<span class="w"> </span><span class="nb">export</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--import
-</span><span data-line="12">gpg<span class="w"> </span>--edit-key<span class="w"> </span>74B1F67D8E43A94A<span class="w">  </span><span class="c1"># trust -&gt; 5 -&gt; quit</span>
-</span><span data-line="13">
-</span><span data-line="14"><span class="nb">cd</span><span class="w"> </span>~/dotfiles
-</span><span data-line="15">git<span class="w"> </span>pull
-</span><span data-line="16">nimvault<span class="w"> </span>unseal
-</span><span data-line="17"><span class="c1"># ~/.config/secret/tokens.json is restored</span>
+</span><span data-line="4">git<span class="w"> </span>add<span class="w"> </span>.vault/<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;vault: add tokens&quot;</span>
+</span><span data-line="5">git<span class="w"> </span>push
+</span><span data-line="6">
+</span><span data-line="7"><span class="c1"># Machine B: provision GPG via Keybase and pull secrets</span>
+</span><span data-line="8">keybase<span class="w"> </span>login
+</span><span data-line="9">keybase<span class="w"> </span>pgp<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--secret<span class="w"> </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--import
+</span><span data-line="10">keybase<span class="w"> </span>pgp<span class="w"> </span><span class="nb">export</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--import
+</span><span data-line="11">
+</span><span data-line="12"><span class="nb">cd</span><span class="w"> </span>~/dotfiles
+</span><span data-line="13">git<span class="w"> </span>pull
+</span><span data-line="14">nimvault<span class="w"> </span>unseal
+</span><span data-line="15"><span class="c1"># ~/.config/secret/tokens.json is restored</span>
 </span></pre></div>
 </div>
 </section>
@@ -354,14 +355,13 @@ key is stored in Keybase and tied to your identity proofs.</p>
 <p>After provisioning, verify everything works:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># GPG key is present with secret material</span>
 </span><span data-line="2">gpg<span class="w"> </span>--list-secret-keys<span class="w"> </span>--keyid-format<span class="w"> </span>long
-</span><span data-line="3"><span class="c1"># Should show your key with [ultimate] trust</span>
-</span><span data-line="4">
-</span><span data-line="5"><span class="c1"># nimvault can read the manifest</span>
-</span><span data-line="6">nimvault<span class="w"> </span>list
-</span><span data-line="7">
-</span><span data-line="8"><span class="c1"># Encrypted blobs can be decrypted</span>
-</span><span data-line="9">nimvault<span class="w"> </span>status
-</span><span data-line="10"><span class="c1"># All entries should show [in-sync] or [missing] (if not yet unsealed)</span>
+</span><span data-line="3">
+</span><span data-line="4"><span class="c1"># nimvault can read the manifest</span>
+</span><span data-line="5">nimvault<span class="w"> </span>list
+</span><span data-line="6">
+</span><span data-line="7"><span class="c1"># The files on disk are what the vault holds</span>
+</span><span data-line="8">nimvault<span class="w"> </span>status
+</span><span data-line="9"><span class="c1"># All entries should show [in-sync] or [missing] (if not yet unsealed)</span>
 </span></pre></div>
 </div>
 </section>
@@ -407,23 +407,23 @@ portability.</p></li>
 <footer class="sy-foot">
   <div class="sy-foot-inner sy-container mx-auto">
     <div class="manual-services" role="group" aria-label="Reading, citations and statistics">
-      <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
-        <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
-        <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
-        <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <a href="https://snapper.turtletech.us/community/">
-        <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
-      </a>
-      <button type="button" class="sembr-toggle" aria-pressed="false">
-        One sentence per line <span class="sembr-state">off</span>
-      </button>
-      <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
-    </div>
+  <a href="https://antics.turtletech.us/share/2ab8d18e-4630-44e5-a179-d396ca3c07a2">
+    <img src="../_static/badges/antics-badge.svg" alt="Stats by Antics" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#adoption">
+    <img src="../_static/badges/meerkat-badge.svg" alt="Tracked with Meerkat" width="188" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://scimap.rgoswami.me/reports/nimvault#citation">
+    <img src="../_static/badges/ookcite-badge.svg" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <a href="https://snapper.turtletech.us/community/">
+    <img src="../_static/badges/snapper-badge.svg" alt="Read with Snapper" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+  </a>
+  <button type="button" class="sembr-toggle" aria-pressed="false">
+    One sentence per line <span class="sembr-state">off</span>
+  </button>
+  <a class="service-provider" href="https://turtletech.us/">TurtleTech ehf</a>
+</div>
     <div class="sy-foot-reserved md:flex justify-between items-center">
       <div class="sy-foot-copyright"><p>2025-2026, Rohit Goswami</p>
   

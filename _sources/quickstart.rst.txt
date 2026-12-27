@@ -1,166 +1,117 @@
-========
-Tutorial
-========
+===========================
+Restore a file from a vault
+===========================
 
 
-In this tutorial you will encrypt a secret file into a git-safe vault and
-restore it on a fresh clone. Here is the end result:
-
-.. code:: text
-
-    $ nimvault status
-    ------------------------------------------------------------------------
-      Vault status
-    ------------------------------------------------------------------------
-      [in-sync]   ~/.config/myapp/secrets.env
-
-Your secrets are now committed as opaque GPG blobs. Clone on another machine,
-run ``nimvault unseal``, and the plaintext files reappear.
+This tutorial saves one file in a new Git repository. Move the file
+aside, restore it from the vault and compare the two copies byte for
+byte. All the example files stay in one temporary directory.
 
 Install nimvault
 ----------------
 
+Use Bash, Git and GnuPG with a key that can sign and encrypt. To build
+the command with Nimble, install Nim 2.0 or later.
+
 .. code:: bash
 
-    # Requires Nim >= 2.0
     nimble install nimvault
 
-Verify:
+Check the installed version. Run the remaining commands in the same
+shell so they share the path to the example.
 
 .. code:: bash
 
     nimvault --version
-    # nimvault 0.5.3
 
-Set up a test repo
-------------------
-
-.. code:: bash
-
-    # Create a throwaway repo to practice with
-    mkdir /tmp/vault-demo && cd /tmp/vault-demo
-    git init
-
-Create a secret file
---------------------
+Create a repository and choose a key
+------------------------------------
 
 .. code:: bash
 
-    # This file will be encrypted into the vault
-    mkdir -p ~/.config/myapp
-    echo "DB_PASSWORD=hunter2" > ~/.config/myapp/secrets.env
+    demo=$(mktemp -d)
+    git init -q "$demo/vault"
+    cd "$demo/vault"
+    gpg --list-secret-keys --fingerprint
 
-Configure the vault recipient
------------------------------
-
-.. code:: bash
-
-    # Find your GPG key ID
-    gpg --list-keys --keyid-format long
-    # pub   rsa4096/9CCCE36402CB49A6 2024-01-01 [SC]
-    #                ^^^^^^^^^^^^^^^^ copy this
-
-    # Tell nimvault which key to encrypt to
-    mkdir -p .vault
-    echo "recipient = 9CCCE36402CB49A6" > .vault/config
-    # ^ replace with YOUR key ID
-
-Add the file to the vault
--------------------------
+Copy the full fingerprint of your key. Paste it at the prompt.
+The setting ``root = repo`` makes the stored path relative to the
+repository, so the file can move with the checkout.
 
 .. code:: bash
 
-    nimvault add ~/.config/myapp/secrets.env
-    # Added:
-    #   id:   7f3a2b1c9e4d8f06
-    #   path: ~/.config/myapp/secrets.env
-    #   blob: .vault/7f3a2b1c9e4d8f06.gpg
+    read -r -p 'Key fingerprint: ' recipient
+    nimvault init --recipient "$recipient"
+    printf 'root = repo\n' >> .vault/config
 
-The file path is stored with ``~/`` so it works on any machine. The ID is a
-random 16-char hex string.
+Add a file
+----------
 
-Seal the vault
+.. code:: bash
+
+    printf 'colour=blue\n' > example.env
+    nimvault add example.env
+    git check-ignore example.env
+    nimvault seal
+    nimvault status
+
+``add`` encrypts the file and records the current settings. With the same
+settings and file content, ``seal`` has nothing to write. The status
+line for ``example.env`` should say ``[in-sync]``.
+
+Save the vault
 --------------
 
 .. code:: bash
 
-    nimvault seal
-    # Encrypting ~/.config/myapp/secrets.env
-    # Sealed 1 file(s).
+    git add .vault/ .gitignore
+    git diff --cached --name-only
 
-Commit
-------
-
-.. code:: bash
-
-    git add .vault/
-    git commit -m "vault: add myapp secrets"
-
-Only encrypted material is committed: the blobs, the signed manifest, and the
-data-key file that lets a second machine be added without re-encrypting
-everything. The original filename (``secrets.env``) never appears in git history.
-
-Check status
-------------
+Inspect the list before committing. It should include ``.gitignore``
+and files under ``.vault/``. The ignore line names ``example.env``.
+The file itself stays outside the commit.
 
 .. code:: bash
 
-    nimvault status
-    # [in-sync]   ~/.config/myapp/secrets.env
-
-``status`` compares the plaintext on this machine against the manifest. To check
-the vault itself is intact, use ``check``. It compares payload blobs to the
-digests in records this identity can open, reports how many records it could
-not open, and does not decrypt the payloads. The digests are stored in the
-encrypted records:
-
-.. code:: bash
-
+    git commit -m "chore(vault): save the example"
     nimvault check
-    # 1 entries consistent with the manifest.
 
-Simulate a fresh checkout
--------------------------
+The commit includes an encrypted record in ``.vault/e/``. Each record
+lists the path, the data key and the payload digest. A writer can wrap
+the record for a new recipient and keep the same payload.
+``check`` compares each payload with the digest in its record. The
+recipient in ``.vault/config`` and the random identifiers and hashes
+in ``.vault/blob-index`` remain visible in Git.
+
+Restore and compare
+-------------------
+
+Keep a copy outside the repository. The first status check should
+show ``[missing]``. With one entry, ``unseal`` restores just that file.
 
 .. code:: bash
 
-    # Delete the plaintext to simulate a new machine
-    rm ~/.config/myapp/secrets.env
-
+    mv example.env "$demo/original"
     nimvault status
-    # [missing]   ~/.config/myapp/secrets.env
-
-    # Restore from the vault
     nimvault unseal
-    # Unsealing ~/.config/myapp/secrets.env
-    # Unsealed 1 file(s).
+    cmp "$demo/original" example.env
+    nimvault status
 
-    # Verify the file is back (permissions: 600)
-    cat ~/.config/myapp/secrets.env
-    # DB_PASSWORD=hunter2
+``cmp`` prints nothing when the files match. The final status should
+show ``[in-sync]``. Run ``git status --short`` to confirm the restored
+file stays outside the index.
 
-    ls -la ~/.config/myapp/secrets.env
-    # -rw------- 1 user user ... secrets.env
+Read more
+---------
 
-Clean up
---------
+- `Encrypt a directory <tutorials/directory-support.html>`_ with ``add-dir``.
 
-.. code:: bash
+- `Manage files with chezmoi <howto/chezmoi.html>`_.
 
-    # Remove the demo repo and test file
-    rm -rf /tmp/vault-demo
-    rm ~/.config/myapp/secrets.env
-    rmdir ~/.config/myapp 2>/dev/null
+- `Start a signed vault log <howto/vault-log.html>`_ and check its history.
 
-Next steps
-----------
+- `Look up a command or flag <reference/cli.html>`_.
 
-- `Encrypting directories <tutorials/directory-support.html>`_ -- add entire directories with ``add-dir``
+- `Set the recipient and the root directory <reference/config.html>`_.
 
-- `chezmoi integration <howto/chezmoi.html>`_ -- use nimvault to encrypt dotfiles secrets
-
-- `CLI reference <reference/cli.html>`_ -- all commands and flags
-
-- `Configuration <reference/config.html>`_ -- recipient resolution chain
-
-- `Manifest format <reference/manifest.html>`_ -- how the encrypted index works
+- `Read about the manifest format <reference/manifest.html>`_.
