@@ -605,20 +605,43 @@ block legacyAgeGetDecryptsVerifiedSnapshotBytes:
 block ageLargeCipherDecryptsWithoutDeadlock:
   ## The input, output and error pipes can fill at the same time.
   let (dir, c) = freshAgeVault()
+  # The installed key generator selects the recipient format. Measure the
+  # file size with the standalone program for the same 300000-byte input.
   let medium = dir / "medium.txt"
   let mediumPlain = repeat('M', 300_000)
   writeFile(medium, mediumPlain)
-  add(dir, medium, c)
-  seal(dir, c)
-  let midEntry = loadManifest(dir, cfg = c)[0]
-  let midBlob = crypto.blobPath(dir, c, midEntry.id)
-  doAssert int(getFileSize(midBlob)) == 300_264,
+  let reference = dir / "reference.age"
+  let enc = execCmdEx(ageBin & " -r " & c.recipient.quoteShell &
+                      " -o " & reference.quoteShell & " -- " & medium.quoteShell)
+  doAssert enc.exitCode == 0, enc.output
+  let referenceSize = int(getFileSize(reference))
+  removeFile(reference)
+
+  proc readBack(path, plain: string): int =
+    add(dir, path, c)
+    seal(dir, c)
+    let entries = loadManifest(dir, cfg = c)
+    doAssert entries.len == 1
+    result = int(getFileSize(crypto.blobPath(dir, c, entries[0].id)))
+    removeFile(path)
+    let got = runCliTimeout(dir, 15, @["get", path.extractFilename])
+    doAssert got.code == 0, got.outp
+    doAssert got.outp == plain
+    remove(dir, path, c)
+
+  doAssert readBack(medium, mediumPlain) == referenceSize
+  # Both samples span five chunks. Keep the exact pipe regression size
+  # even when the default recipient needs a larger header.
+  let overhead = referenceSize - mediumPlain.len
+  let exactLen = 300_264 - overhead
+  doAssert overhead > 0 and exactLen in (4 * 65_536 + 1) .. (5 * 65_536)
+  let exact = dir / "exact.txt"
+  let exactPlain = repeat('E', exactLen)
+  writeFile(exact, exactPlain)
+  doAssert readBack(exact, exactPlain) == 300_264,
     "expected the 300264-byte ciphertext case"
-  removeFile(medium)
-  var got = runCliTimeout(dir, 15, @["get", "medium.txt"])
-  doAssert got.code == 0, got.outp
-  doAssert got.outp == mediumPlain
-  remove(dir, medium, c)
+  echo &"PASS: 300000 bytes match the standalone size of {referenceSize} bytes"
+  echo &"PASS: {exactLen} bytes round trip in a 300264-byte ciphertext"
 
   let big = dir / "big.txt"
   let bigPlain = repeat('B', 2_000_000)
@@ -626,7 +649,7 @@ block ageLargeCipherDecryptsWithoutDeadlock:
   add(dir, big, c)
   seal(dir, c)
   removeFile(big)
-  got = runCliTimeout(dir, 20, @["get", "big.txt"])
+  var got = runCliTimeout(dir, 20, @["get", "big.txt"])
   doAssert got.code == 0, got.outp
   doAssert got.outp == bigPlain
 
