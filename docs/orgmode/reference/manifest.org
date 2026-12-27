@@ -10,7 +10,6 @@ encrypted, signed, and decrypted on every operation.
 An optional combined ~.vault/manifest.gpg~ (or ~.age~) remains as a
 compatibility stub for shared metadata such as the seal key.
 
-#+attr_rst: :alt GPG decrypts each record and verifies its signature. Nimvault reads the entries into memory and signs and encrypts them when saving.
 #+begin_src dot :file ../images/manifest_flow.svg :exports results
 digraph G {
     rankdir=LR;
@@ -28,6 +27,10 @@ digraph G {
     tsv -> gpg [label="sign + encrypt", style=dashed];
 }
 #+end_src
+
+#+attr_rst: :alt GPG decrypts each record and verifies its signature. Nimvault reads the entries into memory and signs and encrypts them when saving.
+#+RESULTS:
+[[file:../images/manifest_flow.svg]]
 
 * Format
 

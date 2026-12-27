@@ -12,7 +12,6 @@ value wins:
 
 If none are set, nimvault exits with an error.
 
-#+attr_rst: :alt Nimvault uses the first recipient it finds in the command options, the environment or the configuration file. It stops if all three are empty.
 #+begin_src dot :file ../images/recipient_resolution.svg :exports results
 digraph G {
     rankdir=TB;
@@ -38,6 +37,10 @@ digraph G {
     conf -> fail [label="no", color="#004D40"];
 }
 #+end_src
+
+#+attr_rst: :alt Nimvault uses the first recipient it finds in the command options, the environment or the configuration file. It stops if all three are empty.
+#+RESULTS:
+[[file:../images/recipient_resolution.svg]]
 
 * Config file format
 

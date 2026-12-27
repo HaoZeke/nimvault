@@ -12,6 +12,7 @@
 :Author: `Rohit Goswami <https://rgoswami.me>`_
 #+end_export
 
+#+attr_rst: :alt Nimvault
 file:../../branding/logo/nimvault.svg
 
 * Architecture
@@ -21,7 +22,6 @@ file:../../branding/logo/nimvault.svg
   appear in version history. The exception is a file inside the repository, which
   has a line with its name in ~.gitignore~.
 
-#+attr_rst: :alt Nimvault reads the recipient from the configuration. GPG encrypts each file and the manifest. Unseal restores the files.
 #+begin_src dot :file architecture.svg :exports results
 digraph G {
     rankdir=LR;
@@ -75,6 +75,10 @@ digraph G {
 }
 #+end_src
 
+#+attr_rst: :alt Nimvault reads the recipient from the configuration. GPG encrypts each file and the manifest. Unseal restores the files.
+#+RESULTS:
+[[file:architecture.svg]]
+
 * Overview
   The tool is designed for dotfile managers like [[https://www.chezmoi.io/][chezmoi]] where secrets need to
   travel across machines via git without exposing their contents or even their
@@ -106,7 +110,6 @@ digraph G {
 * Module structure
   The figure has the main modules. [[file:contributing/index.org][Contributing]] lists them all.
 
-#+attr_rst: :alt The command line reads the GPG settings and dispatches each command. The commands use the manifest and GPG modules.
 #+begin_src dot :file modules.svg :exports results
 digraph G {
     rankdir=TB;
@@ -130,6 +133,10 @@ digraph G {
     commands -> gpg_mod;
 }
 #+end_src
+
+#+attr_rst: :alt The command line reads the GPG settings and dispatches each command. The commands use the manifest and GPG modules.
+#+RESULTS:
+[[file:modules.svg]]
 
 * Quick checklist
 

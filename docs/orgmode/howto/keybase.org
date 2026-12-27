@@ -4,7 +4,6 @@
 Use [[https://keybase.io][Keybase]] as a portable store for your GPG private key. On any new machine,
 pull the key from Keybase to provision GPG, and ~nimvault~ works immediately.
 
-#+attr_rst: :alt Set up the key on Keybase once. On a new machine, sign in and import the key into GPG before running nimvault unseal.
 #+begin_src dot :file ../images/keybase_flow.svg :exports results
 digraph G {
     rankdir=LR;
@@ -43,6 +42,10 @@ digraph G {
     gpgtrust -> nimvault;
 }
 #+end_src
+
+#+attr_rst: :alt Set up the key on Keybase once. On a new machine, sign in and import the key into GPG before running nimvault unseal.
+#+RESULTS:
+[[file:../images/keybase_flow.svg]]
 
 * Why Keybase
 

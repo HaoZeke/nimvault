@@ -20,7 +20,6 @@ worse than one that was never configured, because it still looks configured.
 
 * The shape
 
-#+attr_rst: :alt At 04:00 a timer reads one credential from the service vault. The personal vault has a separate key.
 #+begin_src dot :file ../images/service_vault.svg :exports results
 digraph G {
     rankdir=LR;
@@ -38,6 +37,10 @@ digraph G {
     service -> secret;
 }
 #+end_src
+
+#+attr_rst: :alt At 04:00 a timer reads one credential from the service vault. The personal vault has a separate key.
+#+RESULTS:
+[[file:../images/service_vault.svg]]
 
 Two vaults, two recipients, two blast radii. The service vault holds only what
 its services need, so a key that can open it unattended can open nothing else.

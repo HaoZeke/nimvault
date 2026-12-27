@@ -4,7 +4,6 @@
 Encrypt secrets in your chezmoi dotfiles repo so they travel safely across
 machines. ~chezmoi apply~ will automatically decrypt them.
 
-#+attr_rst: :alt Before chezmoi applies the configuration, a script calls nimvault unseal to restore files to the home directory.
 #+begin_src dot :file ../images/chezmoi_flow.svg :exports results
 digraph G {
     rankdir=LR;
@@ -24,6 +23,10 @@ digraph G {
     gpg -> files;
 }
 #+end_src
+
+#+attr_rst: :alt Before chezmoi applies the configuration, a script calls nimvault unseal to restore files to the home directory.
+#+RESULTS:
+[[file:../images/chezmoi_flow.svg]]
 
 * Initial setup
 
