@@ -1953,8 +1953,8 @@ block corruptSessionKeyForAHeldKeyFails:
     "the record does not open with a session-key packet"
   bytes[100] = char(ord(bytes[100]) xor 1)
   writeFile(rec, bytes)
-  let (gpgStatus, _) = execCmdEx("gpg --batch --quiet --status-fd 1 -o /dev/null -d " &
-                                 rec.quoteShell & " 2>/dev/null")
+  let (gpgStatus, _) = execCmdEx("gpg --batch --quiet --status-fd 2 -d -o - -- " &
+                                 rec.quoteShell & " >/dev/null")
   doAssert "[GNUPG:] NO_SECKEY" in gpgStatus, gpgStatus
   doAssert "pkdecrypt_failed" in gpgStatus, gpgStatus
   var msg = ""
@@ -2349,8 +2349,8 @@ block recordSignedByAnotherKeyIsRefused:
       " --sign -e --recipient=" & vaultKey.quoteShell &
       " --set-filename '' -o " & rec.quoteShell & " -- " & plain.quoteShell)
     doAssert scode == 0, signed
-    let (status, _) = execCmdEx("gpg --batch --status-fd 1 -d -o /dev/null -- " &
-                                rec.quoteShell)
+    let (status, _) = execCmdEx("gpg --batch --status-fd 2 -d -o - -- " &
+                                rec.quoteShell & " >/dev/null")
     doAssert "[GNUPG:] GOODSIG" in status,
       "the forged record carries a good signature from the other key"
     removeDir(work)

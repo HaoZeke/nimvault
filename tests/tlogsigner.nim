@@ -206,8 +206,9 @@ proc signedFiles(repo: string, cfg: GpgConfig): seq[string] =
 proc sealedBy(home, path: string): tuple[signers, readers: seq[string]] =
   ## The primary keys that signed the ciphertext at `path` and the ids of the
   ## keys it is encrypted to, as gpg reports them with the keyring in `home`.
-  let status = gpgIn(home, "--yes --quiet --status-fd 1 -o /dev/null -d " &
-                           path.quoteShell & " 2>/dev/null")
+  # Keep diagnostics and status on stderr. Only plaintext goes to stdout.
+  let status = gpgIn(home, "--yes --quiet --status-fd 2 -d -o - -- " &
+                           path.quoteShell & " >/dev/null")
   result.signers = validSigners(status)
   for line in status.splitLines:
     let fields = line.splitWhitespace()
