@@ -4,19 +4,20 @@
 Use [[https://keybase.io][Keybase]] as a portable store for your GPG private key. On any new machine,
 pull the key from Keybase to provision GPG, and ~nimvault~ works immediately.
 
+#+attr_rst: :alt Set up the key on Keybase once. On a new machine, sign in and import the key into GPG before running nimvault unseal.
 #+begin_src dot :file ../images/keybase_flow.svg :exports results
 digraph G {
     rankdir=LR;
-    node [shape=box, style=filled, fillcolor="white", fontname="Jost", fontsize=12];
-    edge [fontname="Jost", fontsize=11, color="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fillcolor="white", fontname="Atkinson Hyperlegible Next", fontsize=12];
+    edge [fontname="Atkinson Hyperlegible Next", fontsize=11, color="#004D40"];
+    graph [fontname="Atkinson Hyperlegible Next"];
 
     subgraph cluster_once {
         label="One-time setup";
         style=dashed;
         color="#004D40";
         fontcolor="#004D40";
-        fontname="Jost";
+        fontname="Atkinson Hyperlegible Next";
         fontsize=10;
         gpggen [label="Generate GPG key\n(or use existing)"];
         kbselect [label="keybase pgp select\n--import", fillcolor="#F1DB4B"];
@@ -27,11 +28,11 @@ digraph G {
         style=dashed;
         color="#004D40";
         fontcolor="#004D40";
-        fontname="Jost";
+        fontname="Atkinson Hyperlegible Next";
         fontsize=10;
         kblogin [label="keybase login"];
         kbexport [label="keybase pgp export\n--secret | gpg --import", fillcolor="#F1DB4B"];
-        gpgtrust [label="gpg --edit-key\ntrust (ultimate)", fillcolor="#FF655D", fontcolor="white"];
+        gpgtrust [label="gpg --edit-key\ntrust (ultimate)", fillcolor="#FF655D", fontcolor="black"];
     }
 
     nimvault [label="nimvault unseal\n(just works)", fillcolor="#F1DB4B"];

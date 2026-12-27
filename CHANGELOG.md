@@ -24,6 +24,8 @@ The [release history](CHANGELOG.rst) lists changes by version.
 - The API reference links back to the manual. Its pages share the
   guide's reader controls and project reports. The API index remembers
   the theme selected on a module page.
+- All seven diagrams in the manual have text descriptions and darker
+  labels on the coral backgrounds.
 - A copied record under a different name cannot restore an old entry.
   An add that fails to write a record removes its new payload.
 - `seal` checks the staged payload against the bytes the encryption

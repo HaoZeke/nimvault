@@ -21,12 +21,13 @@ file:../../branding/logo/nimvault.svg
   appear in version history. The exception is a file inside the repository, which
   has a line with its name in ~.gitignore~.
 
+#+attr_rst: :alt Nimvault reads the recipient from the configuration. GPG encrypts each file and the manifest. Unseal restores the files.
 #+begin_src dot :file architecture.svg :exports results
 digraph G {
     rankdir=LR;
-    node [shape=box, style=filled, fontname="Jost", fontsize=12];
-    edge [fontname="Jost", fontsize=11];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fontname="Atkinson Hyperlegible Next", fontsize=12];
+    edge [fontname="Atkinson Hyperlegible Next", fontsize=11];
+    graph [fontname="Atkinson Hyperlegible Next"];
 
     // Plaintext layer
     subgraph cluster_plain {
@@ -34,7 +35,7 @@ digraph G {
         style=dashed;
         color="#004D40";
         fontcolor="#004D40";
-        fontname="Jost";
+        fontname="Atkinson Hyperlegible Next";
         fontsize=10;
         secret1 [label="~/.secret/api_key.txt", fillcolor="white"];
         secret2 [label="~/.config/app/creds.json", fillcolor="white"];
@@ -50,7 +51,7 @@ digraph G {
         fillcolor="#E8F5E9";
         color="#004D40";
         fontcolor="#004D40";
-        fontname="Jost";
+        fontname="Atkinson Hyperlegible Next";
         fontsize=10;
         manifest [label="manifest.gpg", fillcolor="white"];
         blob1 [label="a1b2c3d4.gpg", fillcolor="white"];
@@ -59,7 +60,7 @@ digraph G {
     }
 
     // GPG
-    gpg [label="GPG\n(encrypt/decrypt)", fillcolor="#FF655D", fontcolor="white"];
+    gpg [label="GPG\n(encrypt/decrypt)", fillcolor="#FF655D", fontcolor="black"];
 
     // Edges
     secret1 -> nimvault [label="add / seal", color="#004D40"];
@@ -105,15 +106,16 @@ digraph G {
 * Module structure
   The figure has the main modules. [[file:contributing/index.org][Contributing]] lists them all.
 
+#+attr_rst: :alt The command line reads the GPG settings and dispatches each command. The commands use the manifest and GPG modules.
 #+begin_src dot :file modules.svg :exports results
 digraph G {
     rankdir=TB;
-    node [shape=component, style=filled, fillcolor="white", fontname="Jost", fontsize=12];
-    edge [fontname="Jost", fontsize=11, color="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=component, style=filled, fillcolor="white", fontname="Atkinson Hyperlegible Next", fontsize=12];
+    edge [fontname="Atkinson Hyperlegible Next", fontsize=11, color="#004D40"];
+    graph [fontname="Atkinson Hyperlegible Next"];
 
     nimvault [label="nimvault.nim\n(library root)", fillcolor="#F1DB4B"];
-    cli [label="cli.nim\n(cligen dispatch)", fillcolor="#FF655D", fontcolor="white"];
+    cli [label="cli.nim\n(cligen dispatch)", fillcolor="#FF655D", fontcolor="black"];
     commands [label="commands.nim\n(seal/unseal/add/rm/mv/list/status)"];
     manifest [label="manifest.nim\n(VaultEntry, load/save)"];
     gpg_mod [label="gpg.nim\n(encrypt/decrypt, recipient config)"];

@@ -12,12 +12,13 @@ value wins:
 
 If none are set, nimvault exits with an error.
 
+#+attr_rst: :alt Nimvault uses the first recipient it finds in the command options, the environment or the configuration file. It stops if all three are empty.
 #+begin_src dot :file ../images/recipient_resolution.svg :exports results
 digraph G {
     rankdir=TB;
-    node [shape=box, style=filled, fillcolor="white", fontname="Jost", fontsize=12];
-    edge [fontname="Jost", fontsize=11, color="#004D40"];
-    graph [fontname="Jost"];
+    node [shape=box, style=filled, fillcolor="white", fontname="Atkinson Hyperlegible Next", fontsize=12];
+    edge [fontname="Atkinson Hyperlegible Next", fontsize=11, color="#004D40"];
+    graph [fontname="Atkinson Hyperlegible Next"];
 
     start [label="resolveRecipient()", shape=ellipse];
     cli [label="--recipient KEY\nprovided?", shape=diamond, fillcolor="#F1DB4B"];
@@ -26,7 +27,7 @@ digraph G {
     use_cli [label="Use CLI value"];
     use_env [label="Use env value"];
     use_conf [label="Use config value"];
-    fail [label="Exit with error", fillcolor="#FF655D", fontcolor="white"];
+    fail [label="Exit with error", fillcolor="#FF655D", fontcolor="black"];
 
     start -> cli;
     cli -> use_cli [label="yes", color="#004D40"];
