@@ -70,9 +70,9 @@ git commit -m "chore(vault): save the example"
 nimvault check
 #+end_src
 
-The encrypted record in ~.vault/e/~ holds the path, the data key
-and the payload digest. The data key lets a new recipient read the
-same payload once a writer wraps the record for that recipient.
+The commit includes an encrypted record in ~.vault/e/~. Each record
+lists the path, the data key and the payload digest. A writer can wrap
+the record for a new recipient and keep the same payload.
 ~check~ compares each payload with the digest in its record. The
 recipient in ~.vault/config~ and the random identifiers and hashes
 in ~.vault/blob-index~ remain visible in Git.

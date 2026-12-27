@@ -9,7 +9,7 @@ Nimvault encrypts files for storage in Git.
 * About
 
 The vault stores each file under a random identifier. An encrypted
-record holds its original path and the key for its contents. When
+record lists its original path and the key for its contents. When
 you add a file inside the repository, Nimvault also writes its path
 to ~.gitignore~. Anyone who reads that file can see the path.
 
@@ -110,9 +110,10 @@ Start with the [[https://nimvault.rgoswami.me][manual]].
 
 See the [[file:LICENSE][license terms]].
 
-* Model Context Protocol server
+* Connect a client
 
-The [[https://github.com/HaoZeke/nimvault-mcp][nimvault-mcp server]] exposes the vault commands to compatible clients.
+The [[https://github.com/HaoZeke/nimvault-mcp][nimvault-mcp server]] exposes vault commands
+to clients that speak the Model Context Protocol.
 
 #+BEGIN_SRC bash
 cargo install --git https://github.com/HaoZeke/nimvault-mcp
