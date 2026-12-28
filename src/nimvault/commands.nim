@@ -3377,6 +3377,12 @@ proc logExport*(repo: string, cfg: GpgConfig, dest: string,
   let lk {.used.} = acquire(repo)
   exportTiles(repo, cfg, dest, writer)
 
+proc logEndorse*(repo: string, cfg: GpgConfig, writer: string): bool =
+  ## Sign an existing checkpoint without changing its history. Return
+  ## whether the signature lines changed.
+  let lk {.used.} = acquire(repo)
+  endorseCheckpoint(repo, cfg, writer)
+
 proc logRepin*(repo: string, cfg: GpgConfig) =
   ## Take the logs and the config as they are now for the starting point of
   ## what this checkout compares later loads with.
@@ -3401,6 +3407,11 @@ proc logCommand*(repo: string, cfg: GpgConfig, action: string,
       else:
         nvEcho(&"  signed the removal of {shown(c.path)}")
     nvEcho(&"{signed.len} leaf(s) appended to the vault log.")
+  of "endorse":
+    if logEndorse(repo, cfg, writer):
+      nvEcho(&"Endorsed the checkpoint of vault log {writer}.")
+    else:
+      nvEcho(&"Vault log {writer} already carries this signature.")
   of "export":
     if dest.len == 0:
       nvRaise("usage: nimvault log export --dir DIR [--writer ID]")
@@ -3411,7 +3422,7 @@ proc logCommand*(repo: string, cfg: GpgConfig, action: string,
     nvEcho("This checkout trusts the vault log and .vault/config as they stand.")
   else:
     nvRaise(&"FATAL: unknown log action `{action}`; use status, init, " &
-            "accept, export or repin")
+            "accept, endorse, export or repin")
 
 proc sealReport*(repo: string, cfg: GpgConfig): string =
   seal(repo, cfg)

@@ -1,0 +1,2 @@
+Run ``nimvault log endorse --writer ID`` while both keys are trusted.
+A new signer can keep a retired writer's log verifiable in the same epoch.

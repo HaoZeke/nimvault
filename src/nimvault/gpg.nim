@@ -755,9 +755,10 @@ proc gpgDetachSign*(cfg: GpgConfig, inPath: string): string =
             gpgFailureCode(got.err))
   got.output
 
-proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
-  ## Raise unless `sigPath` is a good signature over `dataPath` from a key
-  ## `cfg` names. `what` is how the message calls the signed thing.
+proc gpgVerifiedSigners*(cfg: GpgConfig, sigPath, dataPath,
+                         what: string): seq[string] =
+  ## The primary fingerprints that signed the file. A note's four-byte
+  ## key ID alone cannot say which key signed it.
   ##
   ## The keys are looked up before gpg reads the signature: a signature can
   ## carry a key, and a gpg set up to import it would make that key one of an
@@ -776,6 +777,11 @@ proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
   let problem = gpgSignerProblem(status, what, allowed)
   if problem.len > 0:
     nvRaise(problem, 2)
+  validSigners(status)
+
+proc gpgVerifyDetached*(cfg: GpgConfig, sigPath, dataPath, what: string) =
+  ## Require a valid detached signature by a configured key.
+  discard gpgVerifiedSigners(cfg, sigPath, dataPath, what)
 
 proc gpgParallelism*(): int =
   let raw = getEnv("NIMVAULT_GPG_PARALLEL")

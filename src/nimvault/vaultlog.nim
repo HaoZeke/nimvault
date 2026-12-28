@@ -34,11 +34,10 @@
 ## bytes however long the history is. The leaves name files and hashes and
 ## nothing else: no entry path and no plaintext digest.
 ##
-## The checkpoint is a C2SP signed note. Its one signature line carries a
-## signature by the vault's own signer (a gpg detached signature, an ssh
-## signature, or for `signer = none` the SHA-256 of the text), under the
-## signed-note type byte 0xff that the specification keeps for types it does
-## not assign.
+## The checkpoint is a C2SP signed note. The writer signs the text with
+## gpg or ssh, or records a SHA-256 digest with `signer = none`. Another
+## signer can endorse that text before a writer retires. The signatures
+## use the signed-note type byte 0xff reserved for unassigned types.
 
 import std/[os, strutils, strformat, tables, sets, algorithm, times]
 import ./gpg, ./crypto, ./logstate, ./tlog
@@ -51,7 +50,7 @@ const
     ## the clock to where the next write would overflow.
   MaxOwnSigs = 4
     ## The most signature lines of a checkpoint that may come from keys of
-    ## this vault. A writer signs once.
+    ## this vault, including endorsements.
   MaxCheckpointBytes = 65_536
   MaxLeafFileBytes = 2 * 1024 * 1024
     ## 256 leaves of the longest name stay below it. A larger file is refused
@@ -83,6 +82,8 @@ type
     leaves*: seq[string]   ## the leaves the checkpoint signs, in order
     trailing*: int         ## leaves on disk past the signed size
     root*: string
+    note: string           # exact bytes retained for an endorsement only
+    signers: seq[string]   # primary fingerprints verified on those bytes
   LogChange* = tuple[path, hash: string]
     ## An empty hash removes the path.
   LogDrift* = tuple[changed, missing, revived, stray, unlogged: seq[string]]
@@ -327,7 +328,7 @@ proc knownKeyIds(cfg: GpgConfig, origin: string): seq[string] =
       result.add(keyIdFor(origin, SigGpg, fpr))
 
 proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
-                         origin, what: string) =
+                         origin, what: string): seq[string] =
   ## The config decides how a checkpoint must be signed; the note does not.
   ## A known key is a name and a key id together. A line under another name
   ## or id is skipped, as the signed-note rules ask for an unknown key. Every
@@ -357,7 +358,11 @@ proc verifyCheckpointSig(cfg: GpgConfig, text: string, sigs: seq[NoteSig],
       if signer == "ssh":
         sshVerify(cfg, path, text)
       else:
-        gpgVerifyDetached(cfg, path & ".sig", path, what)
+        let keys = gpgVerifiedSigners(cfg, path & ".sig", path, what)
+        for fpr in keys:
+          if s.keyId != keyIdFor(origin, SigGpg, fpr):
+            nvRaise("FATAL: the signature line names a different signing key", 2)
+          result.add(fpr)
     except NimvaultError as problem:
       nvRaise(failed & problem.msg.replace("FATAL: ", ""), 2)
     finally:
@@ -431,14 +436,15 @@ proc prefixRoot(leaves: seq[string], n: int): string =
   treeRoot(hashes)
 
 proc loadWriter(repo: string, cfg: GpgConfig, writer: string,
-                mem: Memory): tuple[log: WriterLog, epoch: string] =
+                mem: Memory, recheck: bool): tuple[log: WriterLog, epoch: string] =
   let what = &"vault log {writer}"
   let cpPath = writerDir(repo, writer) / CheckpointName
   if not hasLogFile(cpPath, what):
     nvRaise(&"FATAL: {what} has no checkpoint; this checkout verified one.\n" &
             "  Get the file back with git. If the log is gone on purpose, " &
             "`nimvault log repin` accepts that.", 2)
-  let note = parseNote(readLogFile(cpPath, what, MaxCheckpointBytes))
+  let raw = readLogFile(cpPath, what, MaxCheckpointBytes)
+  let note = parseNote(raw)
   if not note.ok:
     nvRaise(&"FATAL: {what}: the checkpoint is not a signed note.\n  If a " &
             &"merge stopped there, take .vault/log/{writer}/ whole from one " &
@@ -477,10 +483,13 @@ proc loadWriter(repo: string, cfg: GpgConfig, writer: string,
   # The root commits to every leaf, and `assertSettings` holds the signers to
   # the ones the pin was made under, so a checkpoint equal to the pinned one
   # is a text whose signature this checkout has checked.
-  if not (pinned and pin.size == cp.size and pin.root == cp.root):
-    verifyCheckpointSig(cfg, note.text, note.sigs, cp.origin, what)
   result.log = WriterLog(writer: writer, leaves: all[0 ..< cp.size],
                          trailing: all.len - cp.size, root: root)
+  if recheck or not (pinned and pin.size == cp.size and pin.root == cp.root):
+    let keys = verifyCheckpointSig(cfg, note.text, note.sigs, cp.origin, what)
+    if recheck:
+      result.log.note = raw
+      result.log.signers = keys
   result.epoch = origin.epoch
 
 proc writerIds(repo: string): seq[string] =
@@ -489,7 +498,8 @@ proc writerIds(repo: string): seq[string] =
       result.add(path.extractFilename)
   result.sort()
 
-proc loadLogs(repo: string, cfg: GpgConfig, mem: Memory): VaultLog =
+proc loadLogs(repo: string, cfg: GpgConfig, mem: Memory,
+              recheck = false): VaultLog =
   ## Read and verify every writer's log against `mem`. Raises with exit code
   ## 2, and writes nothing.
   if not logEnabled(repo):
@@ -513,7 +523,7 @@ proc loadLogs(repo: string, cfg: GpgConfig, mem: Memory): VaultLog =
       # A first append that stopped before it signed. It says no more than a
       # directory that is not there, and the writer's next append replaces it.
       continue
-    let got = loadWriter(repo, cfg, w, mem)
+    let got = loadWriter(repo, cfg, w, mem, recheck)
     if result.epoch.len == 0:
       result.epoch = got.epoch
     elif got.epoch != result.epoch:
@@ -770,7 +780,7 @@ proc writeWriter(repo: string, home: LogHome, cfg: GpgConfig,
                       root: prefixRoot(leaves, leaves.len))
   let text = checkpointText(cp)
   let sig = signCheckpoint(cfg, text, cp.origin)
-  verifyCheckpointSig(cfg, text, @[sig], cp.origin, "the new checkpoint")
+  discard verifyCheckpointSig(cfg, text, @[sig], cp.origin, "the new checkpoint")
   let note = noteText(text, [sig])
   home.requireCurrent(repo)
   makeDir(logDir(repo))
@@ -1046,6 +1056,82 @@ proc acceptChanges*(repo: string, cfg: GpgConfig,
       result.add((p, ""))
   result.sort(proc (a, b: LogChange): int = cmp(a.path, b.path))
   appendLeaves(repo, cfg, log, result)
+
+type Endorsement = tuple[note: string, signers: seq[string], baseline: Memory]
+
+proc endorsementSource(repo: string, cfg: GpgConfig, writer: string,
+                       mem: Memory): Endorsement =
+  ## An unchanged size and root say nothing about today's signature lines.
+  ## Verify them even for pinned logs. Leave the pins alone on a refusal.
+  let log = loadLogs(repo, cfg, mem, recheck = true)
+  if log.gap != 0:
+    nvRaise(&"FATAL: cannot endorse a history missing write {log.gap}", 2)
+  for w in log.writers:
+    if w.trailing != 0:
+      nvRaise(&"FATAL: vault log {w.writer} has unsigned trailing leaves", 2)
+    if w.writer == writer:
+      result.note = w.note
+      result.signers = w.signers
+  if result.note.len == 0:
+    nvRaise(&"FATAL: no checkpoint for vault log {writer}", 2)
+  let drift = logDrift(log, diskState(repo))
+  if drift.contradicts != 0 or drift.unlogged.len != 0:
+    nvRaise("FATAL: files differ from the vault log. Check them with " &
+            "`nimvault log` before endorsing a checkpoint.", 2)
+  result.baseline = memoryOf(repo, log)
+
+proc endorsedNote(cfg: GpgConfig, source: Endorsement, writer: string): string =
+  let note = parseNote(source.note)
+  let origin = originFor(source.baseline.epoch, writer)
+  var lines: seq[NoteSig]
+  if cfg.effectiveSigner == "gpg":
+    let key = signingKey(cfg)
+    if key in source.signers:
+      return source.note
+    if note.sigs.len >= MaxNoteSigs or source.signers.len >= MaxOwnSigs:
+      nvRaise("FATAL: no room for another signature on this checkpoint", 2)
+    lines = note.sigs
+  else:
+    # SSH identifies the principal, not an individual key. Keeping the
+    # old line for this principal would still require the retired key.
+    let id = keyIdFor(origin, SigSsh, cfg.signerIdentity)
+    for line in note.sigs:
+      if line.name != origin or line.keyId != id:
+        lines.add(line)
+  lines.add(signCheckpoint(cfg, note.text, origin))
+  result = noteText(note.text, lines)
+  if result.len > MaxCheckpointBytes or not parseNote(result).ok:
+    nvRaise("FATAL: the endorsed checkpoint does not fit in a signed note", 2)
+  discard verifyCheckpointSig(cfg, note.text, lines, origin, "the endorsed checkpoint")
+
+proc endorseCheckpoint*(repo: string, cfg: GpgConfig, writer: string): bool =
+  ## Endorse one verified checkpoint while the retiring key still counts.
+  ## The caller holds the vault lock. No writer ID or leaf is created.
+  if not isWriterId(writer):
+    nvRaise("usage: nimvault log endorse --writer ID")
+  assertSigner(cfg)
+  if cfg.effectiveSigner == "none":
+    nvRaise("FATAL: a digest cannot endorse a checkpoint")
+  if explicitPublicOnly(cfg):
+    nvRaise("FATAL: endorsing a checkpoint requires a signing key", 3)
+  let home = logHome(repo)
+  let mem = branchMemory(repo, home)
+  let source = endorsementSource(repo, cfg, writer, mem)
+  home.requireCurrent(repo)
+  let updated = endorsedNote(cfg, source, writer)
+  result = updated != source.note
+  if result:
+    # Git and other programs need not take the lock. A prompt may have
+    # kept us waiting while the files or the signatures changed.
+    home.requireCurrent(repo)
+    if endorsementSource(repo, cfg, writer, source.baseline) != source:
+      nvRaise("FATAL: the vault changed while endorsing the checkpoint", 2)
+    home.requireCurrent(repo)
+    writeAtomic(writerDir(repo, writer) / CheckpointName, updated)
+  home.requireCurrent(repo)
+  home.bindVerified()
+  if source.baseline != mem:
+    home.writeMemory(source.baseline)
 
 proc repinLog*(repo: string, cfg: GpgConfig) =
   ## Take the logs and the config as they are now for the starting point. The

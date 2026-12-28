@@ -545,6 +545,123 @@ block aNewCloneRefusesALogTheOldKeySigned:
     removeDir(dir)
   echo "PASS: a new clone refuses a checkpoint the old key signed"
 
+proc refusalKeepsFiles(repo, state: string, cfg: GpgConfig, writer: string,
+                       code: int, reason: string) =
+  let files = bytesUnder(repo)
+  let pins = bytesUnder(state)
+  let got = refusal(proc() = discard logEndorse(repo, cfg, writer))
+  doAssert got.code == code and reason in got.msg, &"{got.code}: {got.msg}"
+  doAssert bytesUnder(repo) == files, reason
+  doAssert bytesUnder(state) == pins, reason
+
+proc exceptCheckpoint(repo, writer: string): seq[string] =
+  let path = relativePath(logDir(repo) / writer / CheckpointName, repo)
+  for line in bytesUnder(repo):
+    if not line.endsWith(" " & path):
+      result.add(line)
+
+block endorseAGpgCheckpoint:
+  let here = newState()
+  let retired = newState()
+  let clone = newState()
+  let stayHome = gpgHome("keep")
+  copyKey(bothHome, stayHome, newKey, secret = true)
+  copyKey(bothHome, stayHome, oldKey, secret = false)
+  let goneHome = gpgHome("left")
+  copyKey(bothHome, goneHome, oldKey, secret = true)
+  copyKey(bothHome, goneHome, newKey, secret = false)
+  useCheckout(goneHome, retired)
+  var v = newVault(bothSettings)
+  let repo = v.repo
+  let theirs = localWriter(repo, create = false)
+  let dir = logDir(repo) / theirs
+  let cp = dir / CheckpointName
+  let original = readFile(cp)
+  let saved = checkpointOf(cp)
+  doAssert checkpointSigners(bothHome, repo, theirs) == @[oldKey.fpr]
+
+  useCheckout(stayHome, here)
+  let cfg = configure(repo, bothSettings)
+  doAssert localWriter(repo, create = false).len == 0
+  edit(v, 0, "changed on the machine that stays")
+  seal(repo, cfg)
+  rotate(repo, cfg)
+  let mine = localWriter(repo, create = false)
+  let before = loadVaultLog(repo, cfg)
+  doAssert writerIdsOf(repo) == sorted(@[mine, theirs])
+  doAssert checkpointSigners(bothHome, repo, mine) == @[newKey.fpr]
+  doAssert readFile(cp) == original
+
+  refusalKeepsFiles(repo, here, cfg, "../bad", 1, "usage:")
+  refusalKeepsFiles(repo, here, cfg, "0000000000000000", 2, "no checkpoint")
+  var public = cfg
+  public.publicOnly = true
+  refusalKeepsFiles(repo, here, public, theirs, 3, "requires a signing key")
+  var digest = cfg
+  digest.signer = "none"
+  refusalKeepsFiles(repo, here, digest, theirs, 1, "digest cannot endorse")
+  let dropped = configure(repo, newSettings)
+  refusalKeepsFiles(repo, here, dropped, theirs, 2, "wrap changed")
+  discard configure(repo, bothSettings)
+
+  # A pin authenticates the old root but says nothing about a new
+  # signature line. A different allowed key's label is insufficient.
+  let first = saved.sigs[0]
+  var wrong = first
+  wrong.keyId = sha256Raw(saved.cp.origin, "\n", "\xff", "nimvault/gpg",
+                          "\n", newKey.fpr)[0 ..< 4]
+  writeFile(cp, noteText(saved.text, [wrong]))
+  refusalKeepsFiles(repo, here, cfg, theirs, 2, "different signing key")
+  var bad = first
+  bad.sig = "bad signature"
+  writeFile(cp, noteText(saved.text, [first, bad]))
+  refusalKeepsFiles(repo, here, cfg, theirs, 2, "signature verification failed")
+  writeFile(cp, noteText(saved.text, [first, first, first, first]))
+  refusalKeepsFiles(repo, here, cfg, theirs, 2, "no room")
+  var full = @[first]
+  for i in 1 ..< MaxNoteSigs:
+    full.add(NoteSig(name: "witness" & $i, keyId: first.keyId, sig: "other"))
+  writeFile(cp, noteText(saved.text, full))
+  refusalKeepsFiles(repo, here, cfg, theirs, 2, "no room")
+  writeFile(cp, original)
+  let tail = dir / "tail"
+  let oldTail = readFile(tail)
+  writeFile(tail, oldTail & "unsigned\n")
+  refusalKeepsFiles(repo, here, cfg, theirs, 2, "unsigned trailing leaves")
+  writeFile(tail, oldTail)
+  let record = recordFiles(repo, cfg)[0]
+  let data = readFile(record)
+  writeFile(record, data & "changed")
+  refusalKeepsFiles(repo, here, cfg, theirs, 2, "files differ")
+  writeFile(record, data)
+
+  let others = exceptCheckpoint(repo, theirs)
+  let pins = bytesUnder(here)
+  doAssert logEndorse(repo, cfg, theirs)
+  let signed = readFile(cp)
+  doAssert signed.startsWith(original) and signed != original
+  doAssert checkpointOf(cp).text == saved.text
+  doAssert checkpointSigners(bothHome, repo, theirs) == @[oldKey.fpr, newKey.fpr]
+  doAssert not logEndorse(repo, cfg, theirs)
+  doAssert readFile(cp) == signed
+  doAssert exceptCheckpoint(repo, theirs) == others
+  doAssert bytesUnder(here) == pins
+
+  let newCfg = configure(repo, newSettings)
+  acceptSettings(repo, newCfg)
+  rotate(repo, newCfg)
+  assertWorks(v, newCfg, "endorsing writer")
+  useCheckout(newHome, clone)
+  let after = loadVaultLog(repo, newCfg)
+  doAssert after.epoch == before.epoch and after.gap == 0
+  doAssert writerIdsOf(repo) == sorted(@[mine, theirs])
+  doAssert readFile(cp) == signed
+  doAssert readFile(tail) == oldTail
+  assertWorks(v, newCfg, "new checkout without the old public key")
+  for path in [repo, here, retired, clone, stayHome, goneHome]:
+    removeDir(path)
+  echo "PASS: a new gpg signer preserves a retired writer's checkpoint and leaves"
+
 # --- signer = ssh ---
 
 const SshIdentity = "nimvault-signer-test"
@@ -562,6 +679,69 @@ proc sshProblem(cfg: GpgConfig, path: string): string =
   ## Why the detached signature beside `path` does not verify. Empty when it
   ## does.
   refusal(proc() = sshVerify(cfg, path)).msg
+
+proc endorseAnSshCheckpoint(base, label: string) =
+  let keys = createTempDir("nimvault_signer_", "_ssh_endorse")
+  let oldLine = genSshKey(keys / "old")
+  let newLine = genSshKey(keys / "new")
+  discard genSshKey(keys / "unlisted")
+  let allowed = keys / "allowed_signers"
+  proc settings(key: string): string =
+    base & "signer = ssh\nsign_key = " & keys / key & "\n" &
+      "allowed_signers = " & allowed & "\nsigner_identity = " & SshIdentity & "\n"
+
+  let here = newState()
+  let gone = newState()
+  let clone = newState()
+  useCheckout(newHome, gone)
+  writeFile(allowed, oldLine)
+  var v = newVault(settings("old"))
+  let repo = v.repo
+  let theirs = localWriter(repo, create = false)
+  let cp = logDir(repo) / theirs / CheckpointName
+  let old = checkpointOf(cp)
+  let witness = NoteSig(name: "witness.example", keyId: old.sigs[0].keyId,
+                        sig: "another signature")
+  writeFile(cp, noteText(old.text, [witness, old.sigs[0]]))
+
+  useCheckout(newHome, here)
+  writeFile(allowed, oldLine & newLine)
+  let cfg = configure(repo, settings("new"))
+  logRepin(repo, cfg)
+  edit(v, 0, "written on the current machine")
+  seal(repo, cfg)
+  rotate(repo, cfg)
+  let mine = localWriter(repo, create = false)
+  doAssert mine != theirs
+  let before = exceptCheckpoint(repo, theirs)
+  let pins = bytesUnder(here)
+  var unlisted = cfg
+  unlisted.signKey = keys / "unlisted"
+  refusalKeepsFiles(repo, here, unlisted, theirs, 2, "signature verification failed")
+  doAssert logEndorse(repo, cfg, theirs)
+  let fresh = checkpointOf(cp)
+  doAssert fresh.text == old.text and fresh.sigs.len == 2
+  doAssert fresh.sigs[0] == witness
+  doAssert fresh.sigs[1].name == old.sigs[0].name
+  doAssert fresh.sigs[1].keyId == old.sigs[0].keyId
+  doAssert fresh.sigs[1].sig != old.sigs[0].sig
+  let signed = readFile(cp)
+  doAssert not logEndorse(repo, cfg, theirs)
+  doAssert readFile(cp) == signed
+  doAssert exceptCheckpoint(repo, theirs) == before
+  doAssert bytesUnder(here) == pins
+
+  writeFile(allowed, newLine)
+  let finalCfg = configure(repo, settings("new"))
+  acceptSettings(repo, finalCfg)
+  rotate(repo, finalCfg)
+  useCheckout(newHome, clone)
+  doAssert writerIdsOf(repo) == sorted(@[mine, theirs])
+  doAssert readFile(cp) == signed
+  assertWorks(v, finalCfg, label & " with a retired ssh writer")
+  for path in [repo, here, gone, clone, keys]:
+    removeDir(path)
+  echo "PASS: an ssh endorsement keeps the history and witness of a ", label
 
 proc stepsReplaceAnSshSigner(base, label: string) =
   ## The steps as the document gives them for `signer = ssh`. `base` holds the
@@ -651,6 +831,7 @@ block theStepsReplaceTheSshSignerOfAGpgVault:
     echo "SKIP: an ssh signer on a gpg vault (ssh-keygen not installed)"
     break theStepsReplaceTheSshSignerOfAGpgVault
   stepsReplaceAnSshSigner(newSettings, "gpg vault")
+  endorseAnSshCheckpoint(newSettings, "gpg vault")
   echo "PASS: the documented steps replace the ssh signer of a gpg vault"
 
 block theStepsReplaceTheSshSignerOfAnAgeVault:
@@ -671,6 +852,8 @@ block theStepsReplaceTheSshSignerOfAnAgeVault:
   stepsReplaceAnSshSigner("backend = age\n" &
                           "recipient = " & recipient & "\n" &
                           "identity = " & identity & "\n", "age vault")
+  endorseAnSshCheckpoint("backend = age\nrecipient = " & recipient & "\n" &
+                         "identity = " & identity & "\n", "age vault")
   removeDir(work)
   echo "PASS: the documented steps replace the ssh signer of an age vault"
 

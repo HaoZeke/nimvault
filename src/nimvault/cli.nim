@@ -213,18 +213,22 @@ proc doLog(args: seq[string] = @[], recipient = "", vault = "", dir = "",
            writer = "", reset = false, json = false, noninteractive = false) =
   ## The signed, append-only log of the files under `.vault/`.
   ## `status` (the default) lists writers and files that differ. `init`
-  ## starts the log, `accept [PATH...]` signs files as they are, `export
-  ## --dir DIR` writes tlog-tiles trees, `repin` takes the logs and the config
-  ## as they are now for what later loads are compared with.
+  ## starts the log. `accept [PATH...]` signs files as they are.
+  ## `endorse --writer ID` signs an existing writer's checkpoint.
+  ## `export --dir DIR` writes tlog-tiles trees. `repin` accepts the
+  ## current logs and settings as this branch's baseline.
   let action = if args.len > 0: args[0] else: "status"
   let rest = if args.len > 1: args[1 .. ^1] else: @[]
   # A flag of another action is refused: `repin --writer A` would otherwise
   # forget every writer.
   if (rest.len > 0 and action != "accept") or (reset and action != "init") or
-     ((dir.len > 0 or writer.len > 0) and action != "export") or
+     (dir.len > 0 and action != "export") or
+     (writer.len > 0 and action notin ["export", "endorse"]) or
+     (action == "endorse" and writer.len == 0) or
      (json and action != "status"):
     stderr.writeLine "usage: nimvault log [status [--json] | init [--reset] | " &
-      "accept [PATH...] | export --dir DIR [--writer ID] | repin]"
+      "accept [PATH...] | endorse --writer ID | " &
+      "export --dir DIR [--writer ID] | repin]"
     quit 1
   cliRunJson json:
     let (repo, cfg) = prepare(recipient, vault, false, noninteractive)
@@ -320,9 +324,9 @@ proc main*(args: seq[string] = commandLineParams()) =
      help = {"recipient": rh, "vault": vh}],
     [doLog, cmdName = "log", positional = "args",
      help = {"recipient": rh, "vault": vh,
-             "args": "status (default), init, accept [PATH...], export or repin",
+             "args": "status (default), init, accept [PATH...], endorse, export or repin",
              "dir": "with export, the directory the tlog-tiles trees go under",
-             "writer": "with export, only this writer's log",
+             "writer": "writer ID to endorse or export",
              "reset": "with init, drop the existing logs and start from the files on disk",
              "json": "with status, one JSON object on stdout",
              "noninteractive": "fail instead of prompting for a passphrase"}],
