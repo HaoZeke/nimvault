@@ -19,11 +19,32 @@
 ## 3. a `.nimvault` pointer file in the current git repository
 ## 4. the current git repository, which is the behaviour that predates this
 
-import std/[os, osproc, strutils, strformat, posix]
+import std/[os, osproc, strutils, strformat, posix, strtabs]
 import ./gpg
 import ./fsat
 
 const PointerFile* = ".nimvault"
+
+proc gitCapture*(repo: string, args: seq[string],
+                 there = false): tuple[outp: string, code: int] =
+  ## With `there` git looks for the repository from `repo` on. A hook runs with
+  ## variables that name the repository and the index of its own command, which
+  ## a scan of that index wants and a question about another tree does not.
+  ## Without a git to start the code is 127, as in a shell.
+  let env = childEnv()
+  if there:
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+                 "GIT_PREFIX"]:
+      env.del(name)
+  var p: Process
+  try:
+    p = startProcess("git", args = @["-C", repo, "--no-pager"] & args,
+                     env = env, options = {poUsePath})
+  except OSError:
+    return ("", 127)
+  var none = ""
+  let got = exchangeProcess(p, none, -1)
+  (got.output, got.code)
 
 proc gitRoot*(): string =
   ## `execCmdEx` runs a shell and merges stderr into stdout. `GIT_TRACE=1`

@@ -4,9 +4,10 @@
 ## Parallel GPG via startProcess with direct invocation (no shell).
 
 import std/[os, osproc, strutils, strformat, streams, terminal, sets, sequtils,
-            tables, posix, json, algorithm, options, strtabs]
+            tables, posix, json, algorithm, options]
 import ./gpg, ./manifest, ./crypto, ./lock, ./dek, ./fsat, ./vaultlog
 from ./tlog import toHexLower, shown
+from ./vaultrepo import gitCapture
 # NimvaultError, nvRaise, nvQuiet from gpg
 
 proc recordsNeedSig(cfg: GpgConfig): bool =
@@ -483,27 +484,6 @@ proc refuseTwins(cfg: GpgConfig, entries: seq[VaultEntry]) =
             &"  The entries {t.first} and {t.second} both name it; it was " &
             "added twice.\n  With the right file on disk, `nimvault rm` takes " &
             "both out and `nimvault add` puts it back.")
-
-proc gitCapture(repo: string, args: seq[string],
-                there = false): tuple[outp: string, code: int] =
-  ## With `there` git looks for the repository from `repo` on. A hook runs with
-  ## variables that name the repository and the index of its own command, which
-  ## a scan of that index wants and a question about another tree does not.
-  ## Without a git to start the code is 127, as in a shell.
-  let env = childEnv()
-  if there:
-    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-                 "GIT_PREFIX"]:
-      env.del(name)
-  var p: Process
-  try:
-    p = startProcess("git", args = @["-C", repo, "--no-pager"] & args,
-                     env = env, options = {poUsePath})
-  except OSError:
-    return ("", 127)
-  var none = ""
-  let got = exchangeProcess(p, none, -1)
-  (got.output, got.code)
 
 proc gitMust(repo: string, args: seq[string]): string =
   let got = gitCapture(repo, args)

@@ -17,10 +17,8 @@
 ## every leaf orders the leaves of different writers (Lamport, CACM 1978,
 ## doi:10.1145/359545.359563): a write stamps its leaves one above the
 ## highest clock in any log it can see. Every clock value from 1 up is then
-## in some log, and a gap says that a log is missing. A checkout is one
-## writer whatever branch it is on, so two branches that both write from one
-## checkout give that writer two histories, and what it remembers holds for
-## one of them.
+## in some log, and a gap says that a log is missing. Each branch has its
+## own writer and pins. The lock still belongs to the checkout.
 ##
 ## All logs of a vault carry the random id of the epoch `log init` began. A
 ## log of another vault, or of this one before `log init --reset`, has another
@@ -43,7 +41,7 @@
 ## not assign.
 
 import std/[os, strutils, strformat, tables, sets, algorithm, times]
-import ./gpg, ./crypto, ./lock, ./tlog
+import ./gpg, ./crypto, ./logstate, ./tlog
 from ./age import sshSign, sshVerify, sshSigningKey
 from ./manifest import genId, isId, isSha256, EntryDirName, AppendDirName
 
@@ -96,7 +94,7 @@ type
     ## one.
   Pin = tuple[size: int, root: string]
   Memory = object
-    ## What this checkout remembers of the logs it last verified.
+    ## What this branch remembers of the logs it last verified.
     epoch: string
     settings: Table[string, string]   ## name in `.vault/config` -> digest
     pins: Table[string, Pin]          ## writer -> size and root
@@ -108,6 +106,7 @@ type
     removed*: HashSet[string]       ## paths whose latest leaf is a `del`
     clock*: int                     ## the highest clock in any log
     gap*: int                       ## the lowest clock no leaf has, or 0
+    home: LogHome                  ## the branch at the start of the call
     outer: ref Exception            ## what was being handled when it began
 
 proc logDir*(repo: string): string =
@@ -173,39 +172,9 @@ proc parseLeaf*(line: string): tuple[ok: bool, leaf: LogLeaf] =
 
 # --- what this checkout remembers ---
 
-proc stateRoot(): string =
-  ## A relative directory would be another one wherever a command is started,
-  ## and what this checkout remembers would be gone without a word. The XDG
-  ## rules say to ignore one in their variable.
-  let forced = expandTilde(getEnv("NIMVAULT_STATE_DIR").strip())
-  if forced.len > 0:
-    if not forced.isAbsolute:
-      nvRaise(&"FATAL: NIMVAULT_STATE_DIR is not an absolute path: {forced}")
-    return forced
-  let xdg = getEnv("XDG_STATE_HOME")
-  if xdg.isAbsolute: xdg / "nimvault"
-  else: getHomeDir() / ".local" / "state" / "nimvault"
-
-proc stateDir(repo: string): string =
-  ## One directory per vault, keyed like the vault lock: by the real path.
-  stateRoot() / splitFile(lockPath(repo)).name[0 ..< 16]
-
-proc writeState(repo, name, content: string): bool =
-  ## Keep `content` under `name` in this checkout's state directory. False
-  ## when the directory cannot be written, as with a read-only home.
-  let dir = stateDir(repo)
-  try:
-    createDir(parentDir(dir))
-    ensureOwnerDir(dir)
-    writeAtomic(dir / name, content)
-    true
-  except CatchableError:
-    false
-
-proc localWriter*(repo: string, create = true): string =
-  ## This checkout's writer id. It is local and random, so two checkouts of
-  ## one vault, on one machine or two, never append to the same log.
-  let path = stateDir(repo) / "writer"
+proc writerAt(home: LogHome, create: bool): string =
+  ## Two branches of one checkout must never fork a single writer's log.
+  let path = home.dir / "writer"
   if fileExists(path):
     let id = readFile(path).strip()
     if isWriterId(id):
@@ -213,14 +182,19 @@ proc localWriter*(repo: string, create = true): string =
   if not create:
     return ""
   result = genId()
-  if not writeState(repo, "writer", result & "\n"):
-    nvRaise(&"FATAL: cannot keep a vault log writer id under {stateDir(repo)}.\n" &
+  if not home.writeState("writer", result & "\n"):
+    nvRaise(&"FATAL: cannot keep a vault log writer id under {home.dir}.\n" &
             "  Set NIMVAULT_STATE_DIR to a directory that can be written.")
 
-proc readMemory(repo: string): Memory =
+proc localWriter*(repo: string, create = true): string =
+  writerAt(logHome(repo), create)
+
+proc readMemory(dir: string): Memory =
   ## The file is `pins`: a line `epoch ID`, a line `config NAME DIGEST` for
   ## each setting, and a line `WRITER SIZE ROOT` for each log.
-  let path = stateDir(repo) / "pins"
+  let path = dir / "pins"
+  if symlinkExists(path) or dirExists(path):
+    nvRaise("FATAL: invalid local vault log checkpoints", 2)
   if not fileExists(path):
     return
   for line in lines(path):
@@ -238,28 +212,30 @@ proc readMemory(repo: string): Memory =
       except ValueError:
         continue
 
-proc writeMemory(repo: string, mem: Memory) =
+proc writeMemory(home: LogHome, mem: Memory) =
   var content = "epoch " & mem.epoch & "\n"
   for name, digest in mem.settings:
     content.add("config " & name & " " & digest & "\n")
   for writer, pin in mem.pins:
     content.add(writer & " " & $pin.size & " " & b64(pin.root) & "\n")
-  if not writeState(repo, "pins", content):
+  if not home.writeState("pins", content):
     # A check on a machine with a read-only home still verifies every
     # signature. What it cannot do is compare with an earlier run.
-    stderr.writeLine(&"warning: cannot write {stateDir(repo)}; this " &
+    stderr.writeLine(&"warning: cannot write {home.dir}; this " &
                      "checkout will not notice a vault log that goes back")
 
 proc logRemembered*(repo: string): bool =
-  ## Whether this checkout has verified a vault log here before.
-  readMemory(repo).pins.len > 0
+  ## Whether this branch has verified a vault log here before.
+  readMemory(logHome(repo).dir).pins.len > 0
 
-proc forgetLog*(repo: string) =
-  ## Drop what this checkout remembers of the logs. The next load trusts
-  ## whatever verifies then.
-  let path = stateDir(repo) / "pins"
+proc forgetPins(home: LogHome) =
+  let path = home.dir / "pins"
   if fileExists(path):
     removeFile(path)
+
+proc forgetLog*(repo: string) =
+  ## Start this branch over without disturbing another branch's pins.
+  forgetPins(logHome(repo))
 
 proc settingDigests(repo: string): Table[string, string] =
   for (name, value) in trustSettings(repo):
@@ -282,6 +258,24 @@ proc assertSettings(repo: string, mem: Memory) =
             "  It decides who can read the vault, whose signature counts " &
             "and where files go.\n  If the change is right, `nimvault log " &
             "repin` accepts it.", 2)
+
+proc branchMemory(repo: string, home: LogHome): Memory =
+  ## A first visit has no local history. A different branch must still
+  ## not silently authorize a new signer or a new recipient.
+  result = readMemory(home.dir)
+  if result.epoch.len > 0 or not logEnabled(repo):
+    return
+  var prior: Memory
+  let settings = settingDigests(repo)
+  for dir in histories(home.base):
+    if dir == home.dir:
+      continue
+    let other = readMemory(dir)
+    if other.epoch.len > 0:
+      if other.settings == settings:
+        return
+      prior = other
+  assertSettings(repo, prior)
 
 # --- signing ---
 
@@ -569,12 +563,16 @@ proc loadVaultLog*(repo: string, cfg: GpgConfig): VaultLog =
   ## Raises with exit code 2 when a log does not verify, got shorter, changed
   ## an old leaf, or is gone, and when the config is not the one the logs
   ## verified under.
-  let mem = readMemory(repo)
+  let home = logHome(repo)
+  let mem = branchMemory(repo, home)
   result = loadLogs(repo, cfg, mem)
+  result.home = home
   if result.writers.len > 0:
+    home.requireCurrent(repo)
+    home.bindVerified()
     let now = memoryOf(repo, result)
     if now != mem:
-      writeMemory(repo, now)
+      home.writeMemory(now)
 
 proc covered*(rel: string): bool =
   ## Whether the log speaks for `rel`: the names a command reads. Those are
@@ -757,7 +755,8 @@ proc writeLogFile(path, content: string) =
     removeDir(tmp)
   writeAtomic(path, content)
 
-proc writeWriter(repo: string, cfg: GpgConfig, epoch, writer: string,
+proc writeWriter(repo: string, home: LogHome, cfg: GpgConfig,
+                 epoch, writer: string,
                  leaves: seq[string]): string =
   ## Sign a checkpoint over `leaves` and put the log on disk. The signature
   ## comes first and has to verify: a signer that fails, or one that no reader
@@ -773,6 +772,7 @@ proc writeWriter(repo: string, cfg: GpgConfig, epoch, writer: string,
   let sig = signCheckpoint(cfg, text, cp.origin)
   verifyCheckpointSig(cfg, text, @[sig], cp.origin, "the new checkpoint")
   let note = noteText(text, [sig])
+  home.requireCurrent(repo)
   makeDir(logDir(repo))
   makeDir(dir)
   let full = leaves.len div TileWidth
@@ -802,10 +802,12 @@ proc writeWriter(repo: string, cfg: GpgConfig, epoch, writer: string,
   writeLogFile(dir / CheckpointName, note)
   cp.root
 
-proc readyToSign(repo: string, cfg: GpgConfig, log: VaultLog) =
+proc readyToSign(repo: string, cfg: GpgConfig, log: VaultLog): string =
   ## Raise when an append could not be written or signed, whatever is in it.
   ## A prompt that is refused later is the one thing this cannot foresee.
-  let writer = localWriter(repo)
+  log.home.requireCurrent(repo)
+  log.home.bindVerified(mustWrite = true)
+  let writer = writerAt(log.home, true)
   if log.clock >= MaxClock:
     nvRaise("FATAL: the vault log clock is at its limit; `nimvault log init " &
             "--reset` starts the log again")
@@ -822,6 +824,7 @@ proc readyToSign(repo: string, cfg: GpgConfig, log: VaultLog) =
   of "ssh": discard sshSigningKey(cfg)
   of "gpg": discard signingKey(cfg)
   else: discard
+  result = writer
 
 proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
                   changes: seq[LogChange], evenIfEmpty = false) =
@@ -829,8 +832,7 @@ proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
   ## it.
   if changes.len == 0 and not evenIfEmpty:
     return
-  readyToSign(repo, cfg, log)
-  let writer = localWriter(repo)
+  let writer = readyToSign(repo, cfg, log)
   if log.epoch.len == 0:
     log.epoch = genId()
   var slot = -1
@@ -848,7 +850,7 @@ proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
   for c in sorted:
     mine.add(leafLine(LogLeaf(clock: clock, time: stamp, put: c.hash.len > 0,
                               hash: c.hash, path: c.path)))
-  let root = writeWriter(repo, cfg, log.epoch, writer, mine)
+  let root = writeWriter(repo, log.home, cfg, log.epoch, writer, mine)
   log.writers[slot] = WriterLog(writer: writer, leaves: mine, root: root)
   if sorted.len > 0:
     log.clock = clock
@@ -859,7 +861,8 @@ proc appendLeaves(repo: string, cfg: GpgConfig, log: var VaultLog,
     else:
       log.state.del(c.path)
       log.removed.incl(c.path)
-  writeMemory(repo, memoryOf(repo, log))
+  log.home.requireCurrent(repo)
+  log.home.writeMemory(memoryOf(repo, log))
 
 proc beginLog*(repo: string, cfg: GpgConfig): VaultLog =
   ## Verify the log and stop the command when a file it is about to trust is
@@ -873,7 +876,8 @@ proc beginLog*(repo: string, cfg: GpgConfig): VaultLog =
     # encrypts new files to public keys and leaves the rest alone. What it
     # would need to verify a checkpoint may not be on the machine either.
     # The config decides whom it encrypts to, so that is compared.
-    assertSettings(repo, readMemory(repo))
+    result.home = logHome(repo)
+    assertSettings(repo, branchMemory(repo, result.home))
     result.enabled = true
     result.outer = outer
     return
@@ -893,9 +897,12 @@ proc readyToWrite*(repo: string, cfg: GpgConfig, log: VaultLog) =
   ##
   ## The files are compared once more. The command has read them since, and
   ## may have waited at a prompt while a `git pull` replaced some.
-  if not log.enabled or publicKeyOnly(cfg):
+  if not log.enabled:
     return
-  readyToSign(repo, cfg, log)
+  if publicKeyOnly(cfg):
+    log.home.requireCurrent(repo)
+    return
+  discard readyToSign(repo, cfg, log)
   assertNoDrift(repo, log)
 
 proc finishLog*(repo: string, cfg: GpgConfig, log: var VaultLog) =
@@ -955,6 +962,7 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
     nvRaise("FATAL: this vault already has a log.\n  `nimvault log accept` " &
             "signs files the log does not match; `nimvault log init --reset` " &
             "starts the log again from what is on disk.")
+  let home = logHome(repo)
   if not reset:
     # Raises when this checkout has verified a log here. A new one over files
     # somebody stripped of the old would sign whatever they put there.
@@ -963,7 +971,7 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
     # The files are signed as they are. What the old log has to say about
     # them is worth reading first.
     try:
-      let old = loadLogs(repo, cfg, readMemory(repo))
+      let old = loadLogs(repo, cfg, readMemory(home.dir))
       if old.enabled:
         for line in driftLines(logDrift(old, diskState(repo))):
           stderr.writeLine("warning: not what the old log says, and signed " &
@@ -978,10 +986,10 @@ proc initLog*(repo: string, cfg: GpgConfig, reset = false): int =
       refuseNonFile(repo, path)
     list.add((path, hash))
   # Leaves of the old epoch cannot come back, so the clock starts at 1.
-  var log = VaultLog(enabled: true, epoch: genId())
+  var log = VaultLog(enabled: true, epoch: genId(), home: home)
   appendLeaves(repo, cfg, log, list, evenIfEmpty = true)
   if reset:
-    let mine = localWriter(repo)
+    let mine = writerAt(home, false)
     for w in writerIds(repo):
       if w != mine:
         removeDir(writerDir(repo, w))
@@ -1047,9 +1055,12 @@ proc repinLog*(repo: string, cfg: GpgConfig) =
   ## When this checkout's own log is not what it wrote, because a branch or a
   ## copy of the home has another history of it, the checkout becomes a new
   ## writer. Appending to the old id would give one log two histories.
-  let old = readMemory(repo)
+  let home = logHome(repo)
+  let old = readMemory(home.dir)
   let log = loadLogs(repo, cfg, Memory())
-  let mine = localWriter(repo, create = false)
+  home.requireCurrent(repo)
+  home.bindVerified(mustWrite = true)
+  let mine = writerAt(home, false)
   if mine in old.pins and log.epoch == old.epoch:
     let pin = old.pins[mine]
     var same = false
@@ -1057,11 +1068,11 @@ proc repinLog*(repo: string, cfg: GpgConfig) =
       if w.writer == mine:
         same = w.leaves.len >= pin.size and prefixRoot(w.leaves, pin.size) == pin.root
     if not same:
-      removeFile(stateDir(repo) / "writer")
+      removeFile(home.dir / "writer")
   if log.writers.len > 0:
-    writeMemory(repo, memoryOf(repo, log))
+    home.writeMemory(memoryOf(repo, log))
   else:
-    forgetLog(repo)
+    forgetPins(home)
 
 proc exportTiles*(repo: string, cfg: GpgConfig, dest: string,
                   writer = ""): seq[string] =
