@@ -2,6 +2,21 @@
 
 The [release history](CHANGELOG.rst) lists changes by version.
 
+## [Unreleased]
+
+### Added
+
+- Before retiring a signing key, run `nimvault log endorse --writer ID`
+  while both keys are trusted. The new signer can preserve the writer's
+  checkpoint without resetting the log.
+
+### Fixed
+
+- Each Git branch has its own writer ID and checkpoints. Switching
+  branches keeps the rollback checks on both branches.
+- `get` and `unseal` resolve a relative name from the same directory
+  when the vault also holds names beginning with `~/`.
+
 ## [0.6.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.6.0) - 2026-12-27
 
 ### Added

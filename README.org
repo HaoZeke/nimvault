@@ -93,9 +93,9 @@ A write adds a line for each file it changes and signs a checkpoint.
 keys. A public-key writer can also leave an unsigned fragment and its payload
 for a signer to adopt.
 
-Each checkout remembers the checkpoints and settings it has verified. On
-first use, even an old copy can verify. Check the configuration and compare
-the checkpoint with a trusted copy before relying on rollback detection.
+In each checkout, every branch keeps its own writer ID and checkpoints.
+An old signed log can verify on first use. Check the configuration and
+compare the checkpoint with a trusted copy before relying on it.
 The [[https://nimvault.rgoswami.me/howto/vault-log.html][vault log guide]] covers interrupted writes, branch switches and merges.
 
 * Documentation

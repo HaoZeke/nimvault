@@ -1,0 +1,2 @@
+Each Git branch in a vault checkout keeps its own writer ID and checkpoints.
+Switching branches preserves the rollback check on each branch.

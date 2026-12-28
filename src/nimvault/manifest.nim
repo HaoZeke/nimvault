@@ -73,13 +73,14 @@ proc expandHome*(p: string): string =
     result = p
 
 proc resolvePath*(cfg: GpgConfig, path: string): string =
-  ## Resolve a manifest path to an absolute filesystem path.
-  ## When cfg.root is set, paths are relative to root.
-  ## Otherwise, ~/... paths are expanded via expandHome.
+  ## Use the same base for a stored name and a command-line selector.
+  ## With no configured root, a bare name is relative to the working directory.
   if cfg.root.len > 0:
     cfg.root / path
-  else:
+  elif path.len == 0 or path.isAbsolute or path.startsWith("~/"):
     expandHome(path)
+  else:
+    absolutePath(path)
 
 proc storePath*(cfg: GpgConfig, absPath: string, repo: string): string =
   ## Convert an absolute path to the stored manifest format.

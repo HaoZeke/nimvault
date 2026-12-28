@@ -63,10 +63,13 @@ FATAL: .vault/config has more than one signer line
 Recognized keys:
 
 - ~recipient~ :: GPG key ID for encryption (required).
-- ~root~ :: Base directory for path resolution. When set to ~repo~, paths are
-  stored relative to the repository root. When set to a relative path, it is
-  resolved against the repository root. When absent, paths use =~/= prefix for
-  portability.
+- ~root~ :: Set this to ~repo~ to store paths relative to the repository
+  root. A relative value names a directory under that root. Without this
+  setting, new entries under the home directory use the =~/= prefix.
+  For a vault that also holds bare relative names, run commands from the
+  directory those names refer to. For example, ~get parts/key~ and
+  ~unseal parts/key~ both use the current directory for ~parts/key~.
+  A name beginning with =~/= still refers to the home directory.
 - ~wrap~ :: Repeatable. ~<glob>:<recipient>[,<recipient>...]~ -- which
   recipients may open the entries matching a path pattern. See below.
 - ~backend~ :: ~gpg~ (default) or ~age~. Also ~NIMVAULT_BACKEND~. Any other
@@ -170,9 +173,10 @@ before. ~rotate --rekey~ encrypts the payloads again under new data keys.
 
 If the vault has a [[file:log.org][vault log]], follow the
 [[file:../howto/vault-log.org][signer rotation procedure]] before dropping a verification key.
-Keep both keys through the first rotation, check the records and reset
-the log under the key that stays. Only then remove the old key, review
-the settings and repin. Use ~rotate --rekey~ for the final rotation
+Keep both keys through the first rotation. Check the records and
+endorse each checkpoint that needs the retiring key. You can also
+start a new epoch with the key that stays. Only then remove the old
+key, review the settings and repin. Use ~rotate --rekey~ for the final rotation
 when the old recipient must lose access to new ciphertext.
 
 Without a log, the order is

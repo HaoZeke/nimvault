@@ -688,10 +688,17 @@ proc logBytes(repo: string): Table[string, string] =
   for path in walkDirRec(dir):
     result[relativePath(path, dir)] = readFile(path)
 
+proc testGit(repo, args: string): string =
+  let (output, code) = execCmdEx("git " & args, workingDir = repo)
+  doAssert code == 0, &"git {args} returned {code}: {output}"
+  output.strip()
+
 proc stateOf(repo: string): string =
-  ## Where the checkout in use keeps what it remembers of `repo`: a directory
-  ## for each vault, named like the lock of that vault.
-  getEnv("NIMVAULT_STATE_DIR") / splitFile(lockPath(repo)).name[0 ..< 16]
+  ## Derive the expected full ref independently of the log reader.
+  let branch = testGit(repo, "branch --show-current")
+  let name = if branch.len > 0: "refs/heads/" & branch else: "HEAD"
+  getEnv("NIMVAULT_STATE_DIR") / splitFile(lockPath(repo)).name[0 ..< 16] /
+    sha256sumBytes(name)
 
 proc checkpointOf(path: string): tuple[cp: Checkpoint, sigs: seq[NoteSig],
                                        text: string] =
@@ -1712,6 +1719,148 @@ block checkpointLinesCountByNameAndKeyId:
     doAssert again.code == 0, &"signer {signer}, the note as written: {again.msg}"
     removeDir(dir)
   echo "PASS: a checkpoint line counts by name and key id and then has to verify"
+
+block branchCheckpoints:
+  let (repo, cfg, files) = newVault(["a.txt", "b.txt"])
+  let branch = testGit(repo, "branch --show-current")
+  let n = logInit(repo, cfg)
+  let first = localWriter(repo, create = false)
+  let original = stateOf(repo)
+  gitCommit(repo, "keep the signed base")
+  let base = testGit(repo, "rev-parse HEAD")
+  let atFork = readFile(logDir(repo) / first / CheckpointName)
+  writeFile(files[0], "main line")
+  seal(repo, cfg)
+  gitCommit(repo, "write the first entry")
+  let pins = readFile(original / "pins")
+  let longer = leavesOnDisk(repo, first).len
+  doAssert longer == n + 2
+  let started = beginLog(repo, cfg)
+
+  discard testGit(repo, "switch -q -c sample/short " & base)
+  let topic = stateOf(repo)
+  doAssert topic != original and not logRemembered(repo)
+  stopped("a branch switch during a command", "branch changed",
+          proc() = readyToWrite(repo, cfg, started))
+  doAssert not dirExists(topic)
+  doAssert get(repo, files[0], cfg) == "value of a.txt"
+  doAssert logRemembered(repo) and localWriter(repo, create = false) == ""
+  doAssert readFile(original / "pins") == pins
+  writeFile(files[0], "value of a.txt")
+  writeFile(files[1], "topic line")
+  seal(repo, cfg)
+  gitCommit(repo, "write the second entry")
+  let second = localWriter(repo, create = false)
+  doAssert isWriterId(second) and second != first
+  doAssert writerIdsOf(repo) == sorted(@[first, second])
+  doAssert readFile(logDir(repo) / first / CheckpointName) == atFork
+  let onTopic = readFile(topic / "pins")
+  let topicCheckpoint = readFile(logDir(repo) / second / CheckpointName)
+
+  discard testGit(repo, "switch -q " & branch.quoteShell)
+  doAssert localWriter(repo, create = false) == first
+  doAssert get(repo, files[0], cfg) == "main line"
+  doAssert readFile(original / "pins") == pins
+  doAssert readFile(topic / "pins") == onTopic
+  doAssert writerIdsOf(repo) == @[first]
+  let why = &"vault log {first} went back from {longer} leaves to {n}"
+  discard testGit(repo, "restore --source=" & base & " -- .vault")
+  stopped("same branch rollback", why, proc() = discard loadVaultLog(repo, cfg))
+  doAssert readFile(original / "pins") == pins
+  discard testGit(repo, "restore --source=HEAD -- .vault")
+
+  # Detached commits share one history, distinct from both named refs.
+  discard testGit(repo, "switch -q --detach HEAD")
+  let detached = stateOf(repo)
+  doAssert detached != original and detached != topic
+  doAssert get(repo, files[0], cfg) == "main line"
+  doAssert localWriter(repo, create = false) == ""
+  let observed = readFile(detached / "pins")
+  discard testGit(repo, "switch -q --detach " & base)
+  stopped("detached rollback", why, proc() = discard loadVaultLog(repo, cfg))
+  doAssert stateOf(repo) == detached and readFile(detached / "pins") == observed
+  discard testGit(repo, "switch -q sample/short")
+  doAssert get(repo, files[1], cfg) == "topic line"
+  doAssert localWriter(repo, create = false) == second
+  doAssert readFile(logDir(repo) / second / CheckpointName) == topicCheckpoint
+  doAssert readFile(original / "pins") == pins
+  removeDir(repo)
+  echo "PASS: branch switches keep both writers, pins and rollback checks"
+
+block checkoutPinsBindOnlyAfterVerification:
+  let (repo, cfg, files) = newVault(["a.txt"])
+  let branch = testGit(repo, "branch --show-current")
+  let n = logInit(repo, cfg)
+  let mine = localWriter(repo, create = false)
+  let dir = stateOf(repo)
+  let legacy = parentDir(dir)
+  gitCommit(repo, "start a signed vault")
+  writeFile(files[0], "second version")
+  seal(repo, cfg)
+  gitCommit(repo, "extend the signed log")
+  let pins = readFile(dir / "pins")
+  let writer = readFile(dir / "writer")
+  for f in ["pins", "writer"]:
+    moveFile(dir / f, legacy / f)
+  removeDir(dir)
+  discard testGit(repo, "switch -q -c older HEAD~1")
+  stopped("a short log on upgrade", &"went back from {n + 2} leaves to {n}",
+          proc() = discard loadVaultLog(repo, cfg))
+  doAssert not fileExists(legacy / "branch")
+  doAssert readFile(legacy / "pins") == pins
+  doAssert readFile(legacy / "writer") == writer
+
+  discard testGit(repo, "switch -q " & branch.quoteShell)
+  doAssert get(repo, files[0], cfg) == "second version"
+  doAssert readFile(legacy / "branch") == dir.extractFilename & "\n"
+  doAssert localWriter(repo, create = false) == mine
+  doAssert readFile(legacy / "pins") == pins
+  discard testGit(repo, "switch -q older")
+  doAssert localWriter(repo, create = false) == ""
+  let config = vaultDir(repo) / "config"
+  doAssert not fileExists(config)
+  writeFile(config, "signer = none\n")
+  stopped("a changed signer on first use", "signer changed",
+          proc() = discard loadVaultLog(repo, cfg))
+  doAssert not dirExists(stateOf(repo))
+  removeFile(config)
+  doAssert get(repo, files[0], cfg) == "value of a.txt"
+  doAssert readFile(legacy / "pins") == pins
+  doAssert readFile(legacy / "writer") == writer
+  writeFile(legacy / "branch", "bad binding\n")
+  stopped("a damaged binding", "invalid vault log branch binding",
+          proc() = discard loadVaultLog(repo, cfg))
+  removeDir(repo)
+  echo "PASS: a verified branch inherits the exact checkout pins and writer"
+
+block vaultBranchIgnoresHookEnvironment:
+  let repo = setupTestRepo()
+  let foreign = setupTestRepo()
+  discard testGit(foreign, "switch -q -c where-the-hook-runs")
+  let home = stateOf(repo)
+  let writer = localWriter(repo)
+  let names = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"]
+  var prior: Table[string, string]
+  for name in names:
+    if existsEnv(name):
+      prior[name] = getEnv(name)
+    putEnv(name, if name == "GIT_WORK_TREE": foreign else: foreign / ".git")
+  try:
+    doAssert localWriter(repo, create = false) == writer
+  finally:
+    for name in names:
+      if name in prior: putEnv(name, prior[name])
+      else: delEnv(name)
+  doAssert linesOf(home / "writer") == @[writer]
+  removeDir(repo)
+  removeDir(foreign)
+  let plain = createTempDir("nimvault_log_", "_plain")
+  let plainWriter = localWriter(plain)
+  let base = getEnv("NIMVAULT_STATE_DIR") /
+    splitFile(lockPath(plain)).name[0 ..< 16]
+  doAssert linesOf(base / "writer") == @[plainWriter]
+  removeDir(plain)
+  echo "PASS: a hook names its own checkout and leaves the vault ref alone"
 
 block twoWritersKeepSeparateLogs:
   let (repo, cfg, files) = newVault(["a.txt", "b.txt"])
