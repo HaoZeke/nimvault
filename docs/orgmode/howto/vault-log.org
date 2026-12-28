@@ -474,10 +474,9 @@ checkout you trust. Check the config and the keys as well.
 
 * Rotate a signer
 
-Each writer has a checkpoint. Rotating the key on one machine leaves
-the other writers' signatures in place. Keep the old verification key
-until a key that stays has signed both the records and a new checkpoint
-for the whole vault.
+Each writer has a checkpoint. Rotating one key leaves other writers'
+checkpoints in place. Keep the old verification key until every log and record
+verifies with the keys that stay.
 
 1. Pull all writers' changes. Check the log against a trusted checkout
    and run ~nimvault check~. Resolve any missing files or changed bytes
@@ -495,19 +494,51 @@ for the whole vault.
    manifest. If a wrap group belongs to another machine, let it pull
    these settings, verify and repin, rewrap its records and push them.
    Pull those changes before proceeding.
-4. Check the files again. To keep the old logs, run
-   ~nimvault log export --dir DIR~ now. Run ~nimvault log init --reset~
-   on the machine with the new signing key. Check that only its log
-   remains. A fresh checkout with the new verification key must be able
-   to verify every record it opens and the new checkpoint.
+4. Check the files again. To keep the epoch and all its leaves,
+   endorse each checkpoint that depends on the retiring key. The
+   example below shows how. To start a new epoch, export any history
+   you want to keep with ~nimvault log export --dir DIR~. Then run
+   ~nimvault log init --reset~ on the machine with the new signing
+   key and verify that only its log remains.
 5. Remove the old key from the config or the allowed signers. Review the
    change, run ~nimvault log repin~ and run ~nimvault rotate~ again.
    A full ~nimvault seal~ also rewraps records when settings change.
    It needs the plaintext of each entry this machine can open. Check
    ~nimvault status~ for missing files.
-6. Run ~nimvault check~ and commit the vault, including the new log.
-   On every other checkout, pull, compare the new epoch, keys and roots
-   with the writer, then run ~nimvault log repin~ and ~nimvault check~.
+6. Run ~nimvault check~. Commit the vault and its logs together.
+   Verify the logs and records in a fresh checkout with only the
+   keys that stay. On each other checkout, pull, compare
+   the epoch, keys and roots with the writer, then run
+   ~nimvault log repin~ and ~nimvault check~.
+
+** Keep the history of a retired writer
+
+During step 4, read the writer IDs from ~nimvault log~. Choose the
+writer that stopped writing. Check its size and root against a trusted
+copy. This example keeps the history of writer ~a40e7716c2d95b03~.
+
+#+begin_src bash
+nimvault log
+nimvault check
+nimvault log endorse --writer a40e7716c2d95b03
+nimvault log
+nimvault check
+#+end_src
+
+The writer ID, epoch, size and root must be identical before and
+after. The command signs the checkpoint text. All leaves and
+encrypted files stay in place. Gpg adds a signature to the old one.
+For SSH, keep the same ~signer_identity~. The command replaces the
+signature for that identity because both keys have the same name.
+Export the log first to keep a separate copy of the old SSH signature.
+
+Do this for every checkpoint that needs the retiring key. Include
+any branch that will take the new settings. A later write by the
+retired writer makes a new checkpoint and needs another endorsement.
+If a signature fails or the files differ, restore a verified history
+and check the files before continuing.
+
+** Start a new epoch on one machine
 
 For a single machine that can open all entries, the order is
 

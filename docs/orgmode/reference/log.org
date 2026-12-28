@@ -206,8 +206,8 @@ nimvault.invalid/log/<epoch>/<writer>
 
 nimvault writes no extension line and refuses a checkpoint that has one.
 
-The signed note is the text, an empty line, and the signature lines. nimvault
-writes one:
+The note contains the text, an empty line and the signature lines.
+An append writes one signature line. A later endorsement can add one.
 
 #+begin_src text
 <U+2014> nimvault.invalid/log/<epoch>/<writer> <base64(key id || signature)>
@@ -262,7 +262,8 @@ A line under another name or key id is ignored, which is what the
 signed-note format asks for a line from an unknown key. At least one line
 must count, and at most four may. Every line that counts must verify:
 
-- ~gpg~ :: a good signature whose primary key is one the config names
+- ~gpg~ :: a good signature whose primary key the config names and
+  whose fingerprint yields the key ID on that line
 - ~ssh~ :: ~ssh-keygen -Y verify~ against ~allowed_signers~ for
   ~signer_identity~
 - ~none~ :: the bytes equal the SHA-256 of the text
@@ -460,6 +461,7 @@ the problems of ~nimvault check~:
 | ~status~, ~list~, ~who~ with no path | yes | stops |
 | ~get~, ~unseal~, ~lock~ | yes, unless ~--allow-unsigned~ with ~signer = gpg~ or ~ssh~ | stops |
 | ~check~, ~doctor~ | yes | reports it and exits 2 |
+| ~log endorse~ | yes, including pinned signatures | stops |
 | ~log~, ~log accept~, ~log export~, ~log repin~ | yes | goes on |
 | ~log init~ | checks for a remembered log, warns on drift with ~--reset~ | signs the covered files on disk |
 | ~who PATH~, ~scan~, ~init~, ~hook~ | no | goes on |
@@ -468,7 +470,7 @@ The commands of the first three rows are the guarded commands. They
 compare records and key files before trusting them. They check a payload
 against its signed record when they read it. ~check~ compares all the
 payloads with the log. A log that cannot be verified stops the guarded
-commands, ~log~, ~log accept~, ~log export~
+commands, ~log~, ~log accept~, ~log endorse~, ~log export~
 and ~log repin~ as well.
 
 ~check~ and ~doctor~ turn a log that does not verify into a reported problem
@@ -604,6 +606,29 @@ way; see Symbolic links above.
 
 ~log accept~ signs files. It does not help against a log that does not
 verify, went back or is gone: that stops it like any other command.
+
+** Endorsing a checkpoint
+
+~nimvault log endorse --writer ID~ signs the exact text of an existing
+checkpoint. It verifies the pins, settings, signatures, leaves and
+covered files, including payloads. A missing writer, a clock gap,
+unsigned trailing leaves or a file outside the signed history stops
+the command. A digest cannot endorse a checkpoint.
+
+Gpg appends the new signature unless its primary key has signed
+already. The limits on signature lines and note size still apply.
+When the old key leaves the configuration its line becomes an
+unknown signature. The new key still verifies the same text.
+
+SSH keys for one ~signer_identity~ share a key ID. Every recognized
+line must verify. The command therefore replaces that identity's
+lines with one signature made by the configured key. It keeps lines
+with other names and key IDs.
+
+The writer checks the history again after signing. Only the selected
+checkpoint file changes in the vault. An endorsement adds no leaf and
+changes no root, clock, writer ID or epoch. It grants no access to
+the encrypted files. See the [[file:../howto/vault-log.org][signer rotation procedure]].
 
 ** Starting a log
 

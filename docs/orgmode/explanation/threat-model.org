@@ -178,6 +178,10 @@ on keeping every old ciphertext object in git history.
   Someone who can write there can remove them. When the directory cannot be
   written, a command warns and the checkout keeps no new checkpoint, so a log
   that goes back later can pass.
+- ~log endorse~ lets another trusted key attest to the same checkpoint.
+  It checks the old signatures and covered files. It cannot tell whether
+  a writer was compromised or whether a key holder approved the contents.
+  Check the root and the signer before endorsing.
 - ~log accept~, ~log repin~ and ~log init --reset~ take the present state as
   right. ~log accept~ signs what is on disk without judging it, and
   ~log repin~ gives up the rollback check for one step. Each is a decision

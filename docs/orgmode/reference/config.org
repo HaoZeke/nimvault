@@ -170,9 +170,10 @@ before. ~rotate --rekey~ encrypts the payloads again under new data keys.
 
 If the vault has a [[file:log.org][vault log]], follow the
 [[file:../howto/vault-log.org][signer rotation procedure]] before dropping a verification key.
-Keep both keys through the first rotation, check the records and reset
-the log under the key that stays. Only then remove the old key, review
-the settings and repin. Use ~rotate --rekey~ for the final rotation
+Keep both keys through the first rotation. Check the records and
+endorse each checkpoint that needs the retiring key. You can also
+start a new epoch with the key that stays. Only then remove the old
+key, review the settings and repin. Use ~rotate --rekey~ for the final rotation
 when the old recipient must lose access to new ciphertext.
 
 Without a log, the order is

@@ -595,7 +595,9 @@ messages.
 ** log
 
 #+begin_src text
-nimvault log [status [--json] | init [--reset] | accept [PATH...] | export --dir DIR [--writer ID] | repin] [--recipient KEY] [--vault DIR] [--noninteractive]
+nimvault log [status [--json] | init [--reset] | accept [PATH...] |
+              endorse --writer ID | export --dir DIR [--writer ID] | repin]
+             [--recipient KEY] [--vault DIR] [--noninteractive]
 #+end_src
 
 The signed, append-only log of the files under ~.vault/~. A vault has one
@@ -669,6 +671,16 @@ Use it after a merge resolved by hand, after a command that was stopped
 before it could log what it wrote, and after a write by a version without log
 support. It signs what is on disk and does not judge it, so read ~log status~
 first. It does not help against a log that does not verify or went back.
+
+*** ~log endorse~
+
+Sign a verified checkpoint with the current key. Supply the 16-digit
+hex writer ID from ~nimvault log~ with ~--writer ID~. Keep both
+verification keys configured until the endorsement succeeds. Gpg
+adds a signature. SSH replaces the signature for the same principal.
+The signed text and the leaves stay intact. The command refuses a
+digest-only signer and any mismatch between the log and the files.
+See the [[file:../howto/vault-log.org][vault log guide]] for the order of rotation.
 
 *** ~log export~
 
