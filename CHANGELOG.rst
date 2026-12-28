@@ -4,6 +4,23 @@ Changelog
 
 .. towncrier release notes start
 
+nimvault 0.7.0 (2026-12-28)
+===========================
+
+Added
+-----
+
+- Run ``nimvault log endorse --writer ID`` while both keys are trusted.
+  A new signer can keep a retired writer's log verifiable in the same epoch. (log-endorse)
+
+Fixed
+-----
+
+- Each Git branch in a vault checkout keeps its own writer ID and checkpoints.
+  Switching branches preserves the rollback check on each branch. (log-branches)
+- Use the same path for ``get`` and ``unseal`` when a vault holds both
+  relative names and names that start with ``~/``. (mixed-paths)
+
 nimvault 0.6.0 (2026-12-27)
 ===========================
 
