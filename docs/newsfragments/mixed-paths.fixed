@@ -1,0 +1,2 @@
+Use the same path for ``get`` and ``unseal`` when a vault holds both
+relative names and names that start with ``~/``.

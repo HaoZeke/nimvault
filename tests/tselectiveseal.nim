@@ -102,6 +102,76 @@ Expire-Date: 0
       fingerprint = fields[9]
   doAssert keyId.len > 0 and fingerprint.len > 0
 
+  suite "paths in a vault without a configured root":
+    test "a relative name and a home name keep separate payloads":
+      let repo = expandFilename(createTempDir("nimvault_mixed_", "_store"))
+      let oldDir = getCurrentDir()
+      let oldHome = getEnv("HOME")
+      defer:
+        setCurrentDir(oldDir)
+        if oldHome.len > 0: putEnv("HOME", oldHome)
+        else: delEnv("HOME")
+        removeDir(repo)
+
+      putEnv("HOME", repo)
+      let tree = repo / "tree"
+      createDir(tree / "parts")
+      createDir(repo / "other")
+      setCurrentDir(tree)
+      let cfg = GpgConfig(recipient: keyId)
+      ensureVaultDir(repo)
+      let bare = "parts/first file.txt"
+      let local = tree / bare
+      let sibling = repo / "other" / "first file.txt"
+      let portable = "~/other/first file.txt"
+      let alias = "~/tree/" & bare
+      var entries: seq[VaultEntry]
+      for (path, name, value) in [(local, bare, "relative"),
+                                  (sibling, portable, "home")]:
+        let id = genId()
+        let blob = crypto.blobPath(repo, cfg, id)
+        writeFile(path, value)
+        encryptFile(cfg, path, blob)
+        entries.add((id, name, sha256sum(blob), ekFile, sha256sum(path)))
+      saveManifest(repo, entries, cfg, sealKey(cfg))
+      let before = vaultBytes(repo)
+      writeFile(sibling, "keep the other edit")
+      for name in [bare, local, alias, "./" & bare]:
+        writeFile(local, "unsealed edit")
+        doAssert get(repo, name, cfg) == "relative"
+        doAssert readFile(local) == "unsealed edit"
+        unseal(repo, cfg, only = @[name])
+        doAssert readFile(local) == "relative"
+        doAssert readFile(sibling) == "keep the other edit"
+      writeFile(local, "keep this edit")
+      for name in [portable, sibling]:
+        writeFile(sibling, "second edit")
+        doAssert get(repo, name, cfg) == "home"
+        doAssert readFile(sibling) == "second edit"
+        unseal(repo, cfg, only = @[name, portable, sibling])
+        doAssert readFile(sibling) == "home"
+        doAssert readFile(local) == "keep this edit"
+      reject(proc() = unseal(repo, cfg, only = @[bare, "absent"]), "Not in vault: absent")
+      doAssert readFile(local) == "keep this edit"
+      doAssert vaultBytes(repo) == before
+
+      entries[1].path = alias
+      saveManifest(repo, entries, cfg, sealKey(cfg))
+      let twins = vaultBytes(repo)
+      reject(proc() = discard get(repo, local, cfg), "ambiguous vault path")
+      reject(proc() = unseal(repo, cfg, only = @[bare]), "ambiguous vault path")
+      doAssert readFile(local) == "keep this edit"
+      doAssert vaultBytes(repo) == twins
+
+      entries[1].path = "../other/first file.txt"
+      saveManifest(repo, entries, cfg, sealKey(cfg))
+      let unsafe = vaultBytes(repo)
+      writeFile(sibling, "outside the tree")
+      reject(proc() = discard get(repo, sibling, cfg), "directory traversal")
+      reject(proc() = unseal(repo, cfg, only = @[sibling]), "directory traversal")
+      doAssert readFile(sibling) == "outside the tree"
+      doAssert vaultBytes(repo) == unsafe
+
   suite "selected seal":
     test "changed and absent unselected plaintext remains unsealed":
       let f = fixture(keyId, fingerprint)
