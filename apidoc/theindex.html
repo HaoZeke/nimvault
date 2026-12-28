@@ -50,7 +50,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
   <option value="dark">Dark</option>
   <option value="light">Light</option>
 </select>
-      Modules: <a href="nimvault.html">nimvault</a>, <a href="nimvault/age.html">nimvault/age</a>, <a href="nimvault/cli.html">nimvault/cli</a>, <a href="nimvault/commands.html">nimvault/commands</a>, <a href="nimvault/crypto.html">nimvault/crypto</a>, <a href="nimvault/dek.html">nimvault/dek</a>, <a href="nimvault/fsat.html">nimvault/fsat</a>, <a href="nimvault/gpg.html">nimvault/gpg</a>, <a href="nimvault/lock.html">nimvault/lock</a>, <a href="nimvault/manifest.html">nimvault/manifest</a>, <a href="nimvault/tlog.html">nimvault/tlog</a>, <a href="nimvault/vaultlog.html">nimvault/vaultlog</a>, <a href="nimvault/vaultrepo.html">nimvault/vaultrepo</a>, <a href="nimvault/version.html">nimvault/version</a>.<br/><p /><h2>API symbols</h2>
+      Modules: <a href="nimvault.html">nimvault</a>, <a href="nimvault/age.html">nimvault/age</a>, <a href="nimvault/cli.html">nimvault/cli</a>, <a href="nimvault/commands.html">nimvault/commands</a>, <a href="nimvault/crypto.html">nimvault/crypto</a>, <a href="nimvault/dek.html">nimvault/dek</a>, <a href="nimvault/fsat.html">nimvault/fsat</a>, <a href="nimvault/gpg.html">nimvault/gpg</a>, <a href="nimvault/lock.html">nimvault/lock</a>, <a href="nimvault/logstate.html">nimvault/logstate</a>, <a href="nimvault/manifest.html">nimvault/manifest</a>, <a href="nimvault/tlog.html">nimvault/tlog</a>, <a href="nimvault/vaultlog.html">nimvault/vaultlog</a>, <a href="nimvault/vaultrepo.html">nimvault/vaultrepo</a>, <a href="nimvault/version.html">nimvault/version</a>.<br/><p /><h2>API symbols</h2>
 <dl><dt><a name="acceptChanges" href="#acceptChanges"><span>acceptChanges:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="vaultlog: proc acceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[
@@ -148,6 +148,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <dt><a name="beginOutput" href="#beginOutput"><span>beginOutput:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc beginOutput(): OutputHash" href="nimvault/fsat.html#beginOutput">fsat: proc beginOutput(): OutputHash</a></li>
+          </ul></dd>
+<dt><a name="bindVerified" href="#bindVerified"><span>bindVerified:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="logstate: proc bindVerified(home: LogHome; mustWrite = false)" href="nimvault/logstate.html#bindVerified%2CLogHome">logstate: proc bindVerified(home: LogHome; mustWrite = false)</a></li>
           </ul></dd>
 <dt><a name="blobExt" href="#blobExt"><span>blobExt:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -371,6 +375,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <li><a class="reference external"
           data-doc-search-tag="dek: proc encryptWithDekHash(cfg: GpgConfig; dek, inPath, outPath: string): string" href="nimvault/dek.html#encryptWithDekHash%2CGpgConfig%2Cstring%2Cstring%2Cstring">dek: proc encryptWithDekHash(cfg: GpgConfig; dek, inPath, outPath: string): string</a></li>
           </ul></dd>
+<dt><a name="endorseCheckpoint" href="#endorseCheckpoint"><span>endorseCheckpoint:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultlog: proc endorseCheckpoint(repo: string; cfg: GpgConfig; writer: string): bool" href="nimvault/vaultlog.html#endorseCheckpoint%2Cstring%2CGpgConfig%2Cstring">vaultlog: proc endorseCheckpoint(repo: string; cfg: GpgConfig; writer: string): bool</a></li>
+          </ul></dd>
 <dt><a name="ensureOwnerDir" href="#ensureOwnerDir"><span>ensureOwnerDir:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc ensureOwnerDir(dir: string)" href="nimvault/crypto.html#ensureOwnerDir%2Cstring">crypto: proc ensureOwnerDir(dir: string)</a></li>
@@ -483,6 +491,12 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <li><a class="reference external"
           data-doc-search-tag="commands: proc get(repo, path: string; cfg: GpgConfig; allowUnsigned = false): string" href="nimvault/commands.html#get%2Cstring%2Cstring%2CGpgConfig">commands: proc get(repo, path: string; cfg: GpgConfig; allowUnsigned = false): string</a></li>
           </ul></dd>
+<dt><a name="gitCapture" href="#gitCapture"><span>gitCapture:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="vaultrepo: proc gitCapture(repo: string; args: seq[string]; there = false): tuple[outp: string,
+    code: int]" href="nimvault/vaultrepo.html#gitCapture%2Cstring%2Cseq%5Bstring%5D">vaultrepo: proc gitCapture(repo: string; args: seq[string]; there = false): tuple[outp: string,
+    code: int]</a></li>
+          </ul></dd>
 <dt><a name="gitRoot" href="#gitRoot"><span>gitRoot:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="vaultrepo: proc gitRoot(): string" href="nimvault/vaultrepo.html#gitRoot">vaultrepo: proc gitRoot(): string</a></li>
@@ -547,6 +561,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
            allowed: seq[string]; checkPresent = false): string" href="nimvault/gpg.html#gpgVerdict%2Cstring%2Cstring%2Cint%2Cbool%2Cseq%5Bstring%5D">gpg: proc gpgVerdict(status, path: string; code: int; verifySig: bool;
            allowed: seq[string]; checkPresent = false): string</a></li>
           </ul></dd>
+<dt><a name="gpgVerifiedSigners" href="#gpgVerifiedSigners"><span>gpgVerifiedSigners:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="gpg: proc gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]" href="nimvault/gpg.html#gpgVerifiedSigners%2CGpgConfig%2Cstring%2Cstring%2Cstring">gpg: proc gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]</a></li>
+          </ul></dd>
 <dt><a name="gpgVerifyDetached" href="#gpgVerifyDetached"><span>gpgVerifyDetached:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="gpg: proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)" href="nimvault/gpg.html#gpgVerifyDetached%2CGpgConfig%2Cstring%2Cstring%2Cstring">gpg: proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)</a></li>
@@ -570,6 +588,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <dt><a name="hasSplitEntries" href="#hasSplitEntries"><span>hasSplitEntries:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc hasSplitEntries(repo: string): bool" href="nimvault/manifest.html#hasSplitEntries%2Cstring">manifest: proc hasSplitEntries(repo: string): bool</a></li>
+          </ul></dd>
+<dt><a name="histories" href="#histories"><span>histories:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="logstate: iterator histories(base: string): string" href="nimvault/logstate.html#histories.i%2Cstring">logstate: iterator histories(base: string): string</a></li>
           </ul></dd>
 <dt><a name="initGpgConfig" href="#initGpgConfig"><span>initGpgConfig:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -739,9 +761,21 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <li><a class="reference external"
           data-doc-search-tag="vaultlog: proc logEnabled(repo: string): bool" href="nimvault/vaultlog.html#logEnabled%2Cstring">vaultlog: proc logEnabled(repo: string): bool</a></li>
           </ul></dd>
+<dt><a name="logEndorse" href="#logEndorse"><span>logEndorse:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="commands: proc logEndorse(repo: string; cfg: GpgConfig; writer: string): bool" href="nimvault/commands.html#logEndorse%2Cstring%2CGpgConfig%2Cstring">commands: proc logEndorse(repo: string; cfg: GpgConfig; writer: string): bool</a></li>
+          </ul></dd>
 <dt><a name="logExport" href="#logExport"><span>logExport:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc logExport(repo: string; cfg: GpgConfig; dest: string; writer = &quot;&quot;): seq[string]" href="nimvault/commands.html#logExport%2Cstring%2CGpgConfig%2Cstring%2Cstring">commands: proc logExport(repo: string; cfg: GpgConfig; dest: string; writer = &quot;&quot;): seq[string]</a></li>
+          </ul></dd>
+<dt><a name="LogHome" href="#LogHome"><span>LogHome:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="logstate: object LogHome" href="nimvault/logstate.html#LogHome">logstate: object LogHome</a></li>
+          </ul></dd>
+<dt><a name="logHome" href="#logHome"><span>logHome:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="logstate: proc logHome(repo: string): LogHome" href="nimvault/logstate.html#logHome%2Cstring">logstate: proc logHome(repo: string): LogHome</a></li>
           </ul></dd>
 <dt><a name="logInit" href="#logInit"><span>logInit:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -1040,6 +1074,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <dt><a name="replacePath" href="#replacePath"><span>replacePath:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="fsat: proc replacePath(src, dest: string): cint" href="nimvault/fsat.html#replacePath%2Cstring%2Cstring">fsat: proc replacePath(src, dest: string): cint</a></li>
+          </ul></dd>
+<dt><a name="requireCurrent" href="#requireCurrent"><span>requireCurrent:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="logstate: proc requireCurrent(home: LogHome; repo: string)" href="nimvault/logstate.html#requireCurrent%2CLogHome%2Cstring">logstate: proc requireCurrent(home: LogHome; repo: string)</a></li>
           </ul></dd>
 <dt><a name="resetFile" href="#resetFile"><span>resetFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -1451,6 +1489,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <li><a class="reference external"
           data-doc-search-tag="vaultlog: object WriterLog" href="nimvault/vaultlog.html#WriterLog">vaultlog: object WriterLog</a></li>
           </ul></dd>
+<dt><a name="writeState" href="#writeState"><span>writeState:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="logstate: proc writeState(home: LogHome; name, content: string): bool" href="nimvault/logstate.html#writeState%2CLogHome%2Cstring%2Cstring">logstate: proc writeState(home: LogHome; name, content: string): bool</a></li>
+          </ul></dd>
 <dt><a name="writeUserFile" href="#writeUserFile"><span>writeUserFile:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="crypto: proc writeUserFile(path, data: string)" href="nimvault/crypto.html#writeUserFile%2Cstring%2Cstring">crypto: proc writeUserFile(path, data: string)</a></li>
@@ -1481,7 +1523,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 02:20:24 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 05:00:32 UTC</small>
       </div>
     </div>
   </div>

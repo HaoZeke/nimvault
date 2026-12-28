@@ -1,36 +1,37 @@
 nimTitle	vaultlog	nimvault/vaultlog.html	module nimvault/vaultlog		0
-nim	MaxClock	nimvault/vaultlog.html#MaxClock	const MaxClock		51
-nim	LinkMark	nimvault/vaultlog.html#LinkMark	const LinkMark		61
-nim	LogDirName	nimvault/vaultlog.html#LogDirName	const LogDirName		64
-nim	CheckpointName	nimvault/vaultlog.html#CheckpointName	const CheckpointName		67
-nim	OriginPrefix	nimvault/vaultlog.html#OriginPrefix	const OriginPrefix		69
-nim	LogLeaf	nimvault/vaultlog.html#LogLeaf	object LogLeaf		77
-nim	WriterLog	nimvault/vaultlog.html#WriterLog	object WriterLog		83
-nim	LogChange	nimvault/vaultlog.html#LogChange	tuple LogChange		88
-nim	LogDrift	nimvault/vaultlog.html#LogDrift	tuple LogDrift		90
-nim	VaultLog	nimvault/vaultlog.html#VaultLog	object VaultLog		103
+nim	MaxClock	nimvault/vaultlog.html#MaxClock	const MaxClock		48
+nim	LinkMark	nimvault/vaultlog.html#LinkMark	const LinkMark		58
+nim	LogDirName	nimvault/vaultlog.html#LogDirName	const LogDirName		61
+nim	CheckpointName	nimvault/vaultlog.html#CheckpointName	const CheckpointName		64
+nim	OriginPrefix	nimvault/vaultlog.html#OriginPrefix	const OriginPrefix		66
+nim	LogLeaf	nimvault/vaultlog.html#LogLeaf	object LogLeaf		74
+nim	WriterLog	nimvault/vaultlog.html#WriterLog	object WriterLog		80
+nim	LogChange	nimvault/vaultlog.html#LogChange	tuple LogChange		87
+nim	LogDrift	nimvault/vaultlog.html#LogDrift	tuple LogDrift		89
+nim	VaultLog	nimvault/vaultlog.html#VaultLog	object VaultLog		102
 nim	logDir	nimvault/vaultlog.html#logDir,string	proc logDir(repo: string): string		113
 nim	logEnabled	nimvault/vaultlog.html#logEnabled,string	proc logEnabled(repo: string): bool		116
 nim	isWriterId	nimvault/vaultlog.html#isWriterId,string	proc isWriterId(s: string): bool		124
 nim	originFor	nimvault/vaultlog.html#originFor,string,string	proc originFor(epoch, writer: string): string		128
 nim	leafLine	nimvault/vaultlog.html#leafLine,LogLeaf	proc leafLine(l: LogLeaf): string		147
 nim	parseLeaf	nimvault/vaultlog.html#parseLeaf,string	proc parseLeaf(line: string): tuple[ok: bool, leaf: LogLeaf]		151
-nim	localWriter	nimvault/vaultlog.html#localWriter,string	proc localWriter(repo: string; create = true): string		205
-nim	logRemembered	nimvault/vaultlog.html#logRemembered,string	proc logRemembered(repo: string): bool		253
-nim	forgetLog	nimvault/vaultlog.html#forgetLog,string	proc forgetLog(repo: string)		257
-nim	loadVaultLog	nimvault/vaultlog.html#loadVaultLog,string,GpgConfig	proc loadVaultLog(repo: string; cfg: GpgConfig): VaultLog		567
-nim	covered	nimvault/vaultlog.html#covered,string	proc covered(rel: string): bool		579
-nim	isPayload	nimvault/vaultlog.html#isPayload,string	proc isPayload(rel: string): bool		592
-nim	diskState	nimvault/vaultlog.html#diskState,string	proc diskState(repo: string; payloads = true): Table[string, string]		616
-nim	logDrift	nimvault/vaultlog.html#logDrift,VaultLog,Table[string,string]	proc logDrift(log: VaultLog; disk: Table[string, string]; payloads = true): LogDrift		648
-nim	contradicts	nimvault/vaultlog.html#contradicts,LogDrift	proc contradicts(d: LogDrift): int		680
-nim	driftLines	nimvault/vaultlog.html#driftLines,LogDrift	proc driftLines(d: LogDrift): seq[string]		684
-nim	keepBytes	nimvault/vaultlog.html#keepBytes,string	proc keepBytes(repo: string)		736
-nim	beginLog	nimvault/vaultlog.html#beginLog,string,GpgConfig	proc beginLog(repo: string; cfg: GpgConfig): VaultLog		864
-nim	readyToWrite	nimvault/vaultlog.html#readyToWrite,string,GpgConfig,VaultLog	proc readyToWrite(repo: string; cfg: GpgConfig; log: VaultLog)		889
-nim	finishLog	nimvault/vaultlog.html#finishLog,string,GpgConfig,VaultLog	proc finishLog(repo: string; cfg: GpgConfig; log: var VaultLog)		901
-nim	closeLog	nimvault/vaultlog.html#closeLog,string,GpgConfig,VaultLog	proc closeLog(repo: string; cfg: GpgConfig; log: var VaultLog)		928
-nim	initLog	nimvault/vaultlog.html#initLog,string,GpgConfig	proc initLog(repo: string; cfg: GpgConfig; reset = false): int		946
-nim	acceptChanges	nimvault/vaultlog.html#acceptChanges,string,GpgConfig,seq[string]	proc acceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[\n    LogChange]		996
-nim	repinLog	nimvault/vaultlog.html#repinLog,string,GpgConfig	proc repinLog(repo: string; cfg: GpgConfig)		1042
-nim	exportTiles	nimvault/vaultlog.html#exportTiles,string,GpgConfig,string,string	proc exportTiles(repo: string; cfg: GpgConfig; dest: string; writer = ""): seq[string]		1066
+nim	localWriter	nimvault/vaultlog.html#localWriter,string	proc localWriter(repo: string; create = true): string		190
+nim	logRemembered	nimvault/vaultlog.html#logRemembered,string	proc logRemembered(repo: string): bool		228
+nim	forgetLog	nimvault/vaultlog.html#forgetLog,string	proc forgetLog(repo: string)		237
+nim	loadVaultLog	nimvault/vaultlog.html#loadVaultLog,string,GpgConfig	proc loadVaultLog(repo: string; cfg: GpgConfig): VaultLog		571
+nim	covered	nimvault/vaultlog.html#covered,string	proc covered(rel: string): bool		587
+nim	isPayload	nimvault/vaultlog.html#isPayload,string	proc isPayload(rel: string): bool		600
+nim	diskState	nimvault/vaultlog.html#diskState,string	proc diskState(repo: string; payloads = true): Table[string, string]		624
+nim	logDrift	nimvault/vaultlog.html#logDrift,VaultLog,Table[string,string]	proc logDrift(log: VaultLog; disk: Table[string, string]; payloads = true): LogDrift		656
+nim	contradicts	nimvault/vaultlog.html#contradicts,LogDrift	proc contradicts(d: LogDrift): int		688
+nim	driftLines	nimvault/vaultlog.html#driftLines,LogDrift	proc driftLines(d: LogDrift): seq[string]		692
+nim	keepBytes	nimvault/vaultlog.html#keepBytes,string	proc keepBytes(repo: string)		744
+nim	beginLog	nimvault/vaultlog.html#beginLog,string,GpgConfig	proc beginLog(repo: string; cfg: GpgConfig): VaultLog		877
+nim	readyToWrite	nimvault/vaultlog.html#readyToWrite,string,GpgConfig,VaultLog	proc readyToWrite(repo: string; cfg: GpgConfig; log: VaultLog)		903
+nim	finishLog	nimvault/vaultlog.html#finishLog,string,GpgConfig,VaultLog	proc finishLog(repo: string; cfg: GpgConfig; log: var VaultLog)		918
+nim	closeLog	nimvault/vaultlog.html#closeLog,string,GpgConfig,VaultLog	proc closeLog(repo: string; cfg: GpgConfig; log: var VaultLog)		945
+nim	initLog	nimvault/vaultlog.html#initLog,string,GpgConfig	proc initLog(repo: string; cfg: GpgConfig; reset = false): int		963
+nim	acceptChanges	nimvault/vaultlog.html#acceptChanges,string,GpgConfig,seq[string]	proc acceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[\n    LogChange]		1014
+nim	endorseCheckpoint	nimvault/vaultlog.html#endorseCheckpoint,string,GpgConfig,string	proc endorseCheckpoint(repo: string; cfg: GpgConfig; writer: string): bool		1107
+nim	repinLog	nimvault/vaultlog.html#repinLog,string,GpgConfig	proc repinLog(repo: string; cfg: GpgConfig)		1136
+nim	exportTiles	nimvault/vaultlog.html#exportTiles,string,GpgConfig,string,string	proc exportTiles(repo: string; cfg: GpgConfig; dest: string; writer = ""): seq[string]		1163

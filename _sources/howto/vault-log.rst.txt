@@ -46,13 +46,13 @@ it and no command compares a payload with it. The log does not cover
 ``.vault/config`` either, so review each change to that file yourself.
 
 The other checkouts need no ``init``. The directory arrives with the next
-pull, and each checkout starts its own log at its first write.
+pull. Each branch starts its own log on the first write.
 
 Daily use
 ---------
 
 The commands stay the same. ``seal``, ``add``, ``add-dir``, ``rm``, ``mv``, ``rotate``
-and ``gc`` append one line per file they changed to this checkout's log, and
+and ``gc`` append one line per file they changed to this branch's log, and
 sign a new checkpoint with the vault's signer. That is one more signature
 for each command that changes a file. Commit ``.vault/log/`` with the rest of
 ``.vault/``.
@@ -76,11 +76,11 @@ and the files that differ from the log.
 It exits 0 whatever it lists. ``nimvault check`` is the gate: it exits 2 when
 a file differs from the log, and 1 when a record itself does not verify.
 
-Check the keys and the first checkpoint against a trusted checkout before
-using a new clone. Its first successful read remembers the epoch, the
-settings that govern trust and the checkpoints. A shorter log, a changed
-prefix or a different epoch stops the next read. Even a new clone refuses
-two epochs side by side.
+Check the keys and the first checkpoint against a trusted copy when
+you open a clone or a branch for the first time. A successful read
+records the epoch, trust settings and checkpoints for that branch.
+A shorter log, a changed prefix or a different epoch stops the next
+read on the same branch. Even a new clone refuses two epochs together.
 
 When a command refuses the vault
 --------------------------------
@@ -212,10 +212,10 @@ logged everything. Run it again.
 After a merge
 -------------
 
-Two checkouts write to two logs, so a merge does not conflict inside
-``.vault/log/``. That holds for two machines, two clones and two worktrees. Two
-branches that one checkout wrote are another case, see Merge two branches of
-one checkout.
+Each branch has a writer of its own. Two branches can append to
+different logs in one checkout, just as two worktrees can. Keep
+both writer directories when you merge. The section on a forked
+writer below covers branches that already share a writer ID.
 
 A merge in which the two sides changed different entries needs nothing: every
 file still matches the latest line for its path.
@@ -262,22 +262,21 @@ out. The file stops commands until you rename or remove it.
 Switch branches, stash and bisect
 ---------------------------------
 
-What a checkout remembers does not follow the branch. There is one set of
-remembered checkpoints per checkout, so a commit with a shorter log looks
-like a rollback. A command that reads the log refuses it with exit code 2:
+Commit the vault files and their log together before you switch.
+A branch keeps its own checkpoints and writer ID. You can work on
+a branch with a shorter history and return to the longer one without
+repinning either. The lock still covers the whole checkout.
+
+A command refuses a shorter log on the same branch with exit code 2.
 
 .. code:: text
 
     FATAL: vault log 3f9c2a71d05be846 went back from 300 leaves to 288.
       This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
 
-That happens after:
-
-- ``git switch`` to a branch that does not have the latest writes
-
-- ``git stash``, when ``.vault/`` has writes that are not committed
-
-- each step of ``git bisect``
+This can happen when you restore an old log on the current branch,
+stash uncommitted vault changes or step backwards during a bisect.
+Detached commits in one checkout share a single set of pins.
 
 A commit from before the first write of another checkout does not have that
 checkout's log, and the message says so:
@@ -318,41 +317,45 @@ Use a new directory for each step of a bisect, because the directory
 remembers the step before. ``git bisect run`` takes exit code 2 for a bad
 commit, so a script that calls nimvault needs this as well.
 
-Write on a branch with a shorter log
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Run ``nimvault log repin`` on that branch first. It forgets the checkpoints of
-every log this checkout remembers and takes the ones on this branch, so look
-at ``git log -- .vault/log/`` before you run it.
+Start work on another branch
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code:: bash
 
     git switch topic
-    nimvault log repin
-    # This checkout trusts the vault log as it stands.
-    nimvault seal
+    nimvault log
+    nimvault check
 
-A switch back to a branch whose log starts with the same lines and is longer
-needs nothing. Once both branches have written, a switch between them ends in
-``went back`` or ``no longer starts with`` and needs ``log repin`` each time, and
-their merge needs the steps of the next section.
+Check the epoch, writer IDs, sizes and roots against a trusted copy.
+A branch you have never opened can still present an old signed log.
+A new branch also needs trust settings this checkout has verified.
+If the settings changed, inspect the change before accepting it with
+``nimvault log repin``. A repin affects only the current branch.
+Changing the name of a branch gives it a new local history.
+Reusing a name brings its pins back.
 
-A worktree avoids all of this. It has a path of its own, so it is a checkout
-with its own writer id and its own remembered checkpoints. What it writes
-goes to a second log, and the two branches merge as two machines do:
+Carry checkout-wide pins into a branch
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. code:: bash
+On upgrade, start on the branch you last verified. Run
+``nimvault check`` with the same state directory. A successful log
+verification binds the saved checkpoints and writer ID to that
+branch. They stay in place. A shorter or divergent log stops the
+command and leaves the binding open. Return to the branch that
+matches the pins before opening another branch.
 
-    git worktree add ../vault-topic topic
+If the state directory is read-only, the command can verify the
+saved checkpoints but cannot record their branch. Restore write
+access and verify again before switching. Do not run two commands
+against different branches in one checkout at the same time.
 
-Merge two branches of one checkout
-----------------------------------
+Merge branches that share a forked writer
+-----------------------------------------
 
-When one of two branches wrote from this checkout, a merge takes its log and
-needs nothing. When both wrote, both added lines to the same log,
-``.vault/log/<writer>/``, and git stops the merge with a conflict in its ``tail``
-and ``checkpoint``, and in a segment that both filled. Until that is settled, a
-command that reads the log fails:
+Two histories can already contain different writes by the same
+writer. Git can then report a conflict in ``.vault/log/<writer>/tail``,
+``checkpoint`` or a segment that both sides filled. A reader can see
+this error until you resolve it.
 
 .. code:: text
 
@@ -367,9 +370,9 @@ lines.
 
 2. Put the log directory back as this branch has it.
 
-3. Run ``nimvault log``. It lists what the other branch wrote. When it stops
-   with ``went back`` or ``no longer starts with``, the last nimvault command ran
-   on the other branch: run ``nimvault log repin`` and look again.
+3. Run ``nimvault log``. Check the reported changes against the files
+   you chose. If the command reports a rollback or a different prefix,
+   check the saved history before you accept any change of baseline.
 
 4. Sign the files with ``nimvault log accept``.
 
@@ -395,9 +398,9 @@ load:
 
     FATAL: vault log 3f9c2a71d05be846: the leaves do not hash to the signed root
 
-The lines of the other branch stay in git history and are not in the merged
-log. A checkout that has loaded that branch remembers them, and needs
-``nimvault log repin`` after it pulls the merge.
+The other version of the forked log stays in Git history. A branch
+that pinned that version refuses the merge. Compare both histories
+and check the merged files before you use ``nimvault log repin`` there.
 
 A rebase stops at each commit that wrote the log. ``HEAD`` is then the branch
 you rebase onto, with the commits replayed so far. The same steps apply up to
@@ -488,15 +491,14 @@ with the log is complete all the same, and the job prints a warning:
 Move a checkout
 ---------------
 
-The writer id, epoch, settings and checkpoints belong to the real path of
-the checkout. A checkout at a new path, moved or cloned again, starts
-with none of them. Its first command accepts the logs that verify, and its
-first write starts a new log under a new writer id. The log of the old writer
-id stays in the vault and stays valid.
+Each branch keeps its writer ID, epoch, settings and checkpoints in
+the checkout's state directory. A fresh clone at a new path starts
+without them. Its first write creates a new log. It can still verify
+the logs from the old checkout.
 
-To carry the state over, rename its directory before the first command at
-the new path. The directory is named by the first 16 hex digits of the
-SHA-256 of the checkout's real path:
+On Unix, to carry all branches over, rename the checkout's state
+directory before the first command at the new path. Its name is the
+first 16 hex digits of the SHA-256 of the checkout's real path.
 
 .. code:: bash
 
@@ -512,10 +514,9 @@ checkout you trust. Check the config and the keys as well.
 Rotate a signer
 ---------------
 
-Each writer has a checkpoint. Rotating the key on one machine leaves
-the other writers' signatures in place. Keep the old verification key
-until a key that stays has signed both the records and a new checkpoint
-for the whole vault.
+Each writer has a checkpoint. Rotating one key leaves other writers'
+checkpoints in place. Keep the old verification key until every log and record
+verifies with the keys that stay.
 
 1. Pull all writers' changes. Check the log against a trusted checkout
    and run ``nimvault check``. Resolve any missing files or changed bytes
@@ -536,11 +537,12 @@ for the whole vault.
    these settings, verify and repin, rewrap its records and push them.
    Pull those changes before proceeding.
 
-4. Check the files again. To keep the old logs, run
-   ``nimvault log export --dir DIR`` now. Run ``nimvault log init --reset``
-   on the machine with the new signing key. Check that only its log
-   remains. A fresh checkout with the new verification key must be able
-   to verify every record it opens and the new checkpoint.
+4. Check the files again. To keep the epoch and all its leaves,
+   endorse each checkpoint that depends on the retiring key. The
+   example below shows how. To start a new epoch, export any history
+   you want to keep with ``nimvault log export --dir DIR``. Then run
+   ``nimvault log init --reset`` on the machine with the new signing
+   key and verify that only its log remains.
 
 5. Remove the old key from the config or the allowed signers. Review the
    change, run ``nimvault log repin`` and run ``nimvault rotate`` again.
@@ -548,9 +550,42 @@ for the whole vault.
    It needs the plaintext of each entry this machine can open. Check
    ``nimvault status`` for missing files.
 
-6. Run ``nimvault check`` and commit the vault, including the new log.
-   On every other checkout, pull, compare the new epoch, keys and roots
-   with the writer, then run ``nimvault log repin`` and ``nimvault check``.
+6. Run ``nimvault check``. Commit the vault and its logs together.
+   Verify the logs and records in a fresh checkout with only the
+   keys that stay. On each other checkout, pull, compare
+   the epoch, keys and roots with the writer, then run
+   ``nimvault log repin`` and ``nimvault check``.
+
+Keep the history of a retired writer
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+During step 4, read the writer IDs from ``nimvault log``. Choose the
+writer that stopped writing. Check its size and root against a trusted
+copy. This example keeps the history of writer ``a40e7716c2d95b03``.
+
+.. code:: bash
+
+    nimvault log
+    nimvault check
+    nimvault log endorse --writer a40e7716c2d95b03
+    nimvault log
+    nimvault check
+
+The writer ID, epoch, size and root must be identical before and
+after. The command signs the checkpoint text. All leaves and
+encrypted files stay in place. Gpg adds a signature to the old one.
+For SSH, keep the same ``signer_identity``. The command replaces the
+signature for that identity because both keys have the same name.
+Export the log first to keep a separate copy of the old SSH signature.
+
+Do this for every checkpoint that needs the retiring key. Include
+any branch that will take the new settings. A later write by the
+retired writer makes a new checkpoint and needs another endorsement.
+If a signature fails or the files differ, restore a verified history
+and check the files before continuing.
+
+Start a new epoch on one machine
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For a single machine that can open all entries, the order is
 

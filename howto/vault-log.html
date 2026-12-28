@@ -149,14 +149,17 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#after-a-merge">After a merge</a></li>
 <li><a class="reference internal" href="#switch-branches-stash-and-bisect">Switch branches, stash and bisect</a><ul>
 <li><a class="reference internal" href="#read-an-older-commit">Read an older commit</a></li>
-<li><a class="reference internal" href="#write-on-a-branch-with-a-shorter-log">Write on a branch with a shorter log</a></li>
+<li><a class="reference internal" href="#start-work-on-another-branch">Start work on another branch</a></li>
+<li><a class="reference internal" href="#carry-checkout-wide-pins-into-a-branch">Carry checkout-wide pins into a branch</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#merge-two-branches-of-one-checkout">Merge two branches of one checkout</a></li>
+<li><a class="reference internal" href="#merge-branches-that-share-a-forked-writer">Merge branches that share a forked writer</a></li>
 <li><a class="reference internal" href="#a-public-key-writer">A public-key writer</a></li>
 <li><a class="reference internal" href="#check-in-ci">Check in CI</a></li>
 <li><a class="reference internal" href="#move-a-checkout">Move a checkout</a></li>
 <li><a class="reference internal" href="#rotate-a-signer">Rotate a signer</a><ul>
+<li><a class="reference internal" href="#keep-the-history-of-a-retired-writer">Keep the history of a retired writer</a></li>
+<li><a class="reference internal" href="#start-a-new-epoch-on-one-machine">Start a new epoch on one machine</a></li>
 <li><a class="reference internal" href="#what-a-reset-accepts">What a reset accepts</a></li>
 </ul>
 </li>
@@ -265,20 +268,23 @@ data-aria-dark="Switch to auto color mode">
 <li><p><a class="reference internal" href="#switch-branches-stash-and-bisect" id="id8">Switch branches, stash and bisect</a></p>
 <ul>
 <li><p><a class="reference internal" href="#read-an-older-commit" id="id9">Read an older commit</a></p></li>
-<li><p><a class="reference internal" href="#write-on-a-branch-with-a-shorter-log" id="id10">Write on a branch with a shorter log</a></p></li>
+<li><p><a class="reference internal" href="#start-work-on-another-branch" id="id10">Start work on another branch</a></p></li>
+<li><p><a class="reference internal" href="#carry-checkout-wide-pins-into-a-branch" id="id11">Carry checkout-wide pins into a branch</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#merge-two-branches-of-one-checkout" id="id11">Merge two branches of one checkout</a></p></li>
-<li><p><a class="reference internal" href="#a-public-key-writer" id="id12">A public-key writer</a></p></li>
-<li><p><a class="reference internal" href="#check-in-ci" id="id13">Check in CI</a></p></li>
-<li><p><a class="reference internal" href="#move-a-checkout" id="id14">Move a checkout</a></p></li>
-<li><p><a class="reference internal" href="#rotate-a-signer" id="id15">Rotate a signer</a></p>
+<li><p><a class="reference internal" href="#merge-branches-that-share-a-forked-writer" id="id12">Merge branches that share a forked writer</a></p></li>
+<li><p><a class="reference internal" href="#a-public-key-writer" id="id13">A public-key writer</a></p></li>
+<li><p><a class="reference internal" href="#check-in-ci" id="id14">Check in CI</a></p></li>
+<li><p><a class="reference internal" href="#move-a-checkout" id="id15">Move a checkout</a></p></li>
+<li><p><a class="reference internal" href="#rotate-a-signer" id="id16">Rotate a signer</a></p>
 <ul>
-<li><p><a class="reference internal" href="#what-a-reset-accepts" id="id16">What a reset accepts</a></p></li>
+<li><p><a class="reference internal" href="#keep-the-history-of-a-retired-writer" id="id17">Keep the history of a retired writer</a></p></li>
+<li><p><a class="reference internal" href="#start-a-new-epoch-on-one-machine" id="id18">Start a new epoch on one machine</a></p></li>
+<li><p><a class="reference internal" href="#what-a-reset-accepts" id="id19">What a reset accepts</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#export-tiles" id="id17">Export tiles</a></p></li>
-<li><p><a class="reference internal" href="#read-the-export-with-another-tool" id="id18">Read the export with another tool</a></p></li>
+<li><p><a class="reference internal" href="#export-tiles" id="id20">Export tiles</a></p></li>
+<li><p><a class="reference internal" href="#read-the-export-with-another-tool" id="id21">Read the export with another tool</a></p></li>
 </ul>
 </li>
 </ul>
@@ -316,12 +322,12 @@ If a binary without log support writes it back, <code class="docutils literal no
 it and no command compares a payload with it. The log does not cover
 <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> either, so review each change to that file yourself.</p>
 <p>The other checkouts need no <code class="docutils literal notranslate"><span class="pre">init</span></code>. The directory arrives with the next
-pull, and each checkout starts its own log at its first write.</p>
+pull. Each branch starts its own log on the first write.</p>
 </section>
 <section id="daily-use">
 <h2><a class="toc-backref" href="#id4" role="doc-backlink">Daily use</a><a class="headerlink" href="#daily-use" title="Link to this heading">¶</a></h2>
 <p>The commands stay the same. <code class="docutils literal notranslate"><span class="pre">seal</span></code>, <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code>, <code class="docutils literal notranslate"><span class="pre">rm</span></code>, <code class="docutils literal notranslate"><span class="pre">mv</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code>
-and <code class="docutils literal notranslate"><span class="pre">gc</span></code> append one line per file they changed to this checkout’s log, and
+and <code class="docutils literal notranslate"><span class="pre">gc</span></code> append one line per file they changed to this branch’s log, and
 sign a new checkpoint with the vault’s signer. That is one more signature
 for each command that changes a file. Commit <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> with the rest of
 <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>.</p>
@@ -340,11 +346,11 @@ and the files that differ from the log.</p>
 </div>
 <p>It exits 0 whatever it lists. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> is the gate: it exits 2 when
 a file differs from the log, and 1 when a record itself does not verify.</p>
-<p>Check the keys and the first checkpoint against a trusted checkout before
-using a new clone. Its first successful read remembers the epoch, the
-settings that govern trust and the checkpoints. A shorter log, a changed
-prefix or a different epoch stops the next read. Even a new clone refuses
-two epochs side by side.</p>
+<p>Check the keys and the first checkpoint against a trusted copy when
+you open a clone or a branch for the first time. A successful read
+records the epoch, trust settings and checkpoints for that branch.
+A shorter log, a changed prefix or a different epoch stops the next
+read on the same branch. Even a new clone refuses two epochs together.</p>
 </section>
 <section id="when-a-command-refuses-the-vault">
 <h2><a class="toc-backref" href="#id5" role="doc-backlink">When a command refuses the vault</a><a class="headerlink" href="#when-a-command-refuses-the-vault" title="Link to this heading">¶</a></h2>
@@ -452,10 +458,10 @@ logged everything. Run it again.</p>
 </section>
 <section id="after-a-merge">
 <h2><a class="toc-backref" href="#id7" role="doc-backlink">After a merge</a><a class="headerlink" href="#after-a-merge" title="Link to this heading">¶</a></h2>
-<p>Two checkouts write to two logs, so a merge does not conflict inside
-<code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code>. That holds for two machines, two clones and two worktrees. Two
-branches that one checkout wrote are another case, see Merge two branches of
-one checkout.</p>
+<p>Each branch has a writer of its own. Two branches can append to
+different logs in one checkout, just as two worktrees can. Keep
+both writer directories when you merge. The section on a forked
+writer below covers branches that already share a writer ID.</p>
 <p>A merge in which the two sides changed different entries needs nothing: every
 file still matches the latest line for its path.</p>
 <p>A merge in which both sides changed the same file is different. git stops
@@ -494,19 +500,18 @@ out. The file stops commands until you rename or remove it.</p>
 </section>
 <section id="switch-branches-stash-and-bisect">
 <h2><a class="toc-backref" href="#id8" role="doc-backlink">Switch branches, stash and bisect</a><a class="headerlink" href="#switch-branches-stash-and-bisect" title="Link to this heading">¶</a></h2>
-<p>What a checkout remembers does not follow the branch. There is one set of
-remembered checkpoints per checkout, so a commit with a shorter log looks
-like a rollback. A command that reads the log refuses it with exit code 2:</p>
+<p>Commit the vault files and their log together before you switch.
+A branch keeps its own checkpoints and writer ID. You can work on
+a branch with a shorter history and return to the longer one without
+repinning either. The lock still covers the whole checkout.</p>
+<p>A command refuses a shorter log on the same branch with exit code 2.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log 3f9c2a71d05be846 went back from 300 leaves to 288.
 </span><span data-line="2">  This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
 </span></pre></div>
 </div>
-<p>That happens after:</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">switch</span></code> to a branch that does not have the latest writes</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">stash</span></code>, when <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> has writes that are not committed</p></li>
-<li><p>each step of <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">bisect</span></code></p></li>
-</ul>
+<p>This can happen when you restore an old log on the current branch,
+stash uncommitted vault changes or step backwards during a bisect.
+Detached commits in one checkout share a single set of pins.</p>
 <p>A commit from before the first write of another checkout does not have that
 checkout’s log, and the message says so:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log a40e7716c2d95b03 is gone; this machine verified it at 112 leaves.
@@ -537,36 +542,41 @@ verifies, as a new clone does, and leaves what this checkout remembers alone:</p
 remembers the step before. <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">bisect</span> <span class="pre">run</span></code> takes exit code 2 for a bad
 commit, so a script that calls nimvault needs this as well.</p>
 </section>
-<section id="write-on-a-branch-with-a-shorter-log">
-<h3><a class="toc-backref" href="#id10" role="doc-backlink">Write on a branch with a shorter log</a><a class="headerlink" href="#write-on-a-branch-with-a-shorter-log" title="Link to this heading">¶</a></h3>
-<p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> on that branch first. It forgets the checkpoints of
-every log this checkout remembers and takes the ones on this branch, so look
-at <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--</span> <span class="pre">.vault/log/</span></code> before you run it.</p>
+<section id="start-work-on-another-branch">
+<h3><a class="toc-backref" href="#id10" role="doc-backlink">Start work on another branch</a><a class="headerlink" href="#start-work-on-another-branch" title="Link to this heading">¶</a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>switch<span class="w"> </span>topic
-</span><span data-line="2">nimvault<span class="w"> </span>log<span class="w"> </span>repin
-</span><span data-line="3"><span class="c1"># This checkout trusts the vault log as it stands.</span>
-</span><span data-line="4">nimvault<span class="w"> </span>seal
+</span><span data-line="2">nimvault<span class="w"> </span>log
+</span><span data-line="3">nimvault<span class="w"> </span>check
 </span></pre></div>
 </div>
-<p>A switch back to a branch whose log starts with the same lines and is longer
-needs nothing. Once both branches have written, a switch between them ends in
-<code class="docutils literal notranslate"><span class="pre">went</span> <span class="pre">back</span></code> or <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">longer</span> <span class="pre">starts</span> <span class="pre">with</span></code> and needs <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> each time, and
-their merge needs the steps of the next section.</p>
-<p>A worktree avoids all of this. It has a path of its own, so it is a checkout
-with its own writer id and its own remembered checkpoints. What it writes
-goes to a second log, and the two branches merge as two machines do:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>worktree<span class="w"> </span>add<span class="w"> </span>../vault-topic<span class="w"> </span>topic
-</span></pre></div>
-</div>
+<p>Check the epoch, writer IDs, sizes and roots against a trusted copy.
+A branch you have never opened can still present an old signed log.
+A new branch also needs trust settings this checkout has verified.
+If the settings changed, inspect the change before accepting it with
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code>. A repin affects only the current branch.
+Changing the name of a branch gives it a new local history.
+Reusing a name brings its pins back.</p>
+</section>
+<section id="carry-checkout-wide-pins-into-a-branch">
+<h3><a class="toc-backref" href="#id11" role="doc-backlink">Carry checkout-wide pins into a branch</a><a class="headerlink" href="#carry-checkout-wide-pins-into-a-branch" title="Link to this heading">¶</a></h3>
+<p>On upgrade, start on the branch you last verified. Run
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> with the same state directory. A successful log
+verification binds the saved checkpoints and writer ID to that
+branch. They stay in place. A shorter or divergent log stops the
+command and leaves the binding open. Return to the branch that
+matches the pins before opening another branch.</p>
+<p>If the state directory is read-only, the command can verify the
+saved checkpoints but cannot record their branch. Restore write
+access and verify again before switching. Do not run two commands
+against different branches in one checkout at the same time.</p>
 </section>
 </section>
-<section id="merge-two-branches-of-one-checkout">
-<h2><a class="toc-backref" href="#id11" role="doc-backlink">Merge two branches of one checkout</a><a class="headerlink" href="#merge-two-branches-of-one-checkout" title="Link to this heading">¶</a></h2>
-<p>When one of two branches wrote from this checkout, a merge takes its log and
-needs nothing. When both wrote, both added lines to the same log,
-<code class="docutils literal notranslate"><span class="pre">.vault/log/&lt;writer&gt;/</span></code>, and git stops the merge with a conflict in its <code class="docutils literal notranslate"><span class="pre">tail</span></code>
-and <code class="docutils literal notranslate"><span class="pre">checkpoint</span></code>, and in a segment that both filled. Until that is settled, a
-command that reads the log fails:</p>
+<section id="merge-branches-that-share-a-forked-writer">
+<h2><a class="toc-backref" href="#id12" role="doc-backlink">Merge branches that share a forked writer</a><a class="headerlink" href="#merge-branches-that-share-a-forked-writer" title="Link to this heading">¶</a></h2>
+<p>Two histories can already contain different writes by the same
+writer. Git can then report a conflict in <code class="docutils literal notranslate"><span class="pre">.vault/log/&lt;writer&gt;/tail</span></code>,
+<code class="docutils literal notranslate"><span class="pre">checkpoint</span></code> or a segment that both sides filled. A reader can see
+this error until you resolve it.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log 3f9c2a71d05be846: the checkpoint is not a signed note
 </span></pre></div>
 </div>
@@ -577,9 +587,9 @@ lines.</p>
 <li><p>Merge, and settle the entries that both branches changed. Take the same
 side for a payload and its record.</p></li>
 <li><p>Put the log directory back as this branch has it.</p></li>
-<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code>. It lists what the other branch wrote. When it stops
-with <code class="docutils literal notranslate"><span class="pre">went</span> <span class="pre">back</span></code> or <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">longer</span> <span class="pre">starts</span> <span class="pre">with</span></code>, the last nimvault command ran
-on the other branch: run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and look again.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code>. Check the reported changes against the files
+you chose. If the command reports a rollback or a different prefix,
+check the saved history before you accept any change of baseline.</p></li>
 <li><p>Sign the files with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code>.</p></li>
 <li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>, then commit the merge.</p></li>
 </ol>
@@ -600,15 +610,15 @@ load:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log 3f9c2a71d05be846: the leaves do not hash to the signed root
 </span></pre></div>
 </div>
-<p>The lines of the other branch stay in git history and are not in the merged
-log. A checkout that has loaded that branch remembers them, and needs
-<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> after it pulls the merge.</p>
+<p>The other version of the forked log stays in Git history. A branch
+that pinned that version refuses the merge. Compare both histories
+and check the merged files before you use <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> there.</p>
 <p>A rebase stops at each commit that wrote the log. <code class="docutils literal notranslate"><span class="pre">HEAD</span></code> is then the branch
 you rebase onto, with the commits replayed so far. The same steps apply up to
 <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">add</span></code>, and <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">rebase</span> <span class="pre">--continue</span></code> takes the place of <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">commit</span></code>.</p>
 </section>
 <section id="a-public-key-writer">
-<h2><a class="toc-backref" href="#id12" role="doc-backlink">A public-key writer</a><a class="headerlink" href="#a-public-key-writer" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id13" role="doc-backlink">A public-key writer</a><a class="headerlink" href="#a-public-key-writer" title="Link to this heading">¶</a></h2>
 <p>A writer with no secret key cannot sign a checkpoint. A public-only
 <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> or <code class="docutils literal notranslate"><span class="pre">seal</span></code> still compares the settings with the ones the
 checkout remembers. It stops if they differ or a remembered log directory
@@ -639,7 +649,7 @@ as they are and leaves the fragment unsigned, so <code class="docutils literal n
 the fragment. See <a class="reference external" href="machine-writers.html">machine writers</a>.</p>
 </section>
 <section id="check-in-ci">
-<h2><a class="toc-backref" href="#id13" role="doc-backlink">Check in CI</a><a class="headerlink" href="#check-in-ci" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id14" role="doc-backlink">Check in CI</a><a class="headerlink" href="#check-in-ci" title="Link to this heading">¶</a></h2>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Check the vault against its signed log</span>
 </span><span data-line="2"><span class="w">  </span><span class="nt">env</span><span class="p">:</span>
 </span><span data-line="3"><span class="w">    </span><span class="nt">NIMVAULT_NONINTERACTIVE</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;1&quot;</span>
@@ -674,15 +684,14 @@ with the log is complete all the same, and the job prints a warning:</p>
 </div>
 </section>
 <section id="move-a-checkout">
-<h2><a class="toc-backref" href="#id14" role="doc-backlink">Move a checkout</a><a class="headerlink" href="#move-a-checkout" title="Link to this heading">¶</a></h2>
-<p>The writer id, epoch, settings and checkpoints belong to the real path of
-the checkout. A checkout at a new path, moved or cloned again, starts
-with none of them. Its first command accepts the logs that verify, and its
-first write starts a new log under a new writer id. The log of the old writer
-id stays in the vault and stays valid.</p>
-<p>To carry the state over, rename its directory before the first command at
-the new path. The directory is named by the first 16 hex digits of the
-SHA-256 of the checkout’s real path:</p>
+<h2><a class="toc-backref" href="#id15" role="doc-backlink">Move a checkout</a><a class="headerlink" href="#move-a-checkout" title="Link to this heading">¶</a></h2>
+<p>Each branch keeps its writer ID, epoch, settings and checkpoints in
+the checkout’s state directory. A fresh clone at a new path starts
+without them. Its first write creates a new log. It can still verify
+the logs from the old checkout.</p>
+<p>On Unix, to carry all branches over, rename the checkout’s state
+directory before the first command at the new path. Its name is the
+first 16 hex digits of the SHA-256 of the checkout’s real path.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># at the root of the repository, with the old real path spelled out</span>
 </span><span data-line="2"><span class="nv">state</span><span class="o">=</span><span class="si">${</span><span class="nv">NIMVAULT_STATE_DIR</span><span class="k">:-</span><span class="si">${</span><span class="nv">XDG_STATE_HOME</span><span class="k">:-</span><span class="nv">$HOME</span><span class="p">/.local/state</span><span class="si">}</span><span class="p">/nimvault</span><span class="si">}</span>
 </span><span data-line="3"><span class="nv">old</span><span class="o">=</span><span class="k">$(</span><span class="nb">printf</span><span class="w"> </span>%s<span class="w"> </span>/old/path/to/repo<span class="w"> </span><span class="p">|</span><span class="w"> </span>sha256sum<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-16<span class="k">)</span>
@@ -694,11 +703,10 @@ SHA-256 of the checkout’s real path:</p>
 checkout you trust. Check the config and the keys as well.</p>
 </section>
 <section id="rotate-a-signer">
-<h2><a class="toc-backref" href="#id15" role="doc-backlink">Rotate a signer</a><a class="headerlink" href="#rotate-a-signer" title="Link to this heading">¶</a></h2>
-<p>Each writer has a checkpoint. Rotating the key on one machine leaves
-the other writers’ signatures in place. Keep the old verification key
-until a key that stays has signed both the records and a new checkpoint
-for the whole vault.</p>
+<h2><a class="toc-backref" href="#id16" role="doc-backlink">Rotate a signer</a><a class="headerlink" href="#rotate-a-signer" title="Link to this heading">¶</a></h2>
+<p>Each writer has a checkpoint. Rotating one key leaves other writers’
+checkpoints in place. Keep the old verification key until every log and record
+verifies with the keys that stay.</p>
 <ol class="arabic simple">
 <li><p>Pull all writers’ changes. Check the log against a trusted checkout
 and run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>. Resolve any missing files or changed bytes
@@ -716,20 +724,49 @@ Run <code class="docutils literal notranslate"><span class="pre">nimvault</span>
 manifest. If a wrap group belongs to another machine, let it pull
 these settings, verify and repin, rewrap its records and push them.
 Pull those changes before proceeding.</p></li>
-<li><p>Check the files again. To keep the old logs, run
-<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">export</span> <span class="pre">--dir</span> <span class="pre">DIR</span></code> now. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code>
-on the machine with the new signing key. Check that only its log
-remains. A fresh checkout with the new verification key must be able
-to verify every record it opens and the new checkpoint.</p></li>
+<li><p>Check the files again. To keep the epoch and all its leaves,
+endorse each checkpoint that depends on the retiring key. The
+example below shows how. To start a new epoch, export any history
+you want to keep with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">export</span> <span class="pre">--dir</span> <span class="pre">DIR</span></code>. Then run
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> on the machine with the new signing
+key and verify that only its log remains.</p></li>
 <li><p>Remove the old key from the config or the allowed signers. Review the
 change, run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">rotate</span></code> again.
 A full <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code> also rewraps records when settings change.
 It needs the plaintext of each entry this machine can open. Check
 <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">status</span></code> for missing files.</p></li>
-<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> and commit the vault, including the new log.
-On every other checkout, pull, compare the new epoch, keys and roots
-with the writer, then run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>.</p></li>
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>. Commit the vault and its logs together.
+Verify the logs and records in a fresh checkout with only the
+keys that stay. On each other checkout, pull, compare
+the epoch, keys and roots with the writer, then run
+<code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> and <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code>.</p></li>
 </ol>
+<section id="keep-the-history-of-a-retired-writer">
+<h3><a class="toc-backref" href="#id17" role="doc-backlink">Keep the history of a retired writer</a><a class="headerlink" href="#keep-the-history-of-a-retired-writer" title="Link to this heading">¶</a></h3>
+<p>During step 4, read the writer IDs from <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code>. Choose the
+writer that stopped writing. Check its size and root against a trusted
+copy. This example keeps the history of writer <code class="docutils literal notranslate"><span class="pre">a40e7716c2d95b03</span></code>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>log
+</span><span data-line="2">nimvault<span class="w"> </span>check
+</span><span data-line="3">nimvault<span class="w"> </span>log<span class="w"> </span>endorse<span class="w"> </span>--writer<span class="w"> </span>a40e7716c2d95b03
+</span><span data-line="4">nimvault<span class="w"> </span>log
+</span><span data-line="5">nimvault<span class="w"> </span>check
+</span></pre></div>
+</div>
+<p>The writer ID, epoch, size and root must be identical before and
+after. The command signs the checkpoint text. All leaves and
+encrypted files stay in place. Gpg adds a signature to the old one.
+For SSH, keep the same <code class="docutils literal notranslate"><span class="pre">signer_identity</span></code>. The command replaces the
+signature for that identity because both keys have the same name.
+Export the log first to keep a separate copy of the old SSH signature.</p>
+<p>Do this for every checkpoint that needs the retiring key. Include
+any branch that will take the new settings. A later write by the
+retired writer makes a new checkpoint and needs another endorsement.
+If a signature fails or the files differ, restore a verified history
+and check the files before continuing.</p>
+</section>
+<section id="start-a-new-epoch-on-one-machine">
+<h3><a class="toc-backref" href="#id18" role="doc-backlink">Start a new epoch on one machine</a><a class="headerlink" href="#start-a-new-epoch-on-one-machine" title="Link to this heading">¶</a></h3>
 <p>For a single machine that can open all entries, the order is</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">git<span class="w"> </span>pull
 </span><span data-line="2">nimvault<span class="w"> </span>log
@@ -761,8 +798,9 @@ record that still needs the old key can give this error.</p>
 </span><span data-line="2">  Signers are the recipient and the wrap-rule recipients in .vault/config.
 </span></pre></div>
 </div>
+</section>
 <section id="what-a-reset-accepts">
-<h3><a class="toc-backref" href="#id16" role="doc-backlink">What a reset accepts</a><a class="headerlink" href="#what-a-reset-accepts" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id19" role="doc-backlink">What a reset accepts</a><a class="headerlink" href="#what-a-reset-accepts" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> signs the covered files as they stand. It can replace
 a damaged log even when the old signatures cannot be checked. Inspect
 any warnings. Recover missing files from a trusted copy first.</p>
@@ -777,7 +815,7 @@ rollback check for that step.</p>
 </section>
 </section>
 <section id="export-tiles">
-<h2><a class="toc-backref" href="#id17" role="doc-backlink">Export tiles</a><a class="headerlink" href="#export-tiles" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id20" role="doc-backlink">Export tiles</a><a class="headerlink" href="#export-tiles" title="Link to this heading">¶</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>log<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--dir<span class="w"> </span>/tmp/vault-tiles
 </span><span data-line="2"><span class="c1"># /tmp/vault-tiles/3f9c2a71d05be846</span>
 </span><span data-line="3"><span class="c1"># /tmp/vault-tiles/a40e7716c2d95b03</span>
@@ -800,7 +838,7 @@ under <code class="docutils literal notranslate"><span class="pre">.vault/</span
 digest.</p>
 </section>
 <section id="read-the-export-with-another-tool">
-<h2><a class="toc-backref" href="#id18" role="doc-backlink">Read the export with another tool</a><a class="headerlink" href="#read-the-export-with-another-tool" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id21" role="doc-backlink">Read the export with another tool</a><a class="headerlink" href="#read-the-export-with-another-tool" title="Link to this heading">¶</a></h2>
 <p>A tile reader takes <code class="docutils literal notranslate"><span class="pre">DIR/&lt;writer&gt;</span></code> as the log’s prefix. Check the origin
 <code class="docutils literal notranslate"><span class="pre">nimvault.invalid/log/&lt;epoch&gt;/&lt;writer&gt;</span></code> against the expected epoch and
 writer. The reader recomputes the root and builds inclusion and

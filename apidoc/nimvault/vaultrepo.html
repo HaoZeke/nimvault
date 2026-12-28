@@ -86,7 +86,13 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
   <details open>
     <summary><a class="reference reference-toplevel" href="#12" id="62">Procs</a></summary>
     <ul class="simple simple-toc-section">
-      <ul class="simple nested-toc-section">gitRoot
+      <ul class="simple nested-toc-section">gitCapture
+  <li><a class="reference" href="#gitCapture%2Cstring%2Cseq%5Bstring%5D" title="gitCapture(repo: string; args: seq[string]; there = false): tuple[outp: string,
+    code: int]">gitCapture(repo: string; args: seq[string]; there = false): tuple[outp: string,
+    code: int]</a></li>
+
+</ul>
+<ul class="simple nested-toc-section">gitRoot
   <li><a class="reference" href="#gitRoot" title="gitRoot(): string">gitRoot(): string</a></li>
 
 </ul>
@@ -147,7 +153,21 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <div class="section" id="12">
   <h1><a class="toc-backref" href="#12">Procs</a></h1>
   <dl class="item">
-    <div id="gitRoot-procs-all">
+    <div id="gitCapture-procs-all">
+  <div id="gitCapture,string,seq[string]">
+  <dt><pre><span class="Keyword">proc</span> <a href="#gitCapture%2Cstring%2Cseq%5Bstring%5D"><span class="Identifier">gitCapture</span></a><span class="Other">(</span><span class="Identifier">repo</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">;</span> <span class="Identifier">args</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">;</span> <span class="Identifier">there</span> <span class="Other">=</span> <span class="Identifier">false</span><span class="Other">)</span><span class="Other">:</span> <span class="Keyword">tuple</span><span class="Other">[</span>
+    <span class="Identifier">outp</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">,</span> <span class="Identifier">code</span><span class="Other">:</span> <span class="Identifier">int</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span>
+                               <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    With <tt class="docutils literal"><span class="pre"><span class="Identifier">there</span></span></tt> git looks for the repository from <tt class="docutils literal"><span class="pre"><span class="Identifier">repo</span></span></tt> on. A hook runs with variables that name the repository and the index of its own command, which a scan of that index wants and a question about another tree does not. Without a git to start the code is 127, as in a shell.
+    
+  </dd>
+</div>
+
+</div>
+<div id="gitRoot-procs-all">
   <div id="gitRoot">
   <dt><pre><span class="Keyword">proc</span> <a href="#gitRoot"><span class="Identifier">gitRoot</span></a><span class="Other">(</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">string</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
     <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">,</span>
@@ -230,7 +250,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 02:20:24 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 05:00:31 UTC</small>
       </div>
     </div>
   </div>

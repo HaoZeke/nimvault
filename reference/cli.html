@@ -181,8 +181,9 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#log-status">2.19.1 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">status</span></code></a></li>
 <li><a class="reference internal" href="#log-init">2.19.2 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code></a></li>
 <li><a class="reference internal" href="#log-accept-path">2.19.3 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span> <span class="pre">[PATH...]</span></code></a></li>
-<li><a class="reference internal" href="#log-export">2.19.4 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code></a></li>
-<li><a class="reference internal" href="#log-repin">2.19.5 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></a></li>
+<li><a class="reference internal" href="#log-endorse">2.19.4 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">endorse</span></code></a></li>
+<li><a class="reference internal" href="#log-export">2.19.5 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code></a></li>
+<li><a class="reference internal" href="#log-repin">2.19.6 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -338,21 +339,22 @@ data-aria-dark="Switch to auto color mode">
 <li><p><a class="reference internal" href="#log-status" id="id46">2.19.1 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">status</span></code></a></p></li>
 <li><p><a class="reference internal" href="#log-init" id="id47">2.19.2 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code></a></p></li>
 <li><p><a class="reference internal" href="#log-accept-path" id="id48">2.19.3 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span> <span class="pre">[PATH...]</span></code></a></p></li>
-<li><p><a class="reference internal" href="#log-export" id="id49">2.19.4 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code></a></p></li>
-<li><p><a class="reference internal" href="#log-repin" id="id50">2.19.5 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></a></p></li>
+<li><p><a class="reference internal" href="#log-endorse" id="id49">2.19.4 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">endorse</span></code></a></p></li>
+<li><p><a class="reference internal" href="#log-export" id="id50">2.19.5 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code></a></p></li>
+<li><p><a class="reference internal" href="#log-repin" id="id51">2.19.6 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></a></p></li>
 </ul>
 </li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#where-the-vault-lives" id="id51">3 Where the vault lives</a></p></li>
-<li><p><a class="reference internal" href="#global-options" id="id52">4 Global options</a></p></li>
-<li><p><a class="reference internal" href="#exit-codes" id="id53">5 Exit codes</a></p></li>
-<li><p><a class="reference internal" href="#security-model" id="id54">6 Security model</a></p>
+<li><p><a class="reference internal" href="#where-the-vault-lives" id="id52">3 Where the vault lives</a></p></li>
+<li><p><a class="reference internal" href="#global-options" id="id53">4 Global options</a></p></li>
+<li><p><a class="reference internal" href="#exit-codes" id="id54">5 Exit codes</a></p></li>
+<li><p><a class="reference internal" href="#security-model" id="id55">6 Security model</a></p>
 <ul>
-<li><p><a class="reference internal" href="#known-limitations" id="id55">6.1 Known limitations</a></p>
+<li><p><a class="reference internal" href="#known-limitations" id="id56">6.1 Known limitations</a></p>
 <ul>
-<li><p><a class="reference internal" href="#metadata-leakage" id="id56">6.1.1 Metadata leakage</a></p></li>
-<li><p><a class="reference internal" href="#no-forward-secrecy" id="id57">6.1.2 No forward secrecy</a></p></li>
+<li><p><a class="reference internal" href="#metadata-leakage" id="id57">6.1.1 Metadata leakage</a></p></li>
+<li><p><a class="reference internal" href="#no-forward-secrecy" id="id58">6.1.2 No forward secrecy</a></p></li>
 </ul>
 </li>
 </ul>
@@ -900,7 +902,9 @@ messages.</p>
 </section>
 <section id="log">
 <h3><a class="toc-backref" href="#id45" role="doc-backlink">2.19 log</a><a class="headerlink" href="#log" title="Link to this heading">¶</a></h3>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault log [status [--json] | init [--reset] | accept [PATH...] | export --dir DIR [--writer ID] | repin] [--recipient KEY] [--vault DIR] [--noninteractive]
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault log [status [--json] | init [--reset] | accept [PATH...] |
+</span><span data-line="2">              endorse --writer ID | export --dir DIR [--writer ID] | repin]
+</span><span data-line="3">             [--recipient KEY] [--vault DIR] [--noninteractive]
 </span></pre></div>
 </div>
 <p>The signed, append-only log of the files under <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>. A vault has one
@@ -909,11 +913,11 @@ once <code class="docutils literal notranslate"><span class="pre">nimvault</span
 <a class="reference external" href="../howto/vault-log.html">vault log how-to</a> the tasks.</p>
 <p>The log speaks for the records, the payloads, the manifest, the key files and
 their signatures. A command that writes or removes such files appends one leaf
-for each to this checkout’s own log and signs a checkpoint with the vault’s
+for each to this branch’s own log and signs a checkpoint with the vault’s
 signer. Commands that read sign nothing. Every command but <code class="docutils literal notranslate"><span class="pre">init</span></code>, <code class="docutils literal notranslate"><span class="pre">hook</span></code> and
 <code class="docutils literal notranslate"><span class="pre">who</span> <span class="pre">PATH</span></code> checks the log first, and ends with exit code 2 when:</p>
 <ul class="simple">
-<li><p>A log does not verify, got shorter, changed a leaf this checkout has seen, or
+<li><p>A log does not verify, got shorter, changed a leaf this branch has seen, or
 is gone</p></li>
 <li><p>A record, a signature, the manifest or a key file is changed, missing,
 removed and back, or not in the log</p></li>
@@ -969,25 +973,33 @@ before it could log what it wrote, and after a write by a version without log
 support. It signs what is on disk and does not judge it, so read <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">status</span></code>
 first. It does not help against a log that does not verify or went back.</p>
 </section>
+<section id="log-endorse">
+<h4><a class="toc-backref" href="#id49" role="doc-backlink">2.19.4 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">endorse</span></code></a><a class="headerlink" href="#log-endorse" title="Link to this heading">¶</a></h4>
+<p>Sign a verified checkpoint with the current key. Supply the 16-digit
+hex writer ID from <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span></code> with <code class="docutils literal notranslate"><span class="pre">--writer</span> <span class="pre">ID</span></code>. Keep both
+verification keys configured until the endorsement succeeds. Gpg
+adds a signature. SSH replaces the signature for the same principal.
+The signed text and the leaves stay intact. The command refuses a
+digest-only signer and any mismatch between the log and the files.
+See the <a class="reference external" href="../howto/vault-log.html">vault log guide</a> for the order of rotation.</p>
+</section>
 <section id="log-export">
-<h4><a class="toc-backref" href="#id49" role="doc-backlink">2.19.4 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code></a><a class="headerlink" href="#log-export" title="Link to this heading">¶</a></h4>
+<h4><a class="toc-backref" href="#id50" role="doc-backlink">2.19.5 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code></a><a class="headerlink" href="#log-export" title="Link to this heading">¶</a></h4>
 <p>With <code class="docutils literal notranslate"><span class="pre">--dir</span> <span class="pre">DIR</span></code>, write each log as a tile tree under <code class="docutils literal notranslate"><span class="pre">DIR/&lt;writer&gt;/</span></code> in the
 layout of <a class="reference external" href="https://c2sp.org/tlog-tiles">c2sp.org/tlog-tiles</a>, and print
 the directories. <code class="docutils literal notranslate"><span class="pre">--writer</span> <span class="pre">ID</span></code> exports that log alone.</p>
 </section>
 <section id="log-repin">
-<h4><a class="toc-backref" href="#id50" role="doc-backlink">2.19.5 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></a><a class="headerlink" href="#log-repin" title="Link to this heading">¶</a></h4>
-<p>Take the logs and <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> as they are for what this checkout compares
-with from then on. The logs have to verify first. Needed after another checkout
-ran <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code>, after a change to the config that you know is right,
-after the log was removed on purpose, after the vault was put back to an
-earlier state on purpose, and before a write on a branch whose log is shorter
-or different from the one this checkout remembers.</p>
+<h4><a class="toc-backref" href="#id51" role="doc-backlink">2.19.6 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></a><a class="headerlink" href="#log-repin" title="Link to this heading">¶</a></h4>
+<p>Verify the logs with the current settings and replace the baseline
+for this branch. Check the change independently first. Repinning
+can accept a new epoch, a change of signer, a deliberate rollback
+or a removed log. A normal branch switch needs no repin.</p>
 </section>
 </section>
 </section>
 <section id="where-the-vault-lives">
-<h2><a class="toc-backref" href="#id51" role="doc-backlink">3 Where the vault lives</a><a class="headerlink" href="#where-the-vault-lives" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id52" role="doc-backlink">3 Where the vault lives</a><a class="headerlink" href="#where-the-vault-lives" title="Link to this heading">¶</a></h2>
 <p>Every command accepts <code class="docutils literal notranslate"><span class="pre">--vault</span> <span class="pre">DIR</span></code>. The vault repository need not be the one
 you are standing in, which is what lets <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> sit in a private repository
 while the dotfiles it protects stay public. Resolution order:</p>
@@ -1000,7 +1012,7 @@ while the dotfiles it protects stay public. Resolution order:</p>
 <p>See the <a class="reference external" href="../howto/private-vault-repo.html">private vault repository how-to</a>.</p>
 </section>
 <section id="global-options">
-<h2><a class="toc-backref" href="#id52" role="doc-backlink">4 Global options</a><a class="headerlink" href="#global-options" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id53" role="doc-backlink">4 Global options</a><a class="headerlink" href="#global-options" title="Link to this heading">¶</a></h2>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">--recipient</span> <span class="pre">KEY</span></code></dt><dd><p>GPG recipient key ID. Overrides env var and config file.
 See <a class="reference external" href="config.html">configuration</a> for the full resolution chain.</p>
@@ -1012,7 +1024,7 @@ See <a class="reference external" href="config.html">configuration</a> for the f
 </dl>
 </section>
 <section id="exit-codes">
-<h2><a class="toc-backref" href="#id53" role="doc-backlink">5 Exit codes</a><a class="headerlink" href="#exit-codes" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id54" role="doc-backlink">5 Exit codes</a><a class="headerlink" href="#exit-codes" title="Link to this heading">¶</a></h2>
 <div class="table-wrapper docutils container">
 <table class="docutils align-default">
 <thead>
@@ -1040,7 +1052,7 @@ See <a class="reference external" href="config.html">configuration</a> for the f
 symbolic link ends a command with 2 as well.</p>
 </section>
 <section id="security-model">
-<h2><a class="toc-backref" href="#id54" role="doc-backlink">6 Security model</a><a class="headerlink" href="#security-model" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id55" role="doc-backlink">6 Security model</a><a class="headerlink" href="#security-model" title="Link to this heading">¶</a></h2>
 <p>Signed records under <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> are the trust root. Payload signatures depend
 on the format. Direct gpg blobs (v5) carry an in-band GPG signature. Age blobs
 and v6 enveloped blobs do not; for those, authenticity comes from the signed
@@ -1075,10 +1087,10 @@ guarantee.</p>
 signed copy at that name passes every step above, and so does a vault with one
 entry dropped. The optional <a class="reference external" href="log.html">vault log</a> is what refuses those.</p>
 <section id="known-limitations">
-<h3><a class="toc-backref" href="#id55" role="doc-backlink">6.1 Known limitations</a><a class="headerlink" href="#known-limitations" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id56" role="doc-backlink">6.1 Known limitations</a><a class="headerlink" href="#known-limitations" title="Link to this heading">¶</a></h3>
 <p>These are inherent trade-offs of Git-backed OpenPGP vaults, not bugs.</p>
 <section id="metadata-leakage">
-<h4><a class="toc-backref" href="#id56" role="doc-backlink">6.1.1 Metadata leakage</a><a class="headerlink" href="#metadata-leakage" title="Link to this heading">¶</a></h4>
+<h4><a class="toc-backref" href="#id57" role="doc-backlink">6.1.1 Metadata leakage</a><a class="headerlink" href="#metadata-leakage" title="Link to this heading">¶</a></h4>
 <p>Because the tool encrypts files individually, an observer analyzing the Git
 history can track update frequency, ciphertext size variations, and file count
 over time. GPG ciphertext sizes correlate with plaintext sizes, so relative file
@@ -1087,7 +1099,7 @@ would conceal this metadata but sacrifice Git delta efficiency. For most persona
 vault use cases this trade-off is acceptable.</p>
 </section>
 <section id="no-forward-secrecy">
-<h4><a class="toc-backref" href="#id57" role="doc-backlink">6.1.2 No forward secrecy</a><a class="headerlink" href="#no-forward-secrecy" title="Link to this heading">¶</a></h4>
+<h4><a class="toc-backref" href="#id58" role="doc-backlink">6.1.2 No forward secrecy</a><a class="headerlink" href="#no-forward-secrecy" title="Link to this heading">¶</a></h4>
 <p>An adversary who archives the public Git history today and obtains a key later
 can decrypt every historical version. Git keeps the old ciphertext whatever the
 current vault holds, so no operation on the working tree reaches it.</p>

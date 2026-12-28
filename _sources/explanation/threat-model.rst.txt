@@ -146,7 +146,7 @@ after its entry, and one under another name does not count.
 ``nimvault log init`` starts the `vault log <../reference/log.html>`_. From
 then on each write appends one leaf per changed file, and a checkpoint signs
 the root of all leaves. The latest leaf of a path says what the file must
-hash to, and each checkout remembers the last checkpoint it verified.
+hash to. Each branch remembers its last verified checkpoints.
 
 .. table::
 
@@ -206,10 +206,11 @@ What it does not change
 - A writer with no secret key. ``add``, ``add-dir`` and ``seal`` compare
   ``.vault/config`` there and no file. ``check --public-only`` compares the files.
 
-- Branches. A checkout is one writer whatever branch it is on, and what it
-  remembers does not follow the branch. A switch to a commit with a shorter
-  log is refused like a rollback. ``log repin`` accepts it, and would accept a
-  rollback in the same way.
+- Branches. Rollback detection starts with the first verified log
+  on each branch. A new name can present an older signed history.
+  Trust settings must match a configuration this checkout has
+  verified, or the reader must repin explicitly. A repin can also
+  accept a rollback. All detached commits share one history.
 
 - Other programs. The vault lock keeps other nimvault commands out and
   nothing else. A command signs the files it wrote, as they are on disk when
@@ -231,6 +232,11 @@ What it does not change
   Someone who can write there can remove them. When the directory cannot be
   written, a command warns and the checkout keeps no new checkpoint, so a log
   that goes back later can pass.
+
+- ``log endorse`` lets another trusted key attest to the same checkpoint.
+  It checks the old signatures and covered files. It cannot tell whether
+  a writer was compromised or whether a key holder approved the contents.
+  Check the root and the signer before endorsing.
 
 - ``log accept``, ``log repin`` and ``log init --reset`` take the present state as
   right. ``log accept`` signs what is on disk without judging it, and

@@ -1,6 +1,7 @@
 nimTitle	vaultrepo	nimvault/vaultrepo.html	module nimvault/vaultrepo		0
 nim	PointerFile	nimvault/vaultrepo.html#PointerFile	const PointerFile		26
-nim	gitRoot	nimvault/vaultrepo.html#gitRoot	proc gitRoot(): string		28
-nim	readPointer	nimvault/vaultrepo.html#readPointer,string	proc readPointer(dir: string): string		47
-nim	resolveVaultRepo	nimvault/vaultrepo.html#resolveVaultRepo,string	proc resolveVaultRepo(cliVault = ""): string		91
-nim	warnIfRootIsAmbiguous	nimvault/vaultrepo.html#warnIfRootIsAmbiguous,string,string	proc warnIfRootIsAmbiguous(vaultRepo, configuredRoot: string)		151
+nim	gitCapture	nimvault/vaultrepo.html#gitCapture,string,seq[string]	proc gitCapture(repo: string; args: seq[string]; there = false): tuple[outp: string,\n    code: int]		28
+nim	gitRoot	nimvault/vaultrepo.html#gitRoot	proc gitRoot(): string		49
+nim	readPointer	nimvault/vaultrepo.html#readPointer,string	proc readPointer(dir: string): string		68
+nim	resolveVaultRepo	nimvault/vaultrepo.html#resolveVaultRepo,string	proc resolveVaultRepo(cliVault = ""): string		112
+nim	warnIfRootIsAmbiguous	nimvault/vaultrepo.html#warnIfRootIsAmbiguous,string,string	proc warnIfRootIsAmbiguous(vaultRepo, configuredRoot: string)		172

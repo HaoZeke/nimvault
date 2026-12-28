@@ -669,7 +669,9 @@ messages.
 
 .. code:: text
 
-    nimvault log [status [--json] | init [--reset] | accept [PATH...] | export --dir DIR [--writer ID] | repin] [--recipient KEY] [--vault DIR] [--noninteractive]
+    nimvault log [status [--json] | init [--reset] | accept [PATH...] |
+                  endorse --writer ID | export --dir DIR [--writer ID] | repin]
+                 [--recipient KEY] [--vault DIR] [--noninteractive]
 
 The signed, append-only log of the files under ``.vault/``. A vault has one
 once ``nimvault log init`` has run. The
@@ -678,11 +680,11 @@ once ``nimvault log init`` has run. The
 
 The log speaks for the records, the payloads, the manifest, the key files and
 their signatures. A command that writes or removes such files appends one leaf
-for each to this checkout's own log and signs a checkpoint with the vault's
+for each to this branch's own log and signs a checkpoint with the vault's
 signer. Commands that read sign nothing. Every command but ``init``, ``hook`` and
 ``who PATH`` checks the log first, and ends with exit code 2 when:
 
-- A log does not verify, got shorter, changed a leaf this checkout has seen, or
+- A log does not verify, got shorter, changed a leaf this branch has seen, or
   is gone
 
 - A record, a signature, the manifest or a key file is changed, missing,
@@ -749,22 +751,31 @@ before it could log what it wrote, and after a write by a version without log
 support. It signs what is on disk and does not judge it, so read ``log status``
 first. It does not help against a log that does not verify or went back.
 
-2.19.4 ``log export``
+2.19.4 ``log endorse``
+^^^^^^^^^^^^^^^^^^^^^^
+
+Sign a verified checkpoint with the current key. Supply the 16-digit
+hex writer ID from ``nimvault log`` with ``--writer ID``. Keep both
+verification keys configured until the endorsement succeeds. Gpg
+adds a signature. SSH replaces the signature for the same principal.
+The signed text and the leaves stay intact. The command refuses a
+digest-only signer and any mismatch between the log and the files.
+See the `vault log guide <../howto/vault-log.html>`_ for the order of rotation.
+
+2.19.5 ``log export``
 ^^^^^^^^^^^^^^^^^^^^^
 
 With ``--dir DIR``, write each log as a tile tree under ``DIR/<writer>/`` in the
 layout of `c2sp.org/tlog-tiles <https://c2sp.org/tlog-tiles>`_, and print
 the directories. ``--writer ID`` exports that log alone.
 
-2.19.5 ``log repin``
+2.19.6 ``log repin``
 ^^^^^^^^^^^^^^^^^^^^
 
-Take the logs and ``.vault/config`` as they are for what this checkout compares
-with from then on. The logs have to verify first. Needed after another checkout
-ran ``log init --reset``, after a change to the config that you know is right,
-after the log was removed on purpose, after the vault was put back to an
-earlier state on purpose, and before a write on a branch whose log is shorter
-or different from the one this checkout remembers.
+Verify the logs with the current settings and replace the baseline
+for this branch. Check the change independently first. Repinning
+can accept a new epoch, a change of signer, a deliberate rollback
+or a removed log. A normal branch switch needs no repin.
 
 3 Where the vault lives
 -----------------------

@@ -404,7 +404,7 @@ after its entry, and one under another name does not count.</p>
 <p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span></code> starts the <a class="reference external" href="../reference/log.html">vault log</a>. From
 then on each write appends one leaf per changed file, and a checkpoint signs
 the root of all leaves. The latest leaf of a path says what the file must
-hash to, and each checkout remembers the last checkpoint it verified.</p>
+hash to. Each branch remembers its last verified checkpoints.</p>
 <div class="table-wrapper docutils container">
 <table class="docutils align-default">
 <thead>
@@ -473,10 +473,11 @@ key file that no leaf names stops a command, and <code class="docutils literal n
 that none names.</p></li>
 <li><p>A writer with no secret key. <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> and <code class="docutils literal notranslate"><span class="pre">seal</span></code> compare
 <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> there and no file. <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> compares the files.</p></li>
-<li><p>Branches. A checkout is one writer whatever branch it is on, and what it
-remembers does not follow the branch. A switch to a commit with a shorter
-log is refused like a rollback. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> accepts it, and would accept a
-rollback in the same way.</p></li>
+<li><p>Branches. Rollback detection starts with the first verified log
+on each branch. A new name can present an older signed history.
+Trust settings must match a configuration this checkout has
+verified, or the reader must repin explicitly. A repin can also
+accept a rollback. All detached commits share one history.</p></li>
 <li><p>Other programs. The vault lock keeps other nimvault commands out and
 nothing else. A command signs the files it wrote, as they are on disk when
 it ends. What another program puts in one of them before that is signed with
@@ -494,6 +495,10 @@ directory.
 Someone who can write there can remove them. When the directory cannot be
 written, a command warns and the checkout keeps no new checkpoint, so a log
 that goes back later can pass.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">endorse</span></code> lets another trusted key attest to the same checkpoint.
+It checks the old signatures and covered files. It cannot tell whether
+a writer was compromised or whether a key holder approved the contents.
+Check the root and the signer before endorsing.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> take the present state as
 right. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs what is on disk without judging it, and
 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> gives up the rollback check for one step. Each is a decision

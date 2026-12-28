@@ -1,0 +1,7 @@
+nimTitle	logstate	nimvault/logstate.html	module nimvault/logstate		0
+nim	LogHome	nimvault/logstate.html#LogHome	object LogHome		11
+nim	histories	nimvault/logstate.html#histories.i,string	iterator histories(base: string): string		58
+nim	logHome	nimvault/logstate.html#logHome,string	proc logHome(repo: string): LogHome		69
+nim	requireCurrent	nimvault/logstate.html#requireCurrent,LogHome,string	proc requireCurrent(home: LogHome; repo: string)		109
+nim	writeState	nimvault/logstate.html#writeState,LogHome,string,string	proc writeState(home: LogHome; name, content: string): bool		114
+nim	bindVerified	nimvault/logstate.html#bindVerified,LogHome	proc bindVerified(home: LogHome; mustWrite = false)		126

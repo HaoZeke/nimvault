@@ -317,10 +317,13 @@ refused, because a reader sees the first and the program would use the last:</p>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">recipient</span></code></dt><dd><p>GPG key ID for encryption (required).</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">root</span></code></dt><dd><p>Base directory for path resolution. When set to <code class="docutils literal notranslate"><span class="pre">repo</span></code>, paths are
-stored relative to the repository root. When set to a relative path, it is
-resolved against the repository root. When absent, paths use <code class="docutils literal notranslate"><span class="pre">~/</span></code> prefix for
-portability.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">root</span></code></dt><dd><p>Set this to <code class="docutils literal notranslate"><span class="pre">repo</span></code> to store paths relative to the repository
+root. A relative value names a directory under that root. Without this
+setting, new entries under the home directory use the <code class="docutils literal notranslate"><span class="pre">~/</span></code> prefix.
+For a vault that also holds bare relative names, run commands from the
+directory those names refer to. For example, <code class="docutils literal notranslate"><span class="pre">get</span> <span class="pre">parts/key</span></code> and
+<code class="docutils literal notranslate"><span class="pre">unseal</span> <span class="pre">parts/key</span></code> both use the current directory for <code class="docutils literal notranslate"><span class="pre">parts/key</span></code>.
+A name beginning with <code class="docutils literal notranslate"><span class="pre">~/</span></code> still refers to the home directory.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">wrap</span></code></dt><dd><p>Repeatable. <code class="docutils literal notranslate"><span class="pre">&lt;glob&gt;:&lt;recipient&gt;[,&lt;recipient&gt;...]</span></code> – which
 recipients may open the entries matching a path pattern. See below.</p>
@@ -418,9 +421,10 @@ keeps the data keys it has seen, so it still opens every payload that was there
 before. <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> encrypts the payloads again under new data keys.</p>
 <p>If the vault has a <a class="reference external" href="log.html">vault log</a>, follow the
 <a class="reference external" href="../howto/vault-log.html">signer rotation procedure</a> before dropping a verification key.
-Keep both keys through the first rotation, check the records and reset
-the log under the key that stays. Only then remove the old key, review
-the settings and repin. Use <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> for the final rotation
+Keep both keys through the first rotation. Check the records and
+endorse each checkpoint that needs the retiring key. You can also
+start a new epoch with the key that stays. Only then remove the old
+key, review the settings and repin. Use <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> for the final rotation
 when the old recipient must lose access to new ciphertext.</p>
 <p>Without a log, the order is</p>
 <ol class="arabic simple">

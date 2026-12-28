@@ -171,7 +171,8 @@ data-aria-dark="Switch to auto color mode">
 <li><a class="reference internal" href="#a-command-that-fails-or-is-stopped">8.2 A command that fails or is stopped</a></li>
 <li><a class="reference internal" href="#how-the-log-is-written">8.3 How the log is written</a></li>
 <li><a class="reference internal" href="#accepting-files">8.4 Accepting files</a></li>
-<li><a class="reference internal" href="#starting-a-log">8.5 Starting a log</a></li>
+<li><a class="reference internal" href="#endorsing-a-checkpoint">8.5 Endorsing a checkpoint</a></li>
+<li><a class="reference internal" href="#starting-a-log">8.6 Starting a log</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#tile-export">9 Tile export</a></li>
@@ -266,47 +267,48 @@ data-aria-dark="Switch to auto color mode">
   </div>
 </div><article class="yue dark-code" role="main">
           <section id="vault-log-format">
-<h1><a class="toc-backref" href="#id3" role="doc-backlink">Vault Log Format</a><a class="headerlink" href="#vault-log-format" title="Link to this heading">¶</a></h1>
+<h1><a class="toc-backref" href="#id2" role="doc-backlink">Vault Log Format</a><a class="headerlink" href="#vault-log-format" title="Link to this heading">¶</a></h1>
 <nav class="contents" id="contents">
 <p class="topic-title">Contents</p>
 <ul class="simple">
-<li><p><a class="reference internal" href="#vault-log-format" id="id3">Vault Log Format</a></p>
+<li><p><a class="reference internal" href="#vault-log-format" id="id2">Vault Log Format</a></p>
 <ul>
-<li><p><a class="reference internal" href="#overview" id="id4">1 Overview</a></p></li>
-<li><p><a class="reference internal" href="#directory-layout" id="id5">2 Directory layout</a></p></li>
-<li><p><a class="reference internal" href="#leaf" id="id6">3 Leaf</a></p>
+<li><p><a class="reference internal" href="#overview" id="id3">1 Overview</a></p></li>
+<li><p><a class="reference internal" href="#directory-layout" id="id4">2 Directory layout</a></p></li>
+<li><p><a class="reference internal" href="#leaf" id="id5">3 Leaf</a></p>
 <ul>
-<li><p><a class="reference internal" href="#files-the-log-covers" id="id7">3.1 Files the log covers</a></p></li>
-<li><p><a class="reference internal" href="#symbolic-links" id="id8">3.2 Symbolic links</a></p></li>
-<li><p><a class="reference internal" href="#order" id="id9">3.3 Order</a></p></li>
+<li><p><a class="reference internal" href="#files-the-log-covers" id="id6">3.1 Files the log covers</a></p></li>
+<li><p><a class="reference internal" href="#symbolic-links" id="id7">3.2 Symbolic links</a></p></li>
+<li><p><a class="reference internal" href="#order" id="id8">3.3 Order</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#tree" id="id10">4 Tree</a></p></li>
-<li><p><a class="reference internal" href="#checkpoint" id="id11">5 Checkpoint</a></p>
+<li><p><a class="reference internal" href="#tree" id="id9">4 Tree</a></p></li>
+<li><p><a class="reference internal" href="#checkpoint" id="id10">5 Checkpoint</a></p>
 <ul>
-<li><p><a class="reference internal" href="#signature-line" id="id12">5.1 Signature line</a></p></li>
+<li><p><a class="reference internal" href="#signature-line" id="id11">5.1 Signature line</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#local-state" id="id13">6 Local state</a></p>
+<li><p><a class="reference internal" href="#local-state" id="id12">6 Local state</a></p>
 <ul>
-<li><p><a class="reference internal" href="#a-state-directory-that-cannot-be-written" id="id14">6.1 A state directory that cannot be written</a></p></li>
+<li><p><a class="reference internal" href="#a-state-directory-that-cannot-be-written" id="id13">6.1 A state directory that cannot be written</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#verification" id="id15">7 Verification</a></p>
+<li><p><a class="reference internal" href="#verification" id="id14">7 Verification</a></p>
 <ul>
-<li><p><a class="reference internal" href="#what-is-checked" id="id16">7.1 What is checked</a></p></li>
-<li><p><a class="reference internal" href="#files-against-the-log" id="id17">7.2 Files against the log</a></p></li>
-<li><p><a class="reference internal" href="#which-commands" id="id18">7.3 Which commands</a></p></li>
-<li><p><a class="reference internal" href="#a-writer-with-no-secret-key" id="id19">7.4 A writer with no secret key</a></p></li>
+<li><p><a class="reference internal" href="#what-is-checked" id="id15">7.1 What is checked</a></p></li>
+<li><p><a class="reference internal" href="#files-against-the-log" id="id16">7.2 Files against the log</a></p></li>
+<li><p><a class="reference internal" href="#which-commands" id="id17">7.3 Which commands</a></p></li>
+<li><p><a class="reference internal" href="#a-writer-with-no-secret-key" id="id18">7.4 A writer with no secret key</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#appending" id="id20">8 Appending</a></p>
+<li><p><a class="reference internal" href="#appending" id="id19">8 Appending</a></p>
 <ul>
-<li><p><a class="reference internal" href="#what-a-command-signs" id="id21">8.1 What a command signs</a></p></li>
-<li><p><a class="reference internal" href="#a-command-that-fails-or-is-stopped" id="id22">8.2 A command that fails or is stopped</a></p></li>
-<li><p><a class="reference internal" href="#how-the-log-is-written" id="id23">8.3 How the log is written</a></p></li>
-<li><p><a class="reference internal" href="#accepting-files" id="id24">8.4 Accepting files</a></p></li>
-<li><p><a class="reference internal" href="#starting-a-log" id="id25">8.5 Starting a log</a></p></li>
+<li><p><a class="reference internal" href="#what-a-command-signs" id="id20">8.1 What a command signs</a></p></li>
+<li><p><a class="reference internal" href="#a-command-that-fails-or-is-stopped" id="id21">8.2 A command that fails or is stopped</a></p></li>
+<li><p><a class="reference internal" href="#how-the-log-is-written" id="id22">8.3 How the log is written</a></p></li>
+<li><p><a class="reference internal" href="#accepting-files" id="id23">8.4 Accepting files</a></p></li>
+<li><p><a class="reference internal" href="#endorsing-a-checkpoint" id="id24">8.5 Endorsing a checkpoint</a></p></li>
+<li><p><a class="reference internal" href="#starting-a-log" id="id25">8.6 Starting a log</a></p></li>
 </ul>
 </li>
 <li><p><a class="reference internal" href="#tile-export" id="id26">9 Tile export</a></p></li>
@@ -317,7 +319,7 @@ data-aria-dark="Switch to auto color mode">
 </ul>
 </nav>
 <section id="overview">
-<h2><a class="toc-backref" href="#id4" role="doc-backlink">1 Overview</a><a class="headerlink" href="#overview" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id3" role="doc-backlink">1 Overview</a><a class="headerlink" href="#overview" title="Link to this heading">¶</a></h2>
 <p>The vault log is an optional, signed, append-only record of the encrypted
 files the vault uses. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span></code> creates it. A checkout that has
 never seen a log behaves as the <a class="reference external" href="manifest.html">manifest reference</a> describes.
@@ -330,17 +332,17 @@ back, drops an entry whole, or restores an entry that was removed still
 verifies.</p>
 <p>Each writer appends leaves for its own changes and signs a checkpoint
 over their Merkle tree root. The latest leaf for a path describes a
-deletion or the hash of a file. Each checkout remembers the epoch,
-the settings and the last verified checkpoint of each writer. A shorter
+deletion or the hash of a file. Each branch remembers the epoch,
+settings and last verified checkpoint of each writer. A shorter
 log or a changed prefix stops a load. A public-key writer can leave
 unsigned append fragments and their payloads.</p>
 <p>The leaves name files and hashes and nothing else: no entry path and no
 plaintext digest.</p>
 </section>
 <section id="directory-layout">
-<h2><a class="toc-backref" href="#id5" role="doc-backlink">2 Directory layout</a><a class="headerlink" href="#directory-layout" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id4" role="doc-backlink">2 Directory layout</a><a class="headerlink" href="#directory-layout" title="Link to this heading">¶</a></h2>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">.vault/log/
-</span><span data-line="2">  &lt;writer&gt;/              # one directory per checkout that writes
+</span><span data-line="2">  &lt;writer&gt;/              # one directory per writer
 </span><span data-line="3">    seg/000000           # leaves 0 to 255
 </span><span data-line="4">    seg/000001           # leaves 256 to 511
 </span><span data-line="5">    tail                 # the leaves after the last full segment
@@ -348,8 +350,8 @@ plaintext digest.</p>
 </span></pre></div>
 </div>
 <dl class="simple">
-<dt><code class="docutils literal notranslate"><span class="pre">&lt;writer&gt;</span></code></dt><dd><p>16 lower-case hex digits, the writer id of one checkout. A
-directory with any other name is not read as a log.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">&lt;writer&gt;</span></code></dt><dd><p>The writer ID is 16 lower-case hex digits. A
+directory with any other name is ignored.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">seg/&lt;n&gt;</span></code></dt><dd><p>Exactly 256 leaves, one per line. <code class="docutils literal notranslate"><span class="pre">&lt;n&gt;</span></code> is six decimal digits
 and the numbers are consecutive from <code class="docutils literal notranslate"><span class="pre">000000</span></code>. An append leaves a segment
@@ -362,11 +364,9 @@ divides by 256.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">checkpoint</span></code></dt><dd><p>The size and root of the tree, signed. See below.</p>
 </dd>
 </dl>
-<p>There is one log per writer, and a writer appends only to its own. Two
-checkouts that both write therefore never touch the same log file, and each
-log only grows. A checkout is one writer whatever branch it is on, so two
-branches that both write from one checkout give that writer two histories.
-See Limits below.</p>
+<p>A writer appends only to its own log. The writer ID belongs to a
+branch in a checkout. Another branch, worktree or machine writes
+a separate log. A merge keeps the logs of both writers.</p>
 <p>A leaf file that is not empty ends in a newline. A segment with another
 count, a gap in the numbering, any other regular file in <code class="docutils literal notranslate"><span class="pre">seg/</span></code> but a <code class="docutils literal notranslate"><span class="pre">.tmp</span></code>
 one, or a tail of 256 leaves or more is refused. Every log file is a regular
@@ -376,7 +376,7 @@ A reader skips them and the writer’s next append replaces them. They are what
 a crash between writing the leaves and writing the checkpoint leaves behind.</p>
 </section>
 <section id="leaf">
-<h2><a class="toc-backref" href="#id6" role="doc-backlink">3 Leaf</a><a class="headerlink" href="#leaf" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id5" role="doc-backlink">3 Leaf</a><a class="headerlink" href="#leaf" title="Link to this heading">¶</a></h2>
 <p>A leaf is one line of text:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">1 &lt;clock&gt; &lt;time&gt; put &lt;sha256&gt; &lt;path&gt;
 </span><span data-line="2">1 &lt;clock&gt; &lt;time&gt; del - &lt;path&gt;
@@ -410,7 +410,7 @@ and exits with code 1.</p>
 </span></pre></div>
 </div>
 <section id="files-the-log-covers">
-<h3><a class="toc-backref" href="#id7" role="doc-backlink">3.1 Files the log covers</a><a class="headerlink" href="#files-the-log-covers" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id6" role="doc-backlink">3.1 Files the log covers</a><a class="headerlink" href="#files-the-log-covers" title="Link to this heading">¶</a></h3>
 <p>The log covers the encrypted files the vault reads, with extension
 <code class="docutils literal notranslate"><span class="pre">.gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">.age</span></code>, and the corresponding <code class="docutils literal notranslate"><span class="pre">.sig</span></code> files.</p>
 <ul class="simple">
@@ -428,7 +428,7 @@ the log and stops a command like any other such file, and <code class="docutils 
 cannot sign it: remove or rename the file.</p>
 </section>
 <section id="symbolic-links">
-<h3><a class="toc-backref" href="#id8" role="doc-backlink">3.2 Symbolic links</a><a class="headerlink" href="#symbolic-links" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id7" role="doc-backlink">3.2 Symbolic links</a><a class="headerlink" href="#symbolic-links" title="Link to this heading">¶</a></h3>
 <p>A symbolic link to a file is covered as well, and is never equal to a leaf,
 whatever it points at. The commands that read a payload follow a link, so the
 log does not take one for an absent file:</p>
@@ -461,7 +461,7 @@ exit code 1 when <code class="docutils literal notranslate"><span class="pre">.v
 </div>
 </section>
 <section id="order">
-<h3><a class="toc-backref" href="#id9" role="doc-backlink">3.3 Order</a><a class="headerlink" href="#order" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id8" role="doc-backlink">3.3 Order</a><a class="headerlink" href="#order" title="Link to this heading">¶</a></h3>
 <p>The clock is a Lamport clock (Lamport, CACM 1978,
 <a class="reference external" href="https://doi.org/10.1145/359545.359563">doi:10.1145/359545.359563</a>). A
 command stamps all its leaves with one more than the highest clock it
@@ -476,7 +476,7 @@ file.</p>
 </section>
 </section>
 <section id="tree">
-<h2><a class="toc-backref" href="#id10" role="doc-backlink">4 Tree</a><a class="headerlink" href="#tree" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id9" role="doc-backlink">4 Tree</a><a class="headerlink" href="#tree" title="Link to this heading">¶</a></h2>
 <p>The tree is the Merkle tree of RFC 9162 section 2.1
 (<a class="reference external" href="https://doi.org/10.17487/RFC9162">doi:10.17487/RFC9162</a>):</p>
 <dl class="simple">
@@ -497,7 +497,7 @@ every earlier root reachable. This is the same tree RFC 6962 defines, which
 is the one the C2SP documents name.</p>
 </section>
 <section id="checkpoint">
-<h2><a class="toc-backref" href="#id11" role="doc-backlink">5 Checkpoint</a><a class="headerlink" href="#checkpoint" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id10" role="doc-backlink">5 Checkpoint</a><a class="headerlink" href="#checkpoint" title="Link to this heading">¶</a></h2>
 <p>The <code class="docutils literal notranslate"><span class="pre">checkpoint</span></code> file is a checkpoint
 (<a class="reference external" href="https://c2sp.org/tlog-checkpoint">c2sp.org/tlog-checkpoint</a>) carried in a
 signed note (<a class="reference external" href="https://c2sp.org/signed-note">c2sp.org/signed-note</a>). The
@@ -521,8 +521,8 @@ same bytes is refused.</p>
 </dd>
 </dl>
 <p>nimvault writes no extension line and refuses a checkpoint that has one.</p>
-<p>The signed note is the text, an empty line, and the signature lines. nimvault
-writes one:</p>
+<p>The note contains the text, an empty line and the signature lines.
+An append writes one signature line. A later endorsement can add one.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">&lt;U+2014&gt; nimvault.invalid/log/&lt;epoch&gt;/&lt;writer&gt; &lt;base64(key id || signature)&gt;
 </span></pre></div>
 </div>
@@ -538,7 +538,7 @@ character or a space of any script</p></li>
 </ul>
 <p>The origin in the checkpoint text follows the same rule as a name.</p>
 <section id="signature-line">
-<h3><a class="toc-backref" href="#id12" role="doc-backlink">5.1 Signature line</a><a class="headerlink" href="#signature-line" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id11" role="doc-backlink">5.1 Signature line</a><a class="headerlink" href="#signature-line" title="Link to this heading">¶</a></h3>
 <p>The signed-note format assigns one type byte to each signature algorithm it
 specifies, and keeps <code class="docutils literal notranslate"><span class="pre">0xff</span></code> for types it does not assign, followed by a longer
 identifier. The log’s signatures are of that kind. The key id is the first
@@ -594,7 +594,8 @@ one the config yields:</p>
 signed-note format asks for a line from an unknown key. At least one line
 must count, and at most four may. Every line that counts must verify:</p>
 <dl class="simple">
-<dt><code class="docutils literal notranslate"><span class="pre">gpg</span></code></dt><dd><p>a good signature whose primary key is one the config names</p>
+<dt><code class="docutils literal notranslate"><span class="pre">gpg</span></code></dt><dd><p>a good signature whose primary key the config names and
+whose fingerprint yields the key ID on that line</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">ssh</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">ssh-keygen</span> <span class="pre">-Y</span> <span class="pre">verify</span></code> against <code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code> for
 <code class="docutils literal notranslate"><span class="pre">signer_identity</span></code></p>
@@ -619,30 +620,39 @@ sign the checkpoint of any writer directory.</p>
 </section>
 </section>
 <section id="local-state">
-<h2><a class="toc-backref" href="#id13" role="doc-backlink">6 Local state</a><a class="headerlink" href="#local-state" title="Link to this heading">¶</a></h2>
-<p>Each checkout keeps two files outside the repository in a directory of
-mode 0700.</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">&lt;state&gt;/&lt;checkout&gt;/writer     # this checkout&#39;s writer id
-</span><span data-line="2">&lt;state&gt;/&lt;checkout&gt;/pins       # epoch, settings and verified checkpoints
+<h2><a class="toc-backref" href="#id12" role="doc-backlink">6 Local state</a><a class="headerlink" href="#local-state" title="Link to this heading">¶</a></h2>
+<p>Each branch has a private directory outside the vault. The directory
+has mode 0700. It holds up to two files.</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">&lt;state&gt;/&lt;checkout&gt;/&lt;ref&gt;/writer
+</span><span data-line="2">&lt;state&gt;/&lt;checkout&gt;/&lt;ref&gt;/pins
 </span></pre></div>
 </div>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">&lt;state&gt;</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">$NIMVAULT_STATE_DIR</span></code>, else <code class="docutils literal notranslate"><span class="pre">$XDG_STATE_HOME/nimvault</span></code>, else
 <code class="docutils literal notranslate"><span class="pre">~/.local/state/nimvault</span></code>.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">&lt;checkout&gt;</span></code></dt><dd><p>The first 16 hex digits of the SHA-256 of the real path of
-the vault repository, the directory that holds <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>. The vault lock is
-keyed the same way.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">&lt;checkout&gt;</span></code></dt><dd><p>The first 16 hex digits of the vault lock key.
+On Unix the key hashes the real path. On Windows it hashes the
+volume and file index of the directory.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">writer</span></code></dt><dd><p>16 hex digits from 8 random bytes, written when the checkout
-first appends.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">&lt;ref&gt;</span></code></dt><dd><p>The full SHA-256 digest in lower-case hex of the Git
+ref, such as <code class="docutils literal notranslate"><span class="pre">refs/heads/release/one</span></code>, without a newline. For a
+detached checkout the input is <code class="docutils literal notranslate"><span class="pre">HEAD</span></code>. A vault outside Git omits
+this directory.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">writer</span></code></dt><dd><p>16 hex digits from 8 random bytes on the first write.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">pins</span></code></dt><dd><p>The verified epoch, the settings that affect trust, and the
 size and root of each writer’s log. A successful load or append updates
 the file. A failed load leaves it alone.</p>
 </dd>
 </dl>
-<p>The file has these lines, one per setting and one per verified writer.</p>
+<p>Checkout-wide pins from an upgrade still apply until a successful
+verification binds them to a ref. A file named <code class="docutils literal notranslate"><span class="pre">branch</span></code> beside those
+pins holds its digest and a newline. That ref continues to use the
+original <code class="docutils literal notranslate"><span class="pre">writer</span></code> and <code class="docutils literal notranslate"><span class="pre">pins</span></code> paths. Other refs use their own
+directories. A damaged binding stops the command.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">pins</span></code> file has a line for each setting and verified writer.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">epoch &lt;id&gt;
 </span><span data-line="2">config &lt;name&gt; &lt;digest&gt;
 </span><span data-line="3">&lt;writer&gt; &lt;size&gt; &lt;base64 root&gt;
@@ -653,14 +663,14 @@ The settings include the backend, recipient, wrap rules, identity, signer,
 allowed signers, signer identity and root. For SSH the allowed signers
 include the file contents through their digest, or the fact that the file
 is missing. The private signing key path stays local.</p>
-<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> checks the logs with the current settings before
-taking them as its baseline. It can accept a removed log. Within the same
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> verifies the logs under the current settings.
+It replaces this branch’s baseline and can accept a removed log. In the same
 epoch, if this writer’s history is missing or has a different prefix, its
 next append uses a new writer id. Otherwise it keeps the id.</p>
 <p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> replaces the pins with those of its new epoch.
 <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">init</span></code> clears stale pins at a path with no ciphertext or log.</p>
 <section id="a-state-directory-that-cannot-be-written">
-<h3><a class="toc-backref" href="#id14" role="doc-backlink">6.1 A state directory that cannot be written</a><a class="headerlink" href="#a-state-directory-that-cannot-be-written" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id13" role="doc-backlink">6.1 A state directory that cannot be written</a><a class="headerlink" href="#a-state-directory-that-cannot-be-written" title="Link to this heading">¶</a></h3>
 <p>With a home that is read-only, for example, a checkout still verifies every
 log. It compares them with the pins that are already there and keeps no new
 one. With no pins it accepts every log that verifies, an older one included.
@@ -679,9 +689,9 @@ the files with <code class="docutils literal notranslate"><span class="pre">nimv
 </section>
 </section>
 <section id="verification">
-<h2><a class="toc-backref" href="#id15" role="doc-backlink">7 Verification</a><a class="headerlink" href="#verification" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id14" role="doc-backlink">7 Verification</a><a class="headerlink" href="#verification" title="Link to this heading">¶</a></h2>
 <section id="what-is-checked">
-<h3><a class="toc-backref" href="#id16" role="doc-backlink">7.1 What is checked</a><a class="headerlink" href="#what-is-checked" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id15" role="doc-backlink">7.1 What is checked</a><a class="headerlink" href="#what-is-checked" title="Link to this heading">¶</a></h3>
 <p>The checkout compares trust settings with its pins before it loads the
 writers. A changed setting stops the load. For each writer it checks the
 following.</p>
@@ -693,7 +703,7 @@ pin can be an interrupted first append. It contributes no leaves.</p></li>
 <li><p>The leaf files have the layout above, and at least as many leaves are on
 disk as the checkpoint signs.</p></li>
 <li><p>Those leaves hash to the signed root.</p></li>
-<li><p>If the checkout has a pin for this log, the log is not shorter than the
+<li><p>If this branch has a pin for the log, the log is at least as long as the
 pin, and the root over the pinned number of leaves equals the pinned root.</p></li>
 <li><p>The signature verifies. This step is skipped when the checkpoint equals
 the pin: the root commits to every leaf, so it is the text whose signature
@@ -701,9 +711,8 @@ this checkout has already checked, or has made itself.</p></li>
 <li><p>Each signed leaf parses. A malformed leaf might hide a removal, so a
 reader cannot silently pass over it.</p></li>
 </ol>
-<p>Across the directory, every log this checkout has a pin for must still be
-there. A checkout that holds pins refuses a vault whose <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> is
-gone.</p>
+<p>Every log for which this branch has a pin must still be there.
+When a branch has pins, a missing <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> stops the command.</p>
 <p>Each failure ends the command with exit code 2. Where the cause can be
 intended, the message names <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code>:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: vault log &lt;writer&gt; went back from &lt;n&gt; leaves to &lt;m&gt;.
@@ -718,7 +727,7 @@ intended, the message names <code class="docutils literal notranslate"><span cla
 </div>
 </section>
 <section id="files-against-the-log">
-<h3><a class="toc-backref" href="#id17" role="doc-backlink">7.2 Files against the log</a><a class="headerlink" href="#files-against-the-log" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id16" role="doc-backlink">7.2 Files against the log</a><a class="headerlink" href="#files-against-the-log" title="Link to this heading">¶</a></h3>
 <p>After the logs verify, a path that does not match the log falls into one of
 five groups:</p>
 <dl class="simple">
@@ -795,7 +804,7 @@ the problems of <code class="docutils literal notranslate"><span class="pre">nim
 </div>
 </section>
 <section id="which-commands">
-<h3><a class="toc-backref" href="#id18" role="doc-backlink">7.3 Which commands</a><a class="headerlink" href="#which-commands" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id17" role="doc-backlink">7.3 Which commands</a><a class="headerlink" href="#which-commands" title="Link to this heading">¶</a></h3>
 <div class="table-wrapper docutils container">
 <table class="docutils align-default">
 <thead>
@@ -821,15 +830,19 @@ the problems of <code class="docutils literal notranslate"><span class="pre">nim
 <td><p>yes</p></td>
 <td><p>reports it and exits 2</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">endorse</span></code></p></td>
+<td><p>yes, including pinned signatures</p></td>
+<td><p>stops</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code></p></td>
 <td><p>yes</p></td>
 <td><p>goes on</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code></p></td>
 <td><p>checks for a remembered log, warns on drift with <code class="docutils literal notranslate"><span class="pre">--reset</span></code></p></td>
 <td><p>signs the covered files on disk</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">who</span> <span class="pre">PATH</span></code>, <code class="docutils literal notranslate"><span class="pre">scan</span></code>, <code class="docutils literal notranslate"><span class="pre">init</span></code>, <code class="docutils literal notranslate"><span class="pre">hook</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">who</span> <span class="pre">PATH</span></code>, <code class="docutils literal notranslate"><span class="pre">scan</span></code>, <code class="docutils literal notranslate"><span class="pre">init</span></code>, <code class="docutils literal notranslate"><span class="pre">hook</span></code></p></td>
 <td><p>no</p></td>
 <td><p>goes on</p></td>
 </tr>
@@ -840,7 +853,7 @@ the problems of <code class="docutils literal notranslate"><span class="pre">nim
 compare records and key files before trusting them. They check a payload
 against its signed record when they read it. <code class="docutils literal notranslate"><span class="pre">check</span></code> compares all the
 payloads with the log. A log that cannot be verified stops the guarded
-commands, <code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code>
+commands, <code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">endorse</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">export</span></code>
 and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> as well.</p>
 <p><code class="docutils literal notranslate"><span class="pre">check</span></code> and <code class="docutils literal notranslate"><span class="pre">doctor</span></code> turn a log that does not verify into a reported problem
 and exit 2 like any other inconsistency. With a secret key the rest of the
@@ -865,7 +878,7 @@ waive: the checkpoint carries a digest, and those commands check the log with
 the flag as they do without it.</p>
 </section>
 <section id="a-writer-with-no-secret-key">
-<h3><a class="toc-backref" href="#id19" role="doc-backlink">7.4 A writer with no secret key</a><a class="headerlink" href="#a-writer-with-no-secret-key" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id18" role="doc-backlink">7.4 A writer with no secret key</a><a class="headerlink" href="#a-writer-with-no-secret-key" title="Link to this heading">¶</a></h3>
 <p>A guarded command does not read the log on a machine with no secret key: no
 gpg secret key with <code class="docutils literal notranslate"><span class="pre">backend</span> <span class="pre">=</span> <span class="pre">gpg</span></code>, no <code class="docutils literal notranslate"><span class="pre">identity</span></code> file with <code class="docutils literal notranslate"><span class="pre">backend</span> <span class="pre">=</span> <span class="pre">age</span></code>.
 <code class="docutils literal notranslate"><span class="pre">--public-only</span></code> and <code class="docutils literal notranslate"><span class="pre">NIMVAULT_PUBLIC_ONLY=1</span></code> have the same effect where a key
@@ -884,9 +897,9 @@ without the flag fails there before it reads the log, unless
 </section>
 </section>
 <section id="appending">
-<h2><a class="toc-backref" href="#id20" role="doc-backlink">8 Appending</a><a class="headerlink" href="#appending" title="Link to this heading">¶</a></h2>
+<h2><a class="toc-backref" href="#id19" role="doc-backlink">8 Appending</a><a class="headerlink" href="#appending" title="Link to this heading">¶</a></h2>
 <section id="what-a-command-signs">
-<h3><a class="toc-backref" href="#id21" role="doc-backlink">8.1 What a command signs</a><a class="headerlink" href="#what-a-command-signs" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id20" role="doc-backlink">8.1 What a command signs</a><a class="headerlink" href="#what-a-command-signs" title="Link to this heading">¶</a></h3>
 <p>A guarded command records the paths it writes or removes. When it ends,
 it appends a <code class="docutils literal notranslate"><span class="pre">put</span></code> for each new or changed covered file and a <code class="docutils literal notranslate"><span class="pre">del</span></code> for
 each removed file the log vouched for. A change by another program to
@@ -905,7 +918,7 @@ prints on stderr how many files the log does not have:</p>
 </div>
 </section>
 <section id="a-command-that-fails-or-is-stopped">
-<h3><a class="toc-backref" href="#id22" role="doc-backlink">8.2 A command that fails or is stopped</a><a class="headerlink" href="#a-command-that-fails-or-is-stopped" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id21" role="doc-backlink">8.2 A command that fails or is stopped</a><a class="headerlink" href="#a-command-that-fails-or-is-stopped" title="Link to this heading">¶</a></h3>
 <p>A command that fails still logs the files it wrote, so a file it rewrote does
 not contradict the log afterwards. The command’s own error is the one it
 reports. If the checkpoint cannot be signed at that point, the log stays as
@@ -923,7 +936,7 @@ command. <code class="docutils literal notranslate"><span class="pre">nimvault</
 <a class="reference external" href="../howto/vault-log.html">vault log how-to</a> has the steps.</p>
 </section>
 <section id="how-the-log-is-written">
-<h3><a class="toc-backref" href="#id23" role="doc-backlink">8.3 How the log is written</a><a class="headerlink" href="#how-the-log-is-written" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id22" role="doc-backlink">8.3 How the log is written</a><a class="headerlink" href="#how-the-log-is-written" title="Link to this heading">¶</a></h3>
 <p>The checkpoint is signed before anything is written, so a signer that fails
 leaves the log as it was. The leaves go to disk before the checkpoint that
 counts them, each file through a temporary file and a rename.</p>
@@ -933,7 +946,7 @@ higher numbers behind, and one that stays past a gap in the numbers would
 stop every later load.</p>
 </section>
 <section id="accepting-files">
-<h3><a class="toc-backref" href="#id24" role="doc-backlink">8.4 Accepting files</a><a class="headerlink" href="#accepting-files" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id23" role="doc-backlink">8.4 Accepting files</a><a class="headerlink" href="#accepting-files" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">accept</span></code> appends without a change of its own. It writes a <code class="docutils literal notranslate"><span class="pre">put</span></code>
 with the hash on disk for each file that is changed, removed and back, not in
 the log, or unsigned and not in the log, and a <code class="docutils literal notranslate"><span class="pre">del</span></code> for each missing file.
@@ -958,8 +971,28 @@ way; see Symbolic links above.</p>
 <p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> signs files. It does not help against a log that does not
 verify, went back or is gone: that stops it like any other command.</p>
 </section>
+<section id="endorsing-a-checkpoint">
+<h3><a class="toc-backref" href="#id24" role="doc-backlink">8.5 Endorsing a checkpoint</a><a class="headerlink" href="#endorsing-a-checkpoint" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">endorse</span> <span class="pre">--writer</span> <span class="pre">ID</span></code> signs the exact text of an existing
+checkpoint. It verifies the pins, settings, signatures, leaves and
+covered files, including payloads. A missing writer, a clock gap,
+unsigned trailing leaves or a file outside the signed history stops
+the command. A digest cannot endorse a checkpoint.</p>
+<p>Gpg appends the new signature unless its primary key has signed
+already. The limits on signature lines and note size still apply.
+When the old key leaves the configuration its line becomes an
+unknown signature. The new key still verifies the same text.</p>
+<p>SSH keys for one <code class="docutils literal notranslate"><span class="pre">signer_identity</span></code> share a key ID. Every recognized
+line must verify. The command therefore replaces that identity’s
+lines with one signature made by the configured key. It keeps lines
+with other names and key IDs.</p>
+<p>The writer checks the history again after signing. Only the selected
+checkpoint file changes in the vault. An endorsement adds no leaf and
+changes no root, clock, writer ID or epoch. It grants no access to
+the encrypted files. See the <a class="reference external" href="../howto/vault-log.html">signer rotation procedure</a>.</p>
+</section>
 <section id="starting-a-log">
-<h3><a class="toc-backref" href="#id25" role="doc-backlink">8.5 Starting a log</a><a class="headerlink" href="#starting-a-log" title="Link to this heading">¶</a></h3>
+<h3><a class="toc-backref" href="#id25" role="doc-backlink">8.6 Starting a log</a><a class="headerlink" href="#starting-a-log" title="Link to this heading">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span></code> appends one <code class="docutils literal notranslate"><span class="pre">put</span></code> for each covered file to a log for this
 checkout. It signs the checkpoint before it writes or removes anything under
 <code class="docutils literal notranslate"><span class="pre">.vault/</span></code>, so a signer that fails leaves no <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> and leaves
@@ -974,13 +1007,13 @@ once the log is on disk, and in a vault with a log no command writes it or
 compares a payload with it. One that a version without log support writes
 back gets no leaf, is not a difference from the log, and is not signed by
 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>. <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--write-digests</span></code> lists it with the other files.</p>
-<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> keeps that order in a vault that has logs. It writes this
-checkout’s log anew from the files on disk, and only then removes the
-directories of the other writers and the pins this checkout holds for them.</p>
+<p><code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> keeps that order in a vault that has logs. It writes
+this branch’s log from the files on disk. Only then does it remove
+the other writers’ logs and replace this branch’s pins.</p>
 <p>A reset starts another epoch. The initial leaves have clock 1, regardless
 of the old clocks. Putting back an old writer beside the new log yields
 mixed epochs. Both a load and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code> refuse that combination. A
-checkout with pins also refuses a wholesale change of epoch until repin.</p>
+branch with pins also refuses a wholesale change of epoch until repin.</p>
 <p>A reset does not need the old log to verify. It warns about drift or a
 failed comparison and signs the current files. Check them first.</p>
 <p>The new log can have fewer full segments than the one before it. The other
@@ -1047,24 +1080,20 @@ removed.</p>
 <section id="limits">
 <h2><a class="toc-backref" href="#id28" role="doc-backlink">11 Limits</a><a class="headerlink" href="#limits" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>The first load on a checkout trusts whatever verifies then. A clone that
-has never seen the vault accepts an older, validly signed state of it. The
-pins protect from that load on.</p></li>
-<li><p>The local state is kept per checkout path. A checkout that is moved, or
-cloned again at another path, starts with no pins, and gets a new writer id
-at its next write. A new clone at the same path takes the old state over.</p></li>
+<li><p>On a branch with no pins, the first verified history can be old.
+If this checkout has verified logs, the first load of a log on a
+new branch checks its settings against the known configurations.
+An unseen configuration requires an explicit repin.</p></li>
+<li><p>A new checkout at another path starts with no pins. A branch name
+reused in the same checkout retains the pins for that name.</p></li>
 <li><p>Nobody outside the checkouts remembers a checkpoint. The log has no
 witness.</p></li>
-<li><p>A checkout is one writer whatever branch it is on, and its pins do not
-follow the branch. A switch to a commit whose log is shorter looks like a
-rollback: every command that reads the log fails with <code class="docutils literal notranslate"><span class="pre">went</span> <span class="pre">back</span></code>, until
-the checkout is on the longer log again or <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">repin</span></code> accepts the
-shorter one. At a commit from before the first write of another checkout the
-message is that its log <code class="docutils literal notranslate"><span class="pre">is</span> <span class="pre">gone</span></code>.</p></li>
-<li><p>Two branches that both write from one checkout give that writer two
-histories. Merging them conflicts in <code class="docutils literal notranslate"><span class="pre">log/&lt;writer&gt;/tail</span></code> and
-<code class="docutils literal notranslate"><span class="pre">log/&lt;writer&gt;/checkpoint</span></code>, and no signature covers both. The
-<a class="reference external" href="../howto/vault-log.html">vault log how-to</a> has the steps.</p></li>
+<li><p>All detached commits in a checkout share a single history.
+A shorter log there still looks like a rollback. Renaming a
+branch leaves the pins with its old name.</p></li>
+<li><p>If two histories already forked one writer’s log, a signature
+cannot cover their concatenation. See the
+<a class="reference external" href="../howto/vault-log.html">vault log guide</a> for the merge procedure.</p></li>
 <li><p>The config names the keys that can sign a checkpoint. A checkout
 compares the trust settings with its pins. A new clone has no such
 baseline. Verify the keys and the epoch independently before the first

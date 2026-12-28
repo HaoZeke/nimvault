@@ -193,6 +193,10 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
            allowed: seq[string]; checkPresent = false): string</a></li>
 
 </ul>
+<ul class="simple nested-toc-section">gpgVerifiedSigners
+  <li><a class="reference" href="#gpgVerifiedSigners%2CGpgConfig%2Cstring%2Cstring%2Cstring" title="gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]">gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]</a></li>
+
+</ul>
 <ul class="simple nested-toc-section">gpgVerifyDetached
   <li><a class="reference" href="#gpgVerifyDetached%2CGpgConfig%2Cstring%2Cstring%2Cstring" title="gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)">gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)</a></li>
 
@@ -608,6 +612,22 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 </div>
 
 </div>
+<div id="gpgVerifiedSigners-procs-all">
+  <div id="gpgVerifiedSigners,GpgConfig,string,string,string">
+  <dt><pre><span class="Keyword">proc</span> <a href="#gpgVerifiedSigners%2CGpgConfig%2Cstring%2Cstring%2Cstring"><span class="Identifier">gpgVerifiedSigners</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">sigPath</span><span class="Other">,</span> <span class="Identifier">dataPath</span><span class="Other">,</span> <span class="Identifier">what</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span>
+    <span class="Identifier">string</span><span class="Other">]</span> {.<span><span class="Other pragmadots">...</span></span><span class="pragmawrap"><span class="Identifier">raises</span><span class="Other">:</span> <span class="Other">[</span><span class="Identifier">OSError</span><span class="Other">,</span> <span class="Identifier">IOError</span><span class="Other">,</span> <span class="Identifier">ValueError</span><span class="Other">,</span> <span class="Identifier">NimvaultError</span><span class="Other">]</span><span class="Other">,</span> <span class="Identifier">tags</span><span class="Other">:</span> <span class="Other">[</span>
+    <span class="Identifier">ExecIOEffect</span><span class="Other">,</span> <span class="Identifier">ReadEnvEffect</span><span class="Other">,</span> <span class="Identifier">RootEffect</span><span class="Other">,</span> <span class="Identifier">TimeEffect</span><span class="Other">,</span> <span class="Identifier">WriteIOEffect</span><span class="Other">]</span><span class="Other">,</span>
+              <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
+  <dd>
+    
+    <p>The primary fingerprints that signed the file. A note's four-byte key ID alone cannot say which key signed it.</p>
+<p>The keys are looked up before gpg reads the signature: a signature can carry a key, and a gpg set up to import it would make that key one of an address the config names.</p>
+
+    
+  </dd>
+</div>
+
+</div>
 <div id="gpgVerifyDetached-procs-all">
   <div id="gpgVerifyDetached,GpgConfig,string,string,string">
   <dt><pre><span class="Keyword">proc</span> <a href="#gpgVerifyDetached%2CGpgConfig%2Cstring%2Cstring%2Cstring"><span class="Identifier">gpgVerifyDetached</span></a><span class="Other">(</span><span class="Identifier">cfg</span><span class="Other">:</span> <a href="gpg.html#GpgConfig"><span class="Identifier">GpgConfig</span></a><span class="Other">;</span> <span class="Identifier">sigPath</span><span class="Other">,</span> <span class="Identifier">dataPath</span><span class="Other">,</span> <span class="Identifier">what</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">)</span> {.
@@ -616,9 +636,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
     <span class="Identifier">forbids</span><span class="Other">:</span> <span class="Other">[</span><span class="Other">]</span></span>.}</pre></dt>
   <dd>
     
-    <p>Raise unless <tt class="docutils literal"><span class="pre"><span class="Identifier">sigPath</span></span></tt> is a good signature over <tt class="docutils literal"><span class="pre"><span class="Identifier">dataPath</span></span></tt> from a key <tt class="docutils literal"><span class="pre"><span class="Identifier">cfg</span></span></tt> names. <tt class="docutils literal"><span class="pre"><span class="Identifier">what</span></span></tt> is how the message calls the signed thing.</p>
-<p>The keys are looked up before gpg reads the signature: a signature can carry a key, and a gpg set up to import it would make that key one of an address the config names.</p>
-
+    Require a valid detached signature by a configured key.
     
   </dd>
 </div>
@@ -937,7 +955,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 02:20:23 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 05:00:31 UTC</small>
       </div>
     </div>
   </div>

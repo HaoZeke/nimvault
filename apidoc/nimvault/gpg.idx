@@ -37,9 +37,10 @@ nim	gpgDecryptAttempts	nimvault/gpg.html#gpgDecryptAttempts	const gpgDecryptAtte
 nim	gpgDecrypt	nimvault/gpg.html#gpgDecrypt,GpgConfig,string,string	proc gpgDecrypt(cfg: GpgConfig; inPath, outPath: string; verifySig = false)		681
 nim	gpgDecryptToString	nimvault/gpg.html#gpgDecryptToString,GpgConfig,string,int	proc gpgDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                   checkPresent = false; limit = 0): string		712
 nim	gpgDetachSign	nimvault/gpg.html#gpgDetachSign,GpgConfig,string	proc gpgDetachSign(cfg: GpgConfig; inPath: string): string		740
-nim	gpgVerifyDetached	nimvault/gpg.html#gpgVerifyDetached,GpgConfig,string,string,string	proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)		758
-nim	gpgParallelism	nimvault/gpg.html#gpgParallelism	proc gpgParallelism(): int		780
-nim	sha256sum	nimvault/gpg.html#sha256sum,string	proc sha256sum(path: string): string		810
-nim	vaultDigest	nimvault/gpg.html#vaultDigest,string	proc vaultDigest(path: string): string		817
-nim	sha256sumBytes	nimvault/gpg.html#sha256sumBytes,string	proc sha256sumBytes(data: string): string		822
-nim	trustSettings	nimvault/gpg.html#trustSettings,string	proc trustSettings(repo: string): seq[tuple[name, value: string]]		830
+nim	gpgVerifiedSigners	nimvault/gpg.html#gpgVerifiedSigners,GpgConfig,string,string,string	proc gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]		758
+nim	gpgVerifyDetached	nimvault/gpg.html#gpgVerifyDetached,GpgConfig,string,string,string	proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)		782
+nim	gpgParallelism	nimvault/gpg.html#gpgParallelism	proc gpgParallelism(): int		786
+nim	sha256sum	nimvault/gpg.html#sha256sum,string	proc sha256sum(path: string): string		816
+nim	vaultDigest	nimvault/gpg.html#vaultDigest,string	proc vaultDigest(path: string): string		823
+nim	sha256sumBytes	nimvault/gpg.html#sha256sumBytes,string	proc sha256sumBytes(data: string): string		828
+nim	trustSettings	nimvault/gpg.html#trustSettings,string	proc trustSettings(repo: string): seq[tuple[name, value: string]]		836
