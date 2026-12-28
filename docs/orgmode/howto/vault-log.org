@@ -41,12 +41,12 @@ it and no command compares a payload with it. The log does not cover
 ~.vault/config~ either, so review each change to that file yourself.
 
 The other checkouts need no ~init~. The directory arrives with the next
-pull, and each checkout starts its own log at its first write.
+pull. Each branch starts its own log on the first write.
 
 * Daily use
 
 The commands stay the same. ~seal~, ~add~, ~add-dir~, ~rm~, ~mv~, ~rotate~
-and ~gc~ append one line per file they changed to this checkout's log, and
+and ~gc~ append one line per file they changed to this branch's log, and
 sign a new checkpoint with the vault's signer. That is one more signature
 for each command that changes a file. Commit ~.vault/log/~ with the rest of
 ~.vault/~.
@@ -70,11 +70,11 @@ every file under .vault matches the log
 It exits 0 whatever it lists. ~nimvault check~ is the gate: it exits 2 when
 a file differs from the log, and 1 when a record itself does not verify.
 
-Check the keys and the first checkpoint against a trusted checkout before
-using a new clone. Its first successful read remembers the epoch, the
-settings that govern trust and the checkpoints. A shorter log, a changed
-prefix or a different epoch stops the next read. Even a new clone refuses
-two epochs side by side.
+Check the keys and the first checkpoint against a trusted copy when
+you open a clone or a branch for the first time. A successful read
+records the epoch, trust settings and checkpoints for that branch.
+A shorter log, a changed prefix or a different epoch stops the next
+read on the same branch. Even a new clone refuses two epochs together.
 
 * When a command refuses the vault
 
@@ -185,10 +185,10 @@ logged everything. Run it again.
 
 * After a merge
 
-Two checkouts write to two logs, so a merge does not conflict inside
-~.vault/log/~. That holds for two machines, two clones and two worktrees. Two
-branches that one checkout wrote are another case, see Merge two branches of
-one checkout.
+Each branch has a writer of its own. Two branches can append to
+different logs in one checkout, just as two worktrees can. Keep
+both writer directories when you merge. The section on a forked
+writer below covers branches that already share a writer ID.
 
 A merge in which the two sides changed different entries needs nothing: every
 file still matches the latest line for its path.
@@ -234,20 +234,21 @@ out. The file stops commands until you rename or remove it.
 
 * Switch branches, stash and bisect
 
-What a checkout remembers does not follow the branch. There is one set of
-remembered checkpoints per checkout, so a commit with a shorter log looks
-like a rollback. A command that reads the log refuses it with exit code 2:
+Commit the vault files and their log together before you switch.
+A branch keeps its own checkpoints and writer ID. You can work on
+a branch with a shorter history and return to the longer one without
+repinning either. The lock still covers the whole checkout.
+
+A command refuses a shorter log on the same branch with exit code 2.
 
 #+begin_src text
 FATAL: vault log 3f9c2a71d05be846 went back from 300 leaves to 288.
   This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
 #+end_src
 
-That happens after:
-
-- ~git switch~ to a branch that does not have the latest writes
-- ~git stash~, when ~.vault/~ has writes that are not committed
-- each step of ~git bisect~
+This can happen when you restore an old log on the current branch,
+stash uncommitted vault changes or step backwards during a bisect.
+Detached commits in one checkout share a single set of pins.
 
 A commit from before the first write of another checkout does not have that
 checkout's log, and the message says so:
@@ -287,39 +288,42 @@ Use a new directory for each step of a bisect, because the directory
 remembers the step before. ~git bisect run~ takes exit code 2 for a bad
 commit, so a script that calls nimvault needs this as well.
 
-** Write on a branch with a shorter log
-
-Run ~nimvault log repin~ on that branch first. It forgets the checkpoints of
-every log this checkout remembers and takes the ones on this branch, so look
-at ~git log -- .vault/log/~ before you run it.
+** Start work on another branch
 
 #+begin_src bash
 git switch topic
-nimvault log repin
-# This checkout trusts the vault log as it stands.
-nimvault seal
+nimvault log
+nimvault check
 #+end_src
 
-A switch back to a branch whose log starts with the same lines and is longer
-needs nothing. Once both branches have written, a switch between them ends in
-~went back~ or ~no longer starts with~ and needs ~log repin~ each time, and
-their merge needs the steps of the next section.
+Check the epoch, writer IDs, sizes and roots against a trusted copy.
+A branch you have never opened can still present an old signed log.
+A new branch also needs trust settings this checkout has verified.
+If the settings changed, inspect the change before accepting it with
+~nimvault log repin~. A repin affects only the current branch.
+Changing the name of a branch gives it a new local history.
+Reusing a name brings its pins back.
 
-A worktree avoids all of this. It has a path of its own, so it is a checkout
-with its own writer id and its own remembered checkpoints. What it writes
-goes to a second log, and the two branches merge as two machines do:
+** Carry checkout-wide pins into a branch
 
-#+begin_src bash
-git worktree add ../vault-topic topic
-#+end_src
+On upgrade, start on the branch you last verified. Run
+~nimvault check~ with the same state directory. A successful log
+verification binds the saved checkpoints and writer ID to that
+branch. They stay in place. A shorter or divergent log stops the
+command and leaves the binding open. Return to the branch that
+matches the pins before opening another branch.
 
-* Merge two branches of one checkout
+If the state directory is read-only, the command can verify the
+saved checkpoints but cannot record their branch. Restore write
+access and verify again before switching. Do not run two commands
+against different branches in one checkout at the same time.
 
-When one of two branches wrote from this checkout, a merge takes its log and
-needs nothing. When both wrote, both added lines to the same log,
-~.vault/log/<writer>/~, and git stops the merge with a conflict in its ~tail~
-and ~checkpoint~, and in a segment that both filled. Until that is settled, a
-command that reads the log fails:
+* Merge branches that share a forked writer
+
+Two histories can already contain different writes by the same
+writer. Git can then report a conflict in ~.vault/log/<writer>/tail~,
+~checkpoint~ or a segment that both sides filled. A reader can see
+this error until you resolve it.
 
 #+begin_src text
 FATAL: vault log 3f9c2a71d05be846: the checkpoint is not a signed note
@@ -332,9 +336,9 @@ lines.
 1. Merge, and settle the entries that both branches changed. Take the same
    side for a payload and its record.
 2. Put the log directory back as this branch has it.
-3. Run ~nimvault log~. It lists what the other branch wrote. When it stops
-   with ~went back~ or ~no longer starts with~, the last nimvault command ran
-   on the other branch: run ~nimvault log repin~ and look again.
+3. Run ~nimvault log~. Check the reported changes against the files
+   you chose. If the command reports a rollback or a different prefix,
+   check the saved history before you accept any change of baseline.
 4. Sign the files with ~nimvault log accept~.
 5. Run ~nimvault check~, then commit the merge.
 
@@ -358,9 +362,9 @@ load:
 FATAL: vault log 3f9c2a71d05be846: the leaves do not hash to the signed root
 #+end_src
 
-The lines of the other branch stay in git history and are not in the merged
-log. A checkout that has loaded that branch remembers them, and needs
-~nimvault log repin~ after it pulls the merge.
+The other version of the forked log stays in Git history. A branch
+that pinned that version refuses the merge. Compare both histories
+and check the merged files before you use ~nimvault log repin~ there.
 
 A rebase stops at each commit that wrote the log. ~HEAD~ is then the branch
 you rebase onto, with the commits replayed so far. The same steps apply up to
@@ -448,15 +452,14 @@ warning: cannot write <dir>; this checkout will not notice a vault log that goes
 
 * Move a checkout
 
-The writer id, epoch, settings and checkpoints belong to the real path of
-the checkout. A checkout at a new path, moved or cloned again, starts
-with none of them. Its first command accepts the logs that verify, and its
-first write starts a new log under a new writer id. The log of the old writer
-id stays in the vault and stays valid.
+Each branch keeps its writer ID, epoch, settings and checkpoints in
+the checkout's state directory. A fresh clone at a new path starts
+without them. Its first write creates a new log. It can still verify
+the logs from the old checkout.
 
-To carry the state over, rename its directory before the first command at
-the new path. The directory is named by the first 16 hex digits of the
-SHA-256 of the checkout's real path:
+On Unix, to carry all branches over, rename the checkout's state
+directory before the first command at the new path. Its name is the
+first 16 hex digits of the SHA-256 of the checkout's real path.
 
 #+begin_src bash
 # at the root of the repository, with the old real path spelled out

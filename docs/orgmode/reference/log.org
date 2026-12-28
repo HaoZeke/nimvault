@@ -17,8 +17,8 @@ verifies.
 
 Each writer appends leaves for its own changes and signs a checkpoint
 over their Merkle tree root. The latest leaf for a path describes a
-deletion or the hash of a file. Each checkout remembers the epoch,
-the settings and the last verified checkpoint of each writer. A shorter
+deletion or the hash of a file. Each branch remembers the epoch,
+settings and last verified checkpoint of each writer. A shorter
 log or a changed prefix stops a load. A public-key writer can leave
 unsigned append fragments and their payloads.
 
@@ -29,15 +29,15 @@ plaintext digest.
 
 #+begin_src text
 .vault/log/
-  <writer>/              # one directory per checkout that writes
+  <writer>/              # one directory per writer
     seg/000000           # leaves 0 to 255
     seg/000001           # leaves 256 to 511
     tail                 # the leaves after the last full segment
     checkpoint           # signed note over the tree of all leaves
 #+end_src
 
-- ~<writer>~ :: 16 lower-case hex digits, the writer id of one checkout. A
-  directory with any other name is not read as a log.
+- ~<writer>~ :: The writer ID is 16 lower-case hex digits. A
+  directory with any other name is ignored.
 - ~seg/<n>~ :: Exactly 256 leaves, one per line. ~<n>~ is six decimal digits
   and the numbers are consecutive from ~000000~. An append leaves a segment
   of signed leaves as it is. ~log init --reset~ writes the log anew, segments
@@ -46,11 +46,9 @@ plaintext digest.
   divides by 256.
 - ~checkpoint~ :: The size and root of the tree, signed. See below.
 
-There is one log per writer, and a writer appends only to its own. Two
-checkouts that both write therefore never touch the same log file, and each
-log only grows. A checkout is one writer whatever branch it is on, so two
-branches that both write from one checkout give that writer two histories.
-See Limits below.
+A writer appends only to its own log. The writer ID belongs to a
+branch in a checkout. Another branch, worktree or machine writes
+a separate log. A merge keeps the logs of both writers.
 
 A leaf file that is not empty ends in a newline. A segment with another
 count, a gap in the numbering, any other regular file in ~seg/~ but a ~.tmp~
@@ -290,26 +288,35 @@ sign the checkpoint of any writer directory.
 
 * Local state
 
-Each checkout keeps two files outside the repository in a directory of
-mode 0700.
+Each branch has a private directory outside the vault. The directory
+has mode 0700. It holds up to two files.
 
 #+begin_src text
-<state>/<checkout>/writer     # this checkout's writer id
-<state>/<checkout>/pins       # epoch, settings and verified checkpoints
+<state>/<checkout>/<ref>/writer
+<state>/<checkout>/<ref>/pins
 #+end_src
 
 - ~<state>~ :: ~$NIMVAULT_STATE_DIR~, else ~$XDG_STATE_HOME/nimvault~, else
   =~/.local/state/nimvault=.
-- ~<checkout>~ :: The first 16 hex digits of the SHA-256 of the real path of
-  the vault repository, the directory that holds ~.vault/~. The vault lock is
-  keyed the same way.
-- ~writer~ :: 16 hex digits from 8 random bytes, written when the checkout
-  first appends.
+- ~<checkout>~ :: The first 16 hex digits of the vault lock key.
+  On Unix the key hashes the real path. On Windows it hashes the
+  volume and file index of the directory.
+- ~<ref>~ :: The full SHA-256 digest in lower-case hex of the Git
+  ref, such as ~refs/heads/release/one~, without a newline. For a
+  detached checkout the input is ~HEAD~. A vault outside Git omits
+  this directory.
+- ~writer~ :: 16 hex digits from 8 random bytes on the first write.
 - ~pins~ :: The verified epoch, the settings that affect trust, and the
   size and root of each writer's log. A successful load or append updates
   the file. A failed load leaves it alone.
 
-The file has these lines, one per setting and one per verified writer.
+Checkout-wide pins from an upgrade still apply until a successful
+verification binds them to a ref. A file named ~branch~ beside those
+pins holds its digest and a newline. That ref continues to use the
+original ~writer~ and ~pins~ paths. Other refs use their own
+directories. A damaged binding stops the command.
+
+The ~pins~ file has a line for each setting and verified writer.
 
 #+begin_src text
 epoch <id>
@@ -323,8 +330,8 @@ allowed signers, signer identity and root. For SSH the allowed signers
 include the file contents through their digest, or the fact that the file
 is missing. The private signing key path stays local.
 
-~nimvault log repin~ checks the logs with the current settings before
-taking them as its baseline. It can accept a removed log. Within the same
+~nimvault log repin~ verifies the logs under the current settings.
+It replaces this branch's baseline and can accept a removed log. In the same
 epoch, if this writer's history is missing or has a different prefix, its
 next append uses a new writer id. Otherwise it keeps the id.
 
@@ -368,7 +375,7 @@ following.
 2. The leaf files have the layout above, and at least as many leaves are on
    disk as the checkpoint signs.
 3. Those leaves hash to the signed root.
-4. If the checkout has a pin for this log, the log is not shorter than the
+4. If this branch has a pin for the log, the log is at least as long as the
    pin, and the root over the pinned number of leaves equals the pinned root.
 5. The signature verifies. This step is skipped when the checkpoint equals
    the pin: the root commits to every leaf, so it is the text whose signature
@@ -376,9 +383,8 @@ following.
 6. Each signed leaf parses. A malformed leaf might hide a removal, so a
    reader cannot silently pass over it.
 
-Across the directory, every log this checkout has a pin for must still be
-there. A checkout that holds pins refuses a vault whose ~.vault/log/~ is
-gone.
+Every log for which this branch has a pin must still be there.
+When a branch has pins, a missing ~.vault/log/~ stops the command.
 
 Each failure ends the command with exit code 2. Where the cause can be
 intended, the message names ~nimvault log repin~:
@@ -618,14 +624,14 @@ compares a payload with it. One that a version without log support writes
 back gets no leaf, is not a difference from the log, and is not signed by
 ~log accept~. ~check --write-digests~ lists it with the other files.
 
-~log init --reset~ keeps that order in a vault that has logs. It writes this
-checkout's log anew from the files on disk, and only then removes the
-directories of the other writers and the pins this checkout holds for them.
+~log init --reset~ keeps that order in a vault that has logs. It writes
+this branch's log from the files on disk. Only then does it remove
+the other writers' logs and replace this branch's pins.
 
 A reset starts another epoch. The initial leaves have clock 1, regardless
 of the old clocks. Putting back an old writer beside the new log yields
 mixed epochs. Both a load and ~log repin~ refuse that combination. A
-checkout with pins also refuses a wholesale change of epoch until repin.
+branch with pins also refuses a wholesale change of epoch until repin.
 
 A reset does not need the old log to verify. It warns about drift or a
 failed comparison and signs the current files. Check them first.
@@ -678,24 +684,20 @@ See the [[file:cli.org][CLI reference]] for the codes of the other commands.
 
 * Limits
 
-- The first load on a checkout trusts whatever verifies then. A clone that
-  has never seen the vault accepts an older, validly signed state of it. The
-  pins protect from that load on.
-- The local state is kept per checkout path. A checkout that is moved, or
-  cloned again at another path, starts with no pins, and gets a new writer id
-  at its next write. A new clone at the same path takes the old state over.
+- On a branch with no pins, the first verified history can be old.
+  If this checkout has verified logs, the first load of a log on a
+  new branch checks its settings against the known configurations.
+  An unseen configuration requires an explicit repin.
+- A new checkout at another path starts with no pins. A branch name
+  reused in the same checkout retains the pins for that name.
 - Nobody outside the checkouts remembers a checkpoint. The log has no
   witness.
-- A checkout is one writer whatever branch it is on, and its pins do not
-  follow the branch. A switch to a commit whose log is shorter looks like a
-  rollback: every command that reads the log fails with ~went back~, until
-  the checkout is on the longer log again or ~nimvault log repin~ accepts the
-  shorter one. At a commit from before the first write of another checkout the
-  message is that its log ~is gone~.
-- Two branches that both write from one checkout give that writer two
-  histories. Merging them conflicts in ~log/<writer>/tail~ and
-  ~log/<writer>/checkpoint~, and no signature covers both. The
-  [[file:../howto/vault-log.org][vault log how-to]] has the steps.
+- All detached commits in a checkout share a single history.
+  A shorter log there still looks like a rollback. Renaming a
+  branch leaves the pins with its old name.
+- If two histories already forked one writer's log, a signature
+  cannot cover their concatenation. See the
+  [[file:../howto/vault-log.org][vault log guide]] for the merge procedure.
 - The config names the keys that can sign a checkpoint. A checkout
   compares the trust settings with its pins. A new clone has no such
   baseline. Verify the keys and the epoch independently before the first

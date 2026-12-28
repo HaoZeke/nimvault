@@ -605,10 +605,10 @@ once ~nimvault log init~ has run. The
 
 The log speaks for the records, the payloads, the manifest, the key files and
 their signatures. A command that writes or removes such files appends one leaf
-for each to this checkout's own log and signs a checkpoint with the vault's
+for each to this branch's own log and signs a checkpoint with the vault's
 signer. Commands that read sign nothing. Every command but ~init~, ~hook~ and
 ~who PATH~ checks the log first, and ends with exit code 2 when:
-- A log does not verify, got shorter, changed a leaf this checkout has seen, or
+- A log does not verify, got shorter, changed a leaf this branch has seen, or
   is gone
 - A record, a signature, the manifest or a key file is changed, missing,
   removed and back, or not in the log
@@ -678,12 +678,10 @@ the directories. ~--writer ID~ exports that log alone.
 
 *** ~log repin~
 
-Take the logs and ~.vault/config~ as they are for what this checkout compares
-with from then on. The logs have to verify first. Needed after another checkout
-ran ~log init --reset~, after a change to the config that you know is right,
-after the log was removed on purpose, after the vault was put back to an
-earlier state on purpose, and before a write on a branch whose log is shorter
-or different from the one this checkout remembers.
+Verify the logs with the current settings and replace the baseline
+for this branch. Check the change independently first. Repinning
+can accept a new epoch, a change of signer, a deliberate rollback
+or a removed log. A normal branch switch needs no repin.
 
 * Where the vault lives
 
