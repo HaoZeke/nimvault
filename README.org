@@ -68,7 +68,8 @@ git add .vault/ .gitignore && git commit -m "vault: add secrets"
 nimvault seal
 
 # Restore on another machine, and after each pull before you edit: unseal
-# writes what the vault holds over the files on disk.
+# writes what the vault holds over the files on disk. With --keep-edits a
+# file stays when no seal ever stored its content.
 nimvault unseal
 nimvault status
 nimvault who           # which wrap-rule recipients can open each entry

@@ -89,6 +89,15 @@ unseen. To go on with the other dotfiles, keep the message:
 
 ~unseal~ writes what the vault holds over each file on disk. Run ~nimvault seal~
 after you edit a vaulted file, or the next ~chezmoi apply~ undoes the edit.
+A program can also write such a file, for example when it renews a login. To
+keep those files, add ~keep_edits = yes~ to ~.vault/config~. ~unseal~ then
+leaves a file alone when no seal ever stored its content, names it and exits 4.
+This line lets ~chezmoi apply~ go on after that code and stops it after every
+other failure:
+
+#+begin_src bash
+    nimvault unseal || [ $? -eq 4 ] || exit 1
+#+end_src
 
 Add the template data to your chezmoi source directory. For
 ~.chezmoidata.toml~:

@@ -26,6 +26,7 @@ type
     signerIdentity*: string ## principal to match within allowed_signers
     wraps*: seq[string]     ## `<glob>:<recipient>[,...]` rules, in file order
     publicOnly*: bool       ## Encrypt to public keys and do not touch a secret key.
+    keepEdits*: bool        ## `unseal` keeps a file with an edit no seal stored.
 
 proc nvRaise*(msg: string, code = 1) =
   ## Library-safe failure (no process exit). CLI catches and quits with `code`.
@@ -212,7 +213,8 @@ proc publicKeyOnly*(cfg: GpgConfig): bool =
   not gpgSecretKeyPresent()
 
 type VaultConfigFile* = tuple[recipient, root, backend, identity, signer,
-                              signKey, allowedSigners, signerIdentity: string,
+                              signKey, allowedSigners, signerIdentity,
+                              keepEdits: string,
                               wraps: seq[string]]
   ## `wraps` keeps `wrap = <glob>:<recipient>[,<recipient>...]` lines in file
   ## order, because the rule that matches first decides and order is therefore
@@ -253,6 +255,7 @@ proc parseVaultConfig(configFile: string): VaultConfigFile =
       of "allowed_signers": only(result.allowedSigners)
       of "signer_identity": only(result.signerIdentity)
       of "wrap": result.wraps.add(val)
+      of "keep_edits": only(result.keepEdits)
       else: discard
 
 proc resolveRecipient*(cli, env, configRecipient: string): string =
@@ -296,6 +299,10 @@ proc initGpgConfig*(cliRecipient: string, repo: string): GpgConfig =
   let identity = if getEnv("NIMVAULT_AGE_IDENTITY").len > 0: getEnv("NIMVAULT_AGE_IDENTITY")
                  else: c.identity
 
+  if c.keepEdits notin ["", "yes", "no"]:
+    nvRaise("FATAL: keep_edits in .vault/config is yes or no, and not " &
+            c.keepEdits)
+
   # age recipients live in the config rather than the GPG env var, so only the
   # gpg backend consults the 3-tier chain that raises when it finds nothing.
   let recipient = if backend == "age":
@@ -316,6 +323,7 @@ proc initGpgConfig*(cliRecipient: string, repo: string): GpgConfig =
     allowedSigners: c.allowedSigners,
     signerIdentity: c.signerIdentity,
     wraps: c.wraps,
+    keepEdits: c.keepEdits == "yes",
   )
   checkGpgConfig(result)
 

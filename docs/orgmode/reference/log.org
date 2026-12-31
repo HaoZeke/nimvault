@@ -22,7 +22,7 @@ settings and last verified checkpoint of each writer. A shorter
 log or a changed prefix stops a load. A public-key writer can leave
 unsigned append fragments and their payloads.
 
-The leaves name files and hashes and nothing else: no entry path and no
+The leaves record only files and hashes: no entry path and no
 plaintext digest.
 
 * Directory layout
@@ -105,8 +105,8 @@ The plaintext ~config~, ~blob-index~, ~.gitattributes~, the log files,
 editor backups and temporary writes are outside this set. Changes to
 trust settings are checked separately.
 
-A covered file whose name cannot be a leaf path, because it holds a control
-character or is over 4096 bytes, gets no leaf from any command. It is not in
+A covered file whose name cannot be a leaf path (it contains a control
+character or is over 4096 bytes) gets no leaf from any command. It is not in
 the log and stops a command like any other such file, and ~log accept~
 cannot sign it: remove or rename the file.
 
@@ -122,7 +122,7 @@ log does not take one for an absent file:
   fragment or its payload would pass
 
 A link in place of ~e/~ or ~a/~ is reported without walking through it.
-A record behind the link cannot satisfy a leaf that names it.
+A record behind the link cannot satisfy a leaf naming it.
 
 No command signs a link. ~log init~ and ~log accept~ fail with exit code 1
 while a link is among the files they would sign, and sign nothing:
@@ -154,7 +154,7 @@ FATAL: <dir> is a symbolic link; a vault log is written to real directories only
 
 The clock is a Lamport clock (Lamport, CACM 1978,
 [[https://doi.org/10.1145/359545.359563][doi:10.1145/359545.359563]]). A
-command stamps all its leaves with one more than the highest clock it
+command tags all its leaves with one more than the highest clock it
 loaded in this epoch and appends them sorted by path. The first write
 in an epoch has clock 1. A missing clock below the maximum can indicate a
 missing writer. A guarded command warns and ~check~ reports the gap.
@@ -179,7 +179,7 @@ The tree is the Merkle tree of RFC 9162 section 2.1
 
 The root commits to every leaf and to their order. The root over the first
 ~m~ leaves depends on those leaves alone, so a log that only grows keeps
-every earlier root reachable. This is the same tree RFC 6962 defines, which
+every earlier root reachable. That tree matches the one RFC 6962 defines, which
 is the one the C2SP documents name.
 
 * Checkpoint
@@ -258,8 +258,8 @@ one the config yields:
 - ~ssh~ :: the key id of ~signer_identity~
 - ~none~ :: the key id of the digest line
 
-A line under another name or key id is ignored, which is what the
-signed-note format asks for a line from an unknown key. At least one line
+A line under another name or key id is ignored, as required by the
+signed-note format for a line from an unknown key. At least one line
 must count, and at most four may. Every line that counts must verify:
 
 - ~gpg~ :: a good signature whose primary key the config names and
@@ -381,8 +381,8 @@ following.
 5. The signature verifies. This step is skipped when the checkpoint equals
    the pin: the root commits to every leaf, so it is the text whose signature
    this checkout has already checked, or has made itself.
-6. Each signed leaf parses. A malformed leaf might hide a removal, so a
-   reader cannot silently pass over it.
+6. Each signed leaf parses. A malformed leaf might conceal a removal, so a
+   reader cannot pass over it without failing.
 
 Every log for which this branch has a pin must still be there.
 When a branch has pins, a missing ~.vault/log/~ stops the command.
@@ -423,7 +423,7 @@ file nobody vouched for. A writer that can sign logs every file it writes. A
 record under ~e/~ loads whatever its file name is, so an old signed record
 saved under a new name would bring its entry back.
 
-The fifth group stops nothing, because a writer with no secret key cannot
+The fifth group stops nothing; a writer with no secret key cannot
 log its files. While a signature is required, a command does not take such a
 fragment for an entry before ~rotate --adopt~. The exception is ~who~ with no
 path: it verifies no record signature, and lists the path in a fragment with
@@ -640,7 +640,7 @@ out.
 
 The first checkpoint names a new epoch. All its leaves have clock 1.
 ~log init~ refuses an existing log and checks for a log this checkout
-remembers. Removing the log directory cannot silently start a new one.
+remembers. Removing the log directory cannot start a new one unnoticed.
 For an intentional removal, review the vault before ~log repin~.
 
 The plaintext ~.vault/blob-index~ is outside the log. ~log init~ removes it
