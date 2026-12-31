@@ -1396,8 +1396,8 @@ proc seal*(repo: string, cfg: GpgConfig, force = false,
   if refuseEdited and edited.len > 0:
     nvRaise(&"FATAL: {edited.len} file(s) on disk are not what the vault holds:\n  " &
             edited.mapIt(shown(it)).join("\n  ") &
-            "\n  `nimvault seal` keeps what is on disk, `nimvault unseal` " &
-            "takes what the vault holds. Run one of them first.")
+            "\n  `nimvault seal` keeps what is on disk, `nimvault unseal " &
+            "--overwrite` takes what the vault holds. Run one of them first.")
 
   # Which recipients may open each entry. With no `wrap` rules every entry
   # lands in one group holding the configured recipient, which is byte for

@@ -130,13 +130,14 @@ Fail instead of prompting. See [[file:../howto/machine-writers.org][machine writ
 ** unseal
 
 #+begin_src text
-nimvault unseal [PATH...] [--recipient KEY] [--allow-unsigned] [--vault DIR]
+nimvault unseal [PATH...] [--recipient KEY] [--keep-edits | --overwrite] [--allow-unsigned] [--vault DIR]
 #+end_src
 
 With no path this restores the whole vault. Naming paths restores only
 those entries, and a directory restores everything beneath it. A selector
 that matches nothing is an error. What the vault holds goes over a file on
-disk, also over an edit that was not sealed. ~status~ shows such an edit.
+disk, also over an edit that was not sealed. ~status~ shows such an edit, and
+~--keep-edits~ leaves it alone.
 
 Before decrypting a payload, verifies:
 - Record signatures: gpg checks the one inside each record while decrypting
@@ -183,6 +184,24 @@ Exits non-zero if:
 - Any signature does not verify, or comes from a key the config does not name
 - Any signature is missing (unless ~--allow-unsigned~)
 - Any target path escapes the expected boundary
+
+*** ~--keep-edits~ and ~--overwrite~
+
+With ~--keep-edits~ a file on disk stays as it is when no seal ever stored its
+content. The run restores the other files, lists the kept ones on stderr and
+exits 4. A vault with ~keep_edits = yes~ in
+[[file:config.org][its configuration]] does so on every run, and ~--overwrite~
+takes the sealed copies for one run. The two flags exclude each other.
+
+Git says what a seal stored. ~unseal~ looks for the digest of the file in the
+committed versions of its record, those of merged branches included. A copy
+from an earlier seal is therefore replaced by the newest one. A version counts
+only when its signature verifies. A shallow clone or a vault without commits
+may know too little about an old copy, and that file stays as well.
+
+To go on, run ~nimvault seal PATH~ for the file on disk, or
+~nimvault unseal --overwrite PATH~ for the sealed copy. A symbolic link is
+replaced in either case, and the file it points to stays.
 
 *** ~--allow-unsigned~
 
@@ -439,7 +458,8 @@ skip. See [[file:config.org][configuration]] for taking a recipient out.
 
 It needs the plaintext of every entry on disk, as the vault holds it: with a
 file that was edited it stops and lists it. ~nimvault seal~ keeps what is on
-disk and ~nimvault unseal~ takes what the vault holds; run one of them first.
+disk and ~nimvault unseal --overwrite~ takes what the vault holds; run one of
+them first.
 Without a secret key it exits 3. It does not adopt; run ~--adopt~ first.
 
 *** ~--adopt~
@@ -498,7 +518,7 @@ content hash are decrypted:
 
 - ~[in-sync]~ :: local matches vault
 - ~[modified]~ :: local differs from vault (~seal~ takes the local file,
-  ~unseal~ what the vault holds)
+  ~unseal --overwrite~ what the vault holds)
 - ~[missing]~ :: the vault has the entry and its file is not on disk (needs
   ~unseal~)
 - ~[no-blob]~ :: the encrypted blob is missing, or not the one the record names
@@ -723,6 +743,7 @@ See the [[file:../howto/private-vault-repo.org][private vault repository how-to]
 |    1 | Operational error (missing file, GPG failure, integrity check, traversal)      |
 |    2 | ~check~ or ~doctor~ found an inconsistency, or the vault log refused a command |
 |    3 | Non-interactive run would have prompted, or there is no secret key to use      |
+|    4 | ~unseal~ kept a file with an edit that no seal stored                          |
 
 What the vault log refuses is listed under ~log~. ~.vault/e~ or ~.vault/a~ as a
 symbolic link ends a command with 2 as well.

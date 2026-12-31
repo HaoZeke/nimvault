@@ -2,6 +2,16 @@
 
 The [release history](CHANGELOG.rst) lists changes by version.
 
+## [Unreleased]
+
+### Added
+
+- With `nimvault unseal --keep-edits`, a file on disk stays when no seal
+  ever stored its content. The run restores the other files, lists the
+  kept ones and exits with 4. The setting `keep_edits = yes` in
+  `.vault/config` does so on every run, and `--overwrite` takes the
+  sealed copies for one run.
+
 ## [0.7.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.7.0) - 2026-12-28
 
 ### Added
