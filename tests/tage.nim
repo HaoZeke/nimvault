@@ -953,6 +953,50 @@ block ageWriterHasNoSigningKey:
   doAssert get(work, note, ownerCfg) == "age-public-stance"
   echo "PASS: age public-key writer seals without an ssh key"
 
+block historyIsReadWithItsSshSignatures:
+  ## `keep_edits` asks the former versions of a record what a seal stored. An
+  ## ssh signature is a file beside the record, so both come out of the same
+  ## commit, and a version beside the signature of another one says nothing.
+  let (dir, _) = freshAgeVault()
+  let config = dir / ".vault" / "config"
+  writeFile(config, readFile(config) & "\nkeep_edits = yes\n")
+  let c = initGpgConfig("", dir)
+  proc commit(message: string) =
+    let (outp, code) = execCmdEx(
+      "git add -A .vault && git -c commit.gpgsign=false -c user.name=Fixture " &
+      "-c user.email=keep@nimvault.test commit -q -m " & message.quoteShell,
+      workingDir = dir)
+    doAssert code == 0, outp
+  let f = dir / "note.txt"
+  writeFile(f, "first")
+  add(dir, f, c)
+  commit("first")
+  writeFile(f, "second")
+  seal(dir, c)
+  commit("second")
+
+  writeFile(f, "first")
+  doAssert unseal(dir, c).len == 0
+  doAssert readFile(f) == "second"
+
+  # A record that names the edit, beside the signature of the good record.
+  let entry = loadManifest(dir, verifySig = true, cfg = c)[0]
+  let rec = entryFile(dir, c, entry.id)
+  let good = readFile(rec)
+  let plain = createTempDir("nimvault_age_", "_former") / "record.plain"
+  writeFile(plain, EntryHeader & "\n" & entry.id & "\t" & entry.path & "\t" &
+            entry.hash & "\tfile\t" & sha256sumBytes("an edit") & "\t\n")
+  encryptFileTo(c, @[c.recipient], plain, rec, sign = false)
+  commit("forged")
+  writeFile(rec, good)
+  commit("good again")
+  writeFile(f, "an edit")
+  doAssert unseal(dir, c) == @["note.txt"]
+  doAssert readFile(f) == "an edit"
+  removeDir(plain.parentDir)
+  removeDir(dir)
+  echo "PASS: former records count with their own ssh signature"
+
 if sharedCliDir.len > 0:
   removeDir(sharedCliDir)
 removeDir(work)
