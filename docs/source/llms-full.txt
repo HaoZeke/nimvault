@@ -1,4 +1,4 @@
-# nimvault — Full Technical Overview
+# nimvault: Full Technical Overview
 
 - Documentation: https://nimvault.rgoswami.me/
 - Repository: https://github.com/HaoZeke/nimvault
