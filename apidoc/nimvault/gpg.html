@@ -95,11 +95,12 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
   allowedSigners*: string    ## ssh allowed-signers file used to verify it
   signerIdentity*: string    ## principal to match within allowed_signers
   wraps*: seq[string]        ## `&lt;glob&gt;:&lt;recipient&gt;[,...]` rules, in file order
-  publicOnly*: bool          ## Encrypt to public keys and do not touch a secret key.">GpgConfig</a></li>
+  publicOnly*: bool          ## Encrypt to public keys and do not touch a secret key.
+  keepEdits*: bool           ## `unseal` keeps a file with an edit no seal stored.">GpgConfig</a></li>
 <li><a class="reference" href="#NimvaultError" title="NimvaultError = object of CatchableError
   code*: int                 ## Process exit. 1 operational, 2 tamper or unhealthy, 3 no prompt.">NimvaultError</a></li>
 <li><a class="reference" href="#VaultConfigFile" title="VaultConfigFile = tuple[recipient, root, backend, identity, signer, signKey,
-                        allowedSigners, signerIdentity: string,
+                        allowedSigners, signerIdentity, keepEdits: string,
                         wraps: seq[string]]">VaultConfigFile</a></li>
 
     </ul>
@@ -342,7 +343,8 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
   <span class="Identifier">allowedSigners</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>    <span class="Comment">## ssh allowed-signers file used to verify it</span>
   <span class="Identifier">signerIdentity</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">string</span>    <span class="Comment">## principal to match within allowed_signers</span>
   <span class="Identifier">wraps</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span>        <span class="Comment">## `&lt;glob&gt;:&lt;recipient&gt;[,...]` rules, in file order</span>
-  <span class="Identifier">publicOnly</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>          <span class="Comment">## Encrypt to public keys and do not touch a secret key.</span></pre></dt>
+  <span class="Identifier">publicOnly</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>          <span class="Comment">## Encrypt to public keys and do not touch a secret key.</span>
+  <span class="Identifier">keepEdits</span><span class="Operator">*</span><span class="Other">:</span> <span class="Identifier">bool</span>           <span class="Comment">## `unseal` keeps a file with an edit no seal stored.</span></pre></dt>
   <dd>
     
     
@@ -360,7 +362,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 </div>
 <div id="VaultConfigFile">
   <dt><pre><a href="gpg.html#VaultConfigFile"><span class="Identifier">VaultConfigFile</span></a> <span class="Other">=</span> <span class="Keyword">tuple</span><span class="Other">[</span><span class="Identifier">recipient</span><span class="Other">,</span> <span class="Identifier">root</span><span class="Other">,</span> <span class="Identifier">backend</span><span class="Other">,</span> <span class="Identifier">identity</span><span class="Other">,</span> <span class="Identifier">signer</span><span class="Other">,</span> <span class="Identifier">signKey</span><span class="Other">,</span>
-                        <span class="Identifier">allowedSigners</span><span class="Other">,</span> <span class="Identifier">signerIdentity</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">,</span>
+                        <span class="Identifier">allowedSigners</span><span class="Other">,</span> <span class="Identifier">signerIdentity</span><span class="Other">,</span> <span class="Identifier">keepEdits</span><span class="Other">:</span> <span class="Identifier">string</span><span class="Other">,</span>
                         <span class="Identifier">wraps</span><span class="Other">:</span> <span class="Identifier">seq</span><span class="Other">[</span><span class="Identifier">string</span><span class="Other">]</span><span class="Other">]</span></pre></dt>
   <dd>
     
@@ -955,7 +957,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 05:48:45 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-31 20:56:31 UTC</small>
       </div>
     </div>
   </div>

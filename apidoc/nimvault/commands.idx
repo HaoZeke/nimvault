@@ -1,56 +1,56 @@
 nimTitle	commands	nimvault/commands.html	module nimvault/commands		0
-nim	unseal	nimvault/commands.html#unseal,string,GpgConfig,seq[string]	proc unseal(repo: string; cfg: GpgConfig; allowUnsigned = false;\n       only: seq[string] = @[])		1030
-nim	seal	nimvault/commands.html#seal,string,GpgConfig,seq[string]	proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[];\n     refuseEdited = false)		1212
-nim	add	nimvault/commands.html#add,string,string,GpgConfig	proc add(repo, path: string; cfg: GpgConfig; noGitignore = false)		1504
-nim	addDir	nimvault/commands.html#addDir,string,string,GpgConfig	proc addDir(repo, dirPath: string; cfg: GpgConfig; noGitignore = false)		1531
-nim	remove	nimvault/commands.html#remove,string,string,GpgConfig	proc remove(repo, path: string; cfg: GpgConfig)		1573
-nim	get	nimvault/commands.html#get,string,string,GpgConfig	proc get(repo, path: string; cfg: GpgConfig; allowUnsigned = false): string		1610
-nim	move	nimvault/commands.html#move,string,string,string,GpgConfig	proc move(repo, oldPath, newPath: string; cfg: GpgConfig)		1691
-nim	listReport	nimvault/commands.html#listReport,string,GpgConfig	proc listReport(repo: string; cfg: GpgConfig): string		1750
-nim	list	nimvault/commands.html#list,string,GpgConfig	proc list(repo: string; cfg: GpgConfig)		1762
-nim	scan	nimvault/commands.html#scan,string,string,GpgConfig	proc scan(repo: string; target: string; cfg: GpgConfig)		1957
-nim	scanCached	nimvault/commands.html#scanCached,string,GpgConfig,string	proc scanCached(repo: string; cfg: GpgConfig; gitRepo: string)		2137
-nim	scanRev	nimvault/commands.html#scanRev,string,GpgConfig,string,string,string	proc scanRev(repo: string; cfg: GpgConfig; gitRepo, rev: string; remote = "")		2153
-nim	statusReport	nimvault/commands.html#statusReport,string,GpgConfig	proc statusReport(repo: string; cfg: GpgConfig): string		2173
-nim	rotate	nimvault/commands.html#rotate,string,GpgConfig	proc rotate(repo: string; cfg: GpgConfig; rekey = false; adopt = false)		2263
-nim	orphans	nimvault/commands.html#orphans,string,GpgConfig	proc orphans(repo: string; cfg: GpgConfig): seq[string]		2446
-nim	stagedPlaintext	nimvault/commands.html#stagedPlaintext,string,GpgConfig	proc stagedPlaintext(repo: string; cfg: GpgConfig): seq[string]		2491
-nim	gc	nimvault/commands.html#gc,string,GpgConfig	proc gc(repo: string; cfg: GpgConfig; dryRun = false)		2495
-nim	CheckResult	nimvault/commands.html#CheckResult	tuple CheckResult		2532
-nim	checkVault	nimvault/commands.html#checkVault,string,GpgConfig,string	proc checkVault(repo: string; cfg: GpgConfig; digests = ""; requireLog = false): CheckResult		2665
-nim	checkJson	nimvault/commands.html#checkJson,CheckResult	proc checkJson(r: CheckResult): string		2849
-nim	checkReport	nimvault/commands.html#checkReport,string,GpgConfig	proc checkReport(repo: string; cfg: GpgConfig): string		2879
-nim	check	nimvault/commands.html#check,string,GpgConfig,string,string	proc check(repo: string; cfg: GpgConfig; digests = ""; writeDigests = "";\n      asJson = false; requireLog = false): int		2895
-nim	status	nimvault/commands.html#status,string,GpgConfig	proc status(repo: string; cfg: GpgConfig)		2929
-nim	statusJson	nimvault/commands.html#statusJson,string,GpgConfig	proc statusJson(repo: string; cfg: GpgConfig): string		2946
-nim	WhoRow	nimvault/commands.html#WhoRow	tuple WhoRow		2961
-nim	whoRows	nimvault/commands.html#whoRows,string,GpgConfig,seq[string]	proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[WhoRow]		2964
-nim	whoReport	nimvault/commands.html#whoReport,string,GpgConfig,seq[string]	proc whoReport(repo: string; cfg: GpgConfig; only: seq[string] = @[]): string		2990
-nim	whoJson	nimvault/commands.html#whoJson,string,GpgConfig,seq[string]	proc whoJson(repo: string; cfg: GpgConfig; only: seq[string] = @[]): string		2999
-nim	who	nimvault/commands.html#who,string,GpgConfig,seq[string]	proc who(repo: string; cfg: GpgConfig; only: seq[string] = @[]; asJson = false)		3010
-nim	lockPlaintext	nimvault/commands.html#lockPlaintext,string,GpgConfig	proc lockPlaintext(repo: string; cfg: GpgConfig; allowUnsigned = false)		3026
-nim	initVault	nimvault/commands.html#initVault,string,string	proc initVault(repo, recipient: string)		3079
-nim	redirectedHooksDir	nimvault/commands.html#redirectedHooksDir,string	proc redirectedHooksDir(repo: string): string		3102
-nim	installedHooksInactive	nimvault/commands.html#installedHooksInactive,string	proc installedHooksInactive(repo: string): string		3122
-nim	installHooks	nimvault/commands.html#installHooks,string	proc installHooks(repo: string)		3130
-nim	DoctorInfo	nimvault/commands.html#DoctorInfo	tuple DoctorInfo		3208
-nim	doctorInfo	nimvault/commands.html#doctorInfo,string,GpgConfig	proc doctorInfo(repo: string; cfg: GpgConfig): DoctorInfo		3210
-nim	doctorReport	nimvault/commands.html#doctorReport,string,GpgConfig	proc doctorReport(repo: string; cfg: GpgConfig): string		3252
-nim	doctorJson	nimvault/commands.html#doctorJson,string,GpgConfig	proc doctorJson(repo: string; cfg: GpgConfig): string		3275
-nim	doctor	nimvault/commands.html#doctor,string,GpgConfig	proc doctor(repo: string; cfg: GpgConfig; asJson = false): int		3278
-nim	logReport	nimvault/commands.html#logReport,string,GpgConfig	proc logReport(repo: string; cfg: GpgConfig): string		3302
-nim	logJson	nimvault/commands.html#logJson,string,GpgConfig	proc logJson(repo: string; cfg: GpgConfig): string		3331
-nim	logInit	nimvault/commands.html#logInit,string,GpgConfig	proc logInit(repo: string; cfg: GpgConfig; reset = false): int		3345
-nim	logAcceptChanges	nimvault/commands.html#logAcceptChanges,string,GpgConfig,seq[string]	proc logAcceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[\n    LogChange]		3363
-nim	logAccept	nimvault/commands.html#logAccept,string,GpgConfig,seq[string]	proc logAccept(repo: string; cfg: GpgConfig; only: seq[string] = @[]): int		3370
-nim	logExport	nimvault/commands.html#logExport,string,GpgConfig,string,string	proc logExport(repo: string; cfg: GpgConfig; dest: string; writer = ""): seq[string]		3374
-nim	logEndorse	nimvault/commands.html#logEndorse,string,GpgConfig,string	proc logEndorse(repo: string; cfg: GpgConfig; writer: string): bool		3380
-nim	logRepin	nimvault/commands.html#logRepin,string,GpgConfig	proc logRepin(repo: string; cfg: GpgConfig)		3386
-nim	logCommand	nimvault/commands.html#logCommand,string,GpgConfig,string,seq[string],string,string	proc logCommand(repo: string; cfg: GpgConfig; action: string;\n           paths: seq[string] = @[]; dest = ""; writer = ""; reset = false;\n           asJson = false)		3392
-nim	sealReport	nimvault/commands.html#sealReport,string,GpgConfig	proc sealReport(repo: string; cfg: GpgConfig): string		3427
-nim	unsealReport	nimvault/commands.html#unsealReport,string,GpgConfig,seq[string]	proc unsealReport(repo: string; cfg: GpgConfig; allowUnsigned = false;\n             only: seq[string] = @[]): string		3431
-nim	addReport	nimvault/commands.html#addReport,string,string,GpgConfig	proc addReport(repo, path: string; cfg: GpgConfig; noGitignore = false): string		3436
-nim	addDirReport	nimvault/commands.html#addDirReport,string,string,GpgConfig	proc addDirReport(repo, dirPath: string; cfg: GpgConfig; noGitignore = false): string		3440
-nim	removeReport	nimvault/commands.html#removeReport,string,string,GpgConfig	proc removeReport(repo, path: string; cfg: GpgConfig): string		3444
-nim	moveReport	nimvault/commands.html#moveReport,string,string,string,GpgConfig	proc moveReport(repo, oldPath, newPath: string; cfg: GpgConfig): string		3448
-nim	scanReport	nimvault/commands.html#scanReport,string,string,GpgConfig	proc scanReport(repo, target: string; cfg: GpgConfig): string		3452
+nim	unseal	nimvault/commands.html#unseal,string,GpgConfig,seq[string]	proc unseal(repo: string; cfg: GpgConfig; allowUnsigned = false;\n       only: seq[string] = @[]): seq[string]		1066
+nim	seal	nimvault/commands.html#seal,string,GpgConfig,seq[string]	proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[];\n     refuseEdited = false)		1263
+nim	add	nimvault/commands.html#add,string,string,GpgConfig	proc add(repo, path: string; cfg: GpgConfig; noGitignore = false)		1555
+nim	addDir	nimvault/commands.html#addDir,string,string,GpgConfig	proc addDir(repo, dirPath: string; cfg: GpgConfig; noGitignore = false)		1582
+nim	remove	nimvault/commands.html#remove,string,string,GpgConfig	proc remove(repo, path: string; cfg: GpgConfig)		1624
+nim	get	nimvault/commands.html#get,string,string,GpgConfig	proc get(repo, path: string; cfg: GpgConfig; allowUnsigned = false): string		1661
+nim	move	nimvault/commands.html#move,string,string,string,GpgConfig	proc move(repo, oldPath, newPath: string; cfg: GpgConfig)		1742
+nim	listReport	nimvault/commands.html#listReport,string,GpgConfig	proc listReport(repo: string; cfg: GpgConfig): string		1801
+nim	list	nimvault/commands.html#list,string,GpgConfig	proc list(repo: string; cfg: GpgConfig)		1813
+nim	scan	nimvault/commands.html#scan,string,string,GpgConfig	proc scan(repo: string; target: string; cfg: GpgConfig)		2008
+nim	scanCached	nimvault/commands.html#scanCached,string,GpgConfig,string	proc scanCached(repo: string; cfg: GpgConfig; gitRepo: string)		2188
+nim	scanRev	nimvault/commands.html#scanRev,string,GpgConfig,string,string,string	proc scanRev(repo: string; cfg: GpgConfig; gitRepo, rev: string; remote = "")		2204
+nim	statusReport	nimvault/commands.html#statusReport,string,GpgConfig	proc statusReport(repo: string; cfg: GpgConfig): string		2224
+nim	rotate	nimvault/commands.html#rotate,string,GpgConfig	proc rotate(repo: string; cfg: GpgConfig; rekey = false; adopt = false)		2314
+nim	orphans	nimvault/commands.html#orphans,string,GpgConfig	proc orphans(repo: string; cfg: GpgConfig): seq[string]		2497
+nim	stagedPlaintext	nimvault/commands.html#stagedPlaintext,string,GpgConfig	proc stagedPlaintext(repo: string; cfg: GpgConfig): seq[string]		2542
+nim	gc	nimvault/commands.html#gc,string,GpgConfig	proc gc(repo: string; cfg: GpgConfig; dryRun = false)		2546
+nim	CheckResult	nimvault/commands.html#CheckResult	tuple CheckResult		2583
+nim	checkVault	nimvault/commands.html#checkVault,string,GpgConfig,string	proc checkVault(repo: string; cfg: GpgConfig; digests = ""; requireLog = false): CheckResult		2716
+nim	checkJson	nimvault/commands.html#checkJson,CheckResult	proc checkJson(r: CheckResult): string		2900
+nim	checkReport	nimvault/commands.html#checkReport,string,GpgConfig	proc checkReport(repo: string; cfg: GpgConfig): string		2930
+nim	check	nimvault/commands.html#check,string,GpgConfig,string,string	proc check(repo: string; cfg: GpgConfig; digests = ""; writeDigests = "";\n      asJson = false; requireLog = false): int		2946
+nim	status	nimvault/commands.html#status,string,GpgConfig	proc status(repo: string; cfg: GpgConfig)		2980
+nim	statusJson	nimvault/commands.html#statusJson,string,GpgConfig	proc statusJson(repo: string; cfg: GpgConfig): string		2997
+nim	WhoRow	nimvault/commands.html#WhoRow	tuple WhoRow		3012
+nim	whoRows	nimvault/commands.html#whoRows,string,GpgConfig,seq[string]	proc whoRows(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[WhoRow]		3015
+nim	whoReport	nimvault/commands.html#whoReport,string,GpgConfig,seq[string]	proc whoReport(repo: string; cfg: GpgConfig; only: seq[string] = @[]): string		3041
+nim	whoJson	nimvault/commands.html#whoJson,string,GpgConfig,seq[string]	proc whoJson(repo: string; cfg: GpgConfig; only: seq[string] = @[]): string		3050
+nim	who	nimvault/commands.html#who,string,GpgConfig,seq[string]	proc who(repo: string; cfg: GpgConfig; only: seq[string] = @[]; asJson = false)		3061
+nim	lockPlaintext	nimvault/commands.html#lockPlaintext,string,GpgConfig	proc lockPlaintext(repo: string; cfg: GpgConfig; allowUnsigned = false)		3077
+nim	initVault	nimvault/commands.html#initVault,string,string	proc initVault(repo, recipient: string)		3130
+nim	redirectedHooksDir	nimvault/commands.html#redirectedHooksDir,string	proc redirectedHooksDir(repo: string): string		3153
+nim	installedHooksInactive	nimvault/commands.html#installedHooksInactive,string	proc installedHooksInactive(repo: string): string		3173
+nim	installHooks	nimvault/commands.html#installHooks,string	proc installHooks(repo: string)		3181
+nim	DoctorInfo	nimvault/commands.html#DoctorInfo	tuple DoctorInfo		3259
+nim	doctorInfo	nimvault/commands.html#doctorInfo,string,GpgConfig	proc doctorInfo(repo: string; cfg: GpgConfig): DoctorInfo		3261
+nim	doctorReport	nimvault/commands.html#doctorReport,string,GpgConfig	proc doctorReport(repo: string; cfg: GpgConfig): string		3303
+nim	doctorJson	nimvault/commands.html#doctorJson,string,GpgConfig	proc doctorJson(repo: string; cfg: GpgConfig): string		3326
+nim	doctor	nimvault/commands.html#doctor,string,GpgConfig	proc doctor(repo: string; cfg: GpgConfig; asJson = false): int		3329
+nim	logReport	nimvault/commands.html#logReport,string,GpgConfig	proc logReport(repo: string; cfg: GpgConfig): string		3353
+nim	logJson	nimvault/commands.html#logJson,string,GpgConfig	proc logJson(repo: string; cfg: GpgConfig): string		3382
+nim	logInit	nimvault/commands.html#logInit,string,GpgConfig	proc logInit(repo: string; cfg: GpgConfig; reset = false): int		3396
+nim	logAcceptChanges	nimvault/commands.html#logAcceptChanges,string,GpgConfig,seq[string]	proc logAcceptChanges(repo: string; cfg: GpgConfig; only: seq[string] = @[]): seq[\n    LogChange]		3414
+nim	logAccept	nimvault/commands.html#logAccept,string,GpgConfig,seq[string]	proc logAccept(repo: string; cfg: GpgConfig; only: seq[string] = @[]): int		3421
+nim	logExport	nimvault/commands.html#logExport,string,GpgConfig,string,string	proc logExport(repo: string; cfg: GpgConfig; dest: string; writer = ""): seq[string]		3425
+nim	logEndorse	nimvault/commands.html#logEndorse,string,GpgConfig,string	proc logEndorse(repo: string; cfg: GpgConfig; writer: string): bool		3431
+nim	logRepin	nimvault/commands.html#logRepin,string,GpgConfig	proc logRepin(repo: string; cfg: GpgConfig)		3437
+nim	logCommand	nimvault/commands.html#logCommand,string,GpgConfig,string,seq[string],string,string	proc logCommand(repo: string; cfg: GpgConfig; action: string;\n           paths: seq[string] = @[]; dest = ""; writer = ""; reset = false;\n           asJson = false)		3443
+nim	sealReport	nimvault/commands.html#sealReport,string,GpgConfig	proc sealReport(repo: string; cfg: GpgConfig): string		3478
+nim	unsealReport	nimvault/commands.html#unsealReport,string,GpgConfig,seq[string]	proc unsealReport(repo: string; cfg: GpgConfig; allowUnsigned = false;\n             only: seq[string] = @[]): string		3482
+nim	addReport	nimvault/commands.html#addReport,string,string,GpgConfig	proc addReport(repo, path: string; cfg: GpgConfig; noGitignore = false): string		3489
+nim	addDirReport	nimvault/commands.html#addDirReport,string,string,GpgConfig	proc addDirReport(repo, dirPath: string; cfg: GpgConfig; noGitignore = false): string		3493
+nim	removeReport	nimvault/commands.html#removeReport,string,string,GpgConfig	proc removeReport(repo, path: string; cfg: GpgConfig): string		3497
+nim	moveReport	nimvault/commands.html#moveReport,string,string,string,GpgConfig	proc moveReport(repo, oldPath, newPath: string; cfg: GpgConfig): string		3501
+nim	scanReport	nimvault/commands.html#scanReport,string,string,GpgConfig	proc scanReport(repo, target: string; cfg: GpgConfig): string		3505

@@ -7,7 +7,7 @@ In this tutorial you will encrypt an entire directory of sensitive files using
 ``nimvault add-dir``. By the end, you will have protected a directory structure
 with multiple secrets and verified the round-trip.
 
-This is the recommended approach for directories like ``.beads`` (issue tracking),
+Using ``add-dir`` is the recommended approach for directories like ``.beads`` (issue tracking),
 ``.env`` (environment variables), or any folder containing multiple sensitive
 files.
 
@@ -240,8 +240,8 @@ Key points
 Next steps
 ----------
 
-- `chezmoi integration <../howto/chezmoi.html>`_ -- use nimvault with dotfile managers
+- `chezmoi integration <../howto/chezmoi.html>`_: use nimvault with dotfile managers
 
-- `CLI reference <../reference/cli.html>`_ -- all commands and flags
+- `CLI reference <../reference/cli.html>`_: all commands and flags
 
-- `Manifest format <../reference/manifest.html>`_ -- how the encrypted index works
+- `Manifest format <../reference/manifest.html>`_: how the encrypted index works

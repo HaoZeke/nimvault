@@ -263,7 +263,7 @@ pull the key from Keybase to provision GPG, and <code class="docutils literal no
 <p>GPG private keys are the single point of failure for any vault system. Without
 the private key, sealed blobs are unrecoverable. Keybase solves the
 distribution problem: your key is stored encrypted on Keybase’s servers, tied
-to your identity, and retrievable on any machine where you can authenticate.</p>
+to your identity, and retrievable on any authenticated machine.</p>
 <p>This avoids:</p>
 <ul class="simple">
 <li><p>Manual <code class="docutils literal notranslate"><span class="pre">gpg</span> <span class="pre">--export-secret-keys</span></code> / <code class="docutils literal notranslate"><span class="pre">gpg</span> <span class="pre">--import</span></code> over USB or SSH</p></li>
@@ -288,7 +288,7 @@ key is stored in Keybase and tied to your identity proofs.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">keybase<span class="w"> </span>pgp<span class="w"> </span>list
 </span></pre></div>
 </div>
-<p>If you need to update the key after adding UIDs or extending expiry:</p>
+<p>If you need to update the key after adding user IDs or extending expiry:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">keybase<span class="w"> </span>pgp<span class="w"> </span>update
 </span></pre></div>
 </div>

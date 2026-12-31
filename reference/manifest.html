@@ -365,11 +365,11 @@ old signer.</p>
 is in its <code class="docutils literal notranslate"><span class="pre">#</span> <span class="pre">vault-wrap</span></code> line: the first 16 hex digits of a SHA-256 over the
 backend, the recipient group of the entry’s path, the signer and <code class="docutils literal notranslate"><span class="pre">sign_key</span></code>. A
 record without that line goes by the seal key.</p>
-<p>A changed setting rewrites records and no payloads. A full <code class="docutils literal notranslate"><span class="pre">seal</span></code> writes again
+<p>A changed setting rewrites only records and leaves payloads untouched. A full <code class="docutils literal notranslate"><span class="pre">seal</span></code> writes again
 each record it opens whose line is not what the configuration gives, and the
 stub when the seal key differs, so a rule for one path costs one record and
-the stub. A payload under its own data key names no recipient and carries no
-signature, so nothing in it depends on the settings. A payload with no data
+the stub. A payload under its own data key omits recipients and signatures,
+so nothing in it depends on the settings. A payload with no data
 key has the old recipient inside the blob, and is encrypted again under a
 fresh data key.</p>
 <p>The first <code class="docutils literal notranslate"><span class="pre">add</span></code> of a vault records the seal key. A manifest with no recorded
@@ -501,7 +501,7 @@ payload alone.</p>
 </div>
 <p>A vault may hold both formats while a migration drains. The data key is the
 discriminator: an entry that has one is v6, an entry without is encrypted to
-the recipient directly. The two cannot disagree, because a key is only ever
+the recipient directly. The two cannot disagree; a key is only ever
 written by the encryption that used it.</p>
 <section id="key-files">
 <h4><a class="toc-backref" href="#id15" role="doc-backlink">3.1.1 Key files</a><a class="headerlink" href="#key-files" title="Link to this heading">¶</a></h4>
@@ -551,7 +551,7 @@ tamper signal. See <a class="reference external" href="../howto/machine-writers.
 <p>A record signs one entry, and its id is the name of its file. It does not sign
 the set of entries, and it does not say which of two signed versions of an
 entry is the later one. The optional <a class="reference external" href="log.html">vault log</a> signs both. In a
-vault that has one, a record that is not the one the log names stops every
+vault that has one, any record other than the one the log names stops every
 command that checks the files against the log, and <code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code>
 compares the files with the signed log and not with the blob-index.</p>
 <p>For the signed records this prevents forgery (attacker encrypts a malicious
@@ -593,9 +593,9 @@ same line, plus a <code class="docutils literal notranslate"><span class="pre">#
 recipients and not signed. The path stays inside the ciphertext. Existing
 <code class="docutils literal notranslate"><span class="pre">e/</span></code> records, payloads, <code class="docutils literal notranslate"><span class="pre">keys.*</span></code> and the manifest are not opened and not
 rewritten.</p>
-<p>A signature on <code class="docutils literal notranslate"><span class="pre">e/</span></code> proves the long-term signing key produced that ciphertext.
-An encrypt-only fragment has no signature. A per-run key would prove only that
-the writer could sign what it had just written.</p>
+<p>A signature on <code class="docutils literal notranslate"><span class="pre">e/</span></code> establishes that the long-term signing key produced that
+ciphertext. An encrypt-only fragment has no signature. A per-run key would show
+only that the writer could sign what it had just written.</p>
 <p>A signed record wins when both exist for one id or one path. A keyed load
 does not trust an unsigned fragment while signing is required. <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> rewrites a fragment that does not duplicate a signed entry as a
 signed <code class="docutils literal notranslate"><span class="pre">e/</span></code> record and deletes the fragment, once its payload has given the

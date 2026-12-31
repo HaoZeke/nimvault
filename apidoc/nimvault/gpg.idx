@@ -1,46 +1,46 @@
 nimTitle	gpg	nimvault/gpg.html	module nimvault/gpg		0
 nim	NimvaultError	nimvault/gpg.html#NimvaultError	object NimvaultError		8
 nim	GpgConfig	nimvault/gpg.html#GpgConfig	object GpgConfig		10
-nim	nvRaise	nimvault/gpg.html#nvRaise,string,int	proc nvRaise(msg: string; code = 1)		30
-nim	readVaultBytes	nimvault/gpg.html#readVaultBytes,string	proc readVaultBytes(path: string): string		45
-nim	recordPaths	nimvault/gpg.html#recordPaths.i,string	iterator recordPaths(dir: string): string		51
-nim	childEnv	nimvault/gpg.html#childEnv	proc childEnv(): StringTableRef		72
-nim	nvSpawn	nimvault/gpg.html#nvSpawn,string,openArray[string],set[ProcessOption]	proc nvSpawn(command: string; args: openArray[string]; options: set[ProcessOption]): Process		78
-nim	openOwnedOutput	nimvault/gpg.html#openOwnedOutput,string	proc openOwnedOutput(path: string): cint		83
-nim	copyVaultFile	nimvault/gpg.html#copyVaultFile,string,string	proc copyVaultFile(src, dest: string)		92
-nim	prepareOwnedFile	nimvault/gpg.html#prepareOwnedFile,string	proc prepareOwnedFile(path: string)		111
-nim	withOwnedFd	nimvault/gpg.html#withOwnedFd.t,string,untyped,untyped	template withOwnedFd(path: string; fd: untyped; body: untyped)		117
-nim	nvQuiet	nimvault/gpg.html#nvQuiet	var nvQuiet		125
-nim	nvNonInteractive	nimvault/gpg.html#nvNonInteractive	var nvNonInteractive		126
-nim	pinentryInsert	nimvault/gpg.html#pinentryInsert,seq[string]	proc pinentryInsert(args: var seq[string])		131
-nim	gpgFailureCode	nimvault/gpg.html#gpgFailureCode,string	proc gpgFailureCode(output: string): int		145
-nim	gpgSecretKeyPresent	nimvault/gpg.html#gpgSecretKeyPresent	proc gpgSecretKeyPresent(): bool		156
-nim	explicitPublicOnly	nimvault/gpg.html#explicitPublicOnly,GpgConfig	proc explicitPublicOnly(cfg: GpgConfig): bool		189
-nim	publicKeyOnly	nimvault/gpg.html#publicKeyOnly,GpgConfig	proc publicKeyOnly(cfg: GpgConfig): bool		196
-nim	VaultConfigFile	nimvault/gpg.html#VaultConfigFile	tuple VaultConfigFile		214
-nim	resolveRecipient	nimvault/gpg.html#resolveRecipient,string,string,string	proc resolveRecipient(cli, env, configRecipient: string): string		258
-nim	initGpgConfig	nimvault/gpg.html#initGpgConfig,string,string	proc initGpgConfig(cliRecipient: string; repo: string): GpgConfig		274
-nim	gpgStatusHas	nimvault/gpg.html#gpgStatusHas,string,string	proc gpgStatusHas(status, token: string): bool		322
-nim	vaultSignerSpecs	nimvault/gpg.html#vaultSignerSpecs,GpgConfig	proc vaultSignerSpecs(cfg: GpgConfig): seq[string]		333
-nim	signerFingerprints	nimvault/gpg.html#signerFingerprints,seq[string]	proc signerFingerprints(specs: seq[string]; secretOnly = false): seq[string]		441
-nim	vaultSigners	nimvault/gpg.html#vaultSigners,GpgConfig	proc vaultSigners(cfg: GpgConfig): seq[string]		489
-nim	settledRecipient	nimvault/gpg.html#settledRecipient,GpgConfig	proc settledRecipient(cfg: GpgConfig): string		494
-nim	AgeGpgSigner	nimvault/gpg.html#AgeGpgSigner	const AgeGpgSigner		513
-nim	signingKey	nimvault/gpg.html#signingKey,GpgConfig	proc signingKey(cfg: GpgConfig): string		536
-nim	validSigners	nimvault/gpg.html#validSigners,string	proc validSigners(status: string): seq[string]		546
-nim	gpgSignerProblem	nimvault/gpg.html#gpgSignerProblem,string,string,seq[string]	proc gpgSignerProblem(status, path: string; allowed: seq[string]): string		561
-nim	gpgEncrypt	nimvault/gpg.html#gpgEncrypt,GpgConfig,string,string	proc gpgEncrypt(cfg: GpgConfig; inPath, outPath: string)		576
-nim	gpgVerdict	nimvault/gpg.html#gpgVerdict,string,string,int,bool,seq[string]	proc gpgVerdict(status, path: string; code: int; verifySig: bool;\n           allowed: seq[string]; checkPresent = false): string		601
-nim	gpgNoSecretKey	nimvault/gpg.html#gpgNoSecretKey,string	proc gpgNoSecretKey(status: string): bool		658
-nim	gpgAgentRefused	nimvault/gpg.html#gpgAgentRefused,string,int	proc gpgAgentRefused(status: string; code: int): bool		671
-nim	gpgDecryptAttempts	nimvault/gpg.html#gpgDecryptAttempts	const gpgDecryptAttempts		679
-nim	gpgDecrypt	nimvault/gpg.html#gpgDecrypt,GpgConfig,string,string	proc gpgDecrypt(cfg: GpgConfig; inPath, outPath: string; verifySig = false)		681
-nim	gpgDecryptToString	nimvault/gpg.html#gpgDecryptToString,GpgConfig,string,int	proc gpgDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                   checkPresent = false; limit = 0): string		712
-nim	gpgDetachSign	nimvault/gpg.html#gpgDetachSign,GpgConfig,string	proc gpgDetachSign(cfg: GpgConfig; inPath: string): string		740
-nim	gpgVerifiedSigners	nimvault/gpg.html#gpgVerifiedSigners,GpgConfig,string,string,string	proc gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]		758
-nim	gpgVerifyDetached	nimvault/gpg.html#gpgVerifyDetached,GpgConfig,string,string,string	proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)		782
-nim	gpgParallelism	nimvault/gpg.html#gpgParallelism	proc gpgParallelism(): int		786
-nim	sha256sum	nimvault/gpg.html#sha256sum,string	proc sha256sum(path: string): string		816
-nim	vaultDigest	nimvault/gpg.html#vaultDigest,string	proc vaultDigest(path: string): string		823
-nim	sha256sumBytes	nimvault/gpg.html#sha256sumBytes,string	proc sha256sumBytes(data: string): string		828
-nim	trustSettings	nimvault/gpg.html#trustSettings,string	proc trustSettings(repo: string): seq[tuple[name, value: string]]		836
+nim	nvRaise	nimvault/gpg.html#nvRaise,string,int	proc nvRaise(msg: string; code = 1)		31
+nim	readVaultBytes	nimvault/gpg.html#readVaultBytes,string	proc readVaultBytes(path: string): string		46
+nim	recordPaths	nimvault/gpg.html#recordPaths.i,string	iterator recordPaths(dir: string): string		52
+nim	childEnv	nimvault/gpg.html#childEnv	proc childEnv(): StringTableRef		73
+nim	nvSpawn	nimvault/gpg.html#nvSpawn,string,openArray[string],set[ProcessOption]	proc nvSpawn(command: string; args: openArray[string]; options: set[ProcessOption]): Process		79
+nim	openOwnedOutput	nimvault/gpg.html#openOwnedOutput,string	proc openOwnedOutput(path: string): cint		84
+nim	copyVaultFile	nimvault/gpg.html#copyVaultFile,string,string	proc copyVaultFile(src, dest: string)		93
+nim	prepareOwnedFile	nimvault/gpg.html#prepareOwnedFile,string	proc prepareOwnedFile(path: string)		112
+nim	withOwnedFd	nimvault/gpg.html#withOwnedFd.t,string,untyped,untyped	template withOwnedFd(path: string; fd: untyped; body: untyped)		118
+nim	nvQuiet	nimvault/gpg.html#nvQuiet	var nvQuiet		126
+nim	nvNonInteractive	nimvault/gpg.html#nvNonInteractive	var nvNonInteractive		127
+nim	pinentryInsert	nimvault/gpg.html#pinentryInsert,seq[string]	proc pinentryInsert(args: var seq[string])		132
+nim	gpgFailureCode	nimvault/gpg.html#gpgFailureCode,string	proc gpgFailureCode(output: string): int		146
+nim	gpgSecretKeyPresent	nimvault/gpg.html#gpgSecretKeyPresent	proc gpgSecretKeyPresent(): bool		157
+nim	explicitPublicOnly	nimvault/gpg.html#explicitPublicOnly,GpgConfig	proc explicitPublicOnly(cfg: GpgConfig): bool		190
+nim	publicKeyOnly	nimvault/gpg.html#publicKeyOnly,GpgConfig	proc publicKeyOnly(cfg: GpgConfig): bool		197
+nim	VaultConfigFile	nimvault/gpg.html#VaultConfigFile	tuple VaultConfigFile		215
+nim	resolveRecipient	nimvault/gpg.html#resolveRecipient,string,string,string	proc resolveRecipient(cli, env, configRecipient: string): string		261
+nim	initGpgConfig	nimvault/gpg.html#initGpgConfig,string,string	proc initGpgConfig(cliRecipient: string; repo: string): GpgConfig		277
+nim	gpgStatusHas	nimvault/gpg.html#gpgStatusHas,string,string	proc gpgStatusHas(status, token: string): bool		330
+nim	vaultSignerSpecs	nimvault/gpg.html#vaultSignerSpecs,GpgConfig	proc vaultSignerSpecs(cfg: GpgConfig): seq[string]		341
+nim	signerFingerprints	nimvault/gpg.html#signerFingerprints,seq[string]	proc signerFingerprints(specs: seq[string]; secretOnly = false): seq[string]		449
+nim	vaultSigners	nimvault/gpg.html#vaultSigners,GpgConfig	proc vaultSigners(cfg: GpgConfig): seq[string]		497
+nim	settledRecipient	nimvault/gpg.html#settledRecipient,GpgConfig	proc settledRecipient(cfg: GpgConfig): string		502
+nim	AgeGpgSigner	nimvault/gpg.html#AgeGpgSigner	const AgeGpgSigner		521
+nim	signingKey	nimvault/gpg.html#signingKey,GpgConfig	proc signingKey(cfg: GpgConfig): string		544
+nim	validSigners	nimvault/gpg.html#validSigners,string	proc validSigners(status: string): seq[string]		554
+nim	gpgSignerProblem	nimvault/gpg.html#gpgSignerProblem,string,string,seq[string]	proc gpgSignerProblem(status, path: string; allowed: seq[string]): string		569
+nim	gpgEncrypt	nimvault/gpg.html#gpgEncrypt,GpgConfig,string,string	proc gpgEncrypt(cfg: GpgConfig; inPath, outPath: string)		584
+nim	gpgVerdict	nimvault/gpg.html#gpgVerdict,string,string,int,bool,seq[string]	proc gpgVerdict(status, path: string; code: int; verifySig: bool;\n           allowed: seq[string]; checkPresent = false): string		609
+nim	gpgNoSecretKey	nimvault/gpg.html#gpgNoSecretKey,string	proc gpgNoSecretKey(status: string): bool		666
+nim	gpgAgentRefused	nimvault/gpg.html#gpgAgentRefused,string,int	proc gpgAgentRefused(status: string; code: int): bool		679
+nim	gpgDecryptAttempts	nimvault/gpg.html#gpgDecryptAttempts	const gpgDecryptAttempts		687
+nim	gpgDecrypt	nimvault/gpg.html#gpgDecrypt,GpgConfig,string,string	proc gpgDecrypt(cfg: GpgConfig; inPath, outPath: string; verifySig = false)		689
+nim	gpgDecryptToString	nimvault/gpg.html#gpgDecryptToString,GpgConfig,string,int	proc gpgDecryptToString(cfg: GpgConfig; inPath: string; verifySig = false;\n                   checkPresent = false; limit = 0): string		720
+nim	gpgDetachSign	nimvault/gpg.html#gpgDetachSign,GpgConfig,string	proc gpgDetachSign(cfg: GpgConfig; inPath: string): string		748
+nim	gpgVerifiedSigners	nimvault/gpg.html#gpgVerifiedSigners,GpgConfig,string,string,string	proc gpgVerifiedSigners(cfg: GpgConfig; sigPath, dataPath, what: string): seq[string]		766
+nim	gpgVerifyDetached	nimvault/gpg.html#gpgVerifyDetached,GpgConfig,string,string,string	proc gpgVerifyDetached(cfg: GpgConfig; sigPath, dataPath, what: string)		790
+nim	gpgParallelism	nimvault/gpg.html#gpgParallelism	proc gpgParallelism(): int		794
+nim	sha256sum	nimvault/gpg.html#sha256sum,string	proc sha256sum(path: string): string		824
+nim	vaultDigest	nimvault/gpg.html#vaultDigest,string	proc vaultDigest(path: string): string		831
+nim	sha256sumBytes	nimvault/gpg.html#sha256sumBytes,string	proc sha256sumBytes(data: string): string		836
+nim	trustSettings	nimvault/gpg.html#trustSettings,string	proc trustSettings(repo: string): seq[tuple[name, value: string]]		844

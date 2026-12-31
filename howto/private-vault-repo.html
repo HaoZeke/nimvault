@@ -273,18 +273,18 @@ the blobs came from.</p>
 repository</p></li>
 <li><p>the current git repository, which is the behaviour that predates this</p></li>
 </ol>
-<p>The pointer file is the one to reach for day to day, because it makes
+<p>The pointer file is the practical default day to day; it makes
 <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">status</span></code> work from the content repository with nothing else set up:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nb">cd</span><span class="w"> </span>~/.local/share/chezmoi
 </span><span data-line="2"><span class="nb">printf</span><span class="w"> </span><span class="s1">&#39;# vault lives here\n~/Git/private/dotfiles-vault\n&#39;</span><span class="w"> </span>&gt;<span class="w"> </span>.nimvault
 </span><span data-line="3">nimvault<span class="w"> </span>status<span class="w">        </span><span class="c1"># reads the vault in the other repository</span>
 </span></pre></div>
 </div>
-<p>Commit <code class="docutils literal notranslate"><span class="pre">.nimvault</span></code>. It names a path, not a secret.</p>
+<p>Commit <code class="docutils literal notranslate"><span class="pre">.nimvault</span></code>. It stores only a path.</p>
 </section>
 <section id="moving-an-existing-vault">
 <h2><a class="toc-backref" href="#id3" role="doc-backlink">2 Moving an existing vault</a><a class="headerlink" href="#moving-an-existing-vault" title="Link to this heading">¶</a></h2>
-<p>The vault is self-contained: <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> holds the manifest, the blobs and the
+<p>The vault is self-contained: <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> contains the manifest, the blobs and the
 data keys. Moving it is a directory move plus a pointer.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="c1"># 1. A private repository for it</span>
 </span><span data-line="2">gh<span class="w"> </span>repo<span class="w"> </span>create<span class="w"> </span>dotfiles-vault<span class="w"> </span>--private
@@ -323,8 +323,8 @@ rather than guessing:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: `root` is set while the vault lives in another repository.
 </span></pre></div>
 </div>
-<p>Set <code class="docutils literal notranslate"><span class="pre">root</span></code> to an absolute path, or unset it so entries store a <code class="docutils literal notranslate"><span class="pre">~/</span></code> prefix,
-which is what makes a vault portable between machines anyway.</p>
+<p>Set <code class="docutils literal notranslate"><span class="pre">root</span></code> to an absolute path, or unset it so entries store a <code class="docutils literal notranslate"><span class="pre">~/</span></code> prefix
+and stay portable between machines.</p>
 </section>
 </section>
 

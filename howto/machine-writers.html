@@ -143,7 +143,7 @@ data-aria-dark="Switch to auto color mode">
     </button>
     <div class="sy-scrollbar sy-rside-inner px-6 xl:top-16 xl:sticky xl:pl-0 pt-6 pb-4"><div class="localtoc"><h3>On this page</h3><ul>
 <li><a class="reference internal" href="#public-keys-only">Public keys only</a></li>
-<li><a class="reference internal" href="#what-a-signature-proves">What a signature proves</a></li>
+<li><a class="reference internal" href="#what-a-signature-establishes">What a signature establishes</a></li>
 <li><a class="reference internal" href="#recipients-by-path">Recipients by path</a></li>
 <li><a class="reference internal" href="#non-interactive">Non-interactive</a></li>
 <li><a class="reference internal" href="#check-without-a-key">Check without a key</a></li>
@@ -243,7 +243,7 @@ data-aria-dark="Switch to auto color mode">
 <li><p><a class="reference internal" href="#machine-writers" id="id1">Machine writers</a></p>
 <ul>
 <li><p><a class="reference internal" href="#public-keys-only" id="id2">Public keys only</a></p></li>
-<li><p><a class="reference internal" href="#what-a-signature-proves" id="id3">What a signature proves</a></p></li>
+<li><p><a class="reference internal" href="#what-a-signature-establishes" id="id3">What a signature establishes</a></p></li>
 <li><p><a class="reference internal" href="#recipients-by-path" id="id4">Recipients by path</a></p></li>
 <li><p><a class="reference internal" href="#non-interactive" id="id5">Non-interactive</a></p></li>
 <li><p><a class="reference internal" href="#check-without-a-key" id="id6">Check without a key</a></p></li>
@@ -262,14 +262,14 @@ missing or bad signature there is still fatal. A home with no secret key, or
 <p><code class="docutils literal notranslate"><span class="pre">add</span></code> and <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> then write three things and leave the rest of the vault
 alone:</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">.vault/&lt;id&gt;.gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">.age</span></code> – the payload, under a fresh data key</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">.vault/a/&lt;id&gt;.gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">.age</span></code> – the path, the hashes and the data key,
+<li><p><code class="docutils literal notranslate"><span class="pre">.vault/&lt;id&gt;.gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">.age</span></code>: the payload, under a fresh data key</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">.vault/a/&lt;id&gt;.gpg</span></code> or <code class="docutils literal notranslate"><span class="pre">.age</span></code>: the path, the hashes and the data key,
 encrypted to the wrap-rule recipients, not signed</p></li>
-<li><p>one line in <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code> – the id and the ciphertext sha256, no path</p></li>
+<li><p>one line in <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code>: the id and the ciphertext sha256, no path</p></li>
 </ul>
 <p>In a vault with a <a class="reference external" href="vault-log.html">vault log</a> the blob-index is not
 used and no line is written. <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> and <code class="docutils literal notranslate"><span class="pre">seal</span></code> do not read the log in
-this mode, because they use nothing it vouches for, and they sign no
+this mode since they use nothing it vouches for, and they sign no
 checkpoint. The payload and the fragment stay out of the log until a machine
 with the signing key runs <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code>, and stop no command there. The
 command says so on stderr:</p>
@@ -287,18 +287,18 @@ lists an in-repo plaintext path, as it does for any other add.</p>
 fragment can name the same path. Resealing an edited existing entry needs a
 secret key. An older binary ignores <code class="docutils literal notranslate"><span class="pre">.vault/a/</span></code>.</p>
 <p>gpg does this when the home has no secret key. age does it when the
-identity file is absent, because that file is the decrypt key and the ssh
+identity file is absent; that file is the decrypt key and the ssh
 key is only the signer. <code class="docutils literal notranslate"><span class="pre">--public-only</span></code> forces the lane even when a decrypt
 key is on disk.</p>
 </section>
-<section id="what-a-signature-proves">
-<h2><a class="toc-backref" href="#id3" role="doc-backlink">What a signature proves</a><a class="headerlink" href="#what-a-signature-proves" title="Link to this heading">¶</a></h2>
-<p>A signature on <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> proves the long-term signing key produced that
-ciphertext. gpg checks it while decrypting, so a runner with no secret key
+<section id="what-a-signature-establishes">
+<h2><a class="toc-backref" href="#id3" role="doc-backlink">What a signature establishes</a><a class="headerlink" href="#what-a-signature-establishes" title="Link to this heading">¶</a></h2>
+<p>A signature on <code class="docutils literal notranslate"><span class="pre">.vault/e/</span></code> establishes that the long-term signing key produced
+that ciphertext. gpg checks it while decrypting, so a runner with no secret key
 cannot. An age ssh signature verifies with the public allowed-signers file,
 and the payload digest is still inside the ciphertext.</p>
 <p>The fragment under <code class="docutils literal notranslate"><span class="pre">.vault/a/</span></code> is not signed. A key minted for that one run
-would prove only that the process which encrypted the fragment could also
+would show only that the process which encrypted the fragment could also
 sign it. Anyone holding the recipient public key can do that, so it is not
 used. The same person can rewrite <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code>, which is unsigned and
 carries no paths. A keyless <code class="docutils literal notranslate"><span class="pre">check</span></code> that matches the blob-index detects
@@ -336,7 +336,7 @@ secret key.</p>
 <p><code class="docutils literal notranslate"><span class="pre">personas/mosswell/**</span></code> matches paths under that directory and seals them to
 that persona and the owner. <code class="docutils literal notranslate"><span class="pre">\*\*</span></code> is the fallback for everything else.</p>
 <p>A rule that matches and names no recipient fails before any file is written.
-The entry is not silently sealed to <code class="docutils literal notranslate"><span class="pre">recipient</span></code>.</p>
+The entry is never sealed to <code class="docutils literal notranslate"><span class="pre">recipient</span></code> by fallback.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: wrap rule &#39;personas/mosswell/**&#39; matches personas/mosswell/note.txt but names no recipient
 </span></pre></div>
 </div>
@@ -412,9 +412,9 @@ accidental drift only. Pass <code class="docutils literal notranslate"><span cla
 </div>
 <p>Added, changed and missing ids are problems. If ciphertext exists and there
 is no index and no <code class="docutils literal notranslate"><span class="pre">--digests</span></code> file, the problem is <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">blob-index</span> <span class="pre">and</span> <span class="pre">no</span> <span class="pre">digest</span> <span class="pre">list;</span> <span class="pre">cannot</span> <span class="pre">check</span> <span class="pre">without</span> <span class="pre">a</span> <span class="pre">key</span></code>. If the blob-index and the records
-are both gone but a manifest or data-key file remains, that is not an empty
-vault: <code class="docutils literal notranslate"><span class="pre">check</span></code> fails unless <code class="docutils literal notranslate"><span class="pre">--digests</span></code> is passed, which is what a CI job
-needs in order to pass.</p>
+are both gone but a manifest or data-key file remains, the vault is still
+non-empty: <code class="docutils literal notranslate"><span class="pre">check</span></code> fails unless <code class="docutils literal notranslate"><span class="pre">--digests</span></code> is passed, as required for a CI job
+to pass.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--write-digests</span> <span class="pre">FILE</span></code> writes every file under <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> except <code class="docutils literal notranslate"><span class="pre">config</span></code> and
 <code class="docutils literal notranslate"><span class="pre">\*.tmp</span></code>, including the blob-index. The file is the bytes on disk, even when
 the check is already dirty.</p>
@@ -427,7 +427,7 @@ the check is already dirty.</p>
 problem and the exit is 2. A new entry that is in the blob-index is
 internally consistent, and it still fails a comparison with an older
 snapshot. Write the list after a clean seal. Pass <code class="docutils literal notranslate"><span class="pre">--digests</span></code> to detect
-drift from that snapshot, not from a list rewritten in the same change.
+drift from that saved snapshot rather than a list rewritten in the same change.
 <code class="docutils literal notranslate"><span class="pre">--json</span></code> puts the id lists under <code class="docutils literal notranslate"><span class="pre">manifest</span></code> and the path lists under
 <code class="docutils literal notranslate"><span class="pre">digests</span></code>. <code class="docutils literal notranslate"><span class="pre">anchor</span></code> is <code class="docutils literal notranslate"><span class="pre">manifest</span></code>, <code class="docutils literal notranslate"><span class="pre">blob-index</span></code>, <code class="docutils literal notranslate"><span class="pre">log</span></code>, <code class="docutils literal notranslate"><span class="pre">digests</span></code> or <code class="docutils literal notranslate"><span class="pre">none</span></code>.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Fail if ciphertext drifted</span>

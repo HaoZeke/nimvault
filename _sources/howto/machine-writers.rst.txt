@@ -19,16 +19,16 @@ missing or bad signature there is still fatal. A home with no secret key, or
 ``add`` and ``add-dir`` then write three things and leave the rest of the vault
 alone:
 
-- ``.vault/<id>.gpg`` or ``.age`` -- the payload, under a fresh data key
+- ``.vault/<id>.gpg`` or ``.age``: the payload, under a fresh data key
 
-- ``.vault/a/<id>.gpg`` or ``.age`` -- the path, the hashes and the data key,
+- ``.vault/a/<id>.gpg`` or ``.age``: the path, the hashes and the data key,
   encrypted to the wrap-rule recipients, not signed
 
-- one line in ``.vault/blob-index`` -- the id and the ciphertext sha256, no path
+- one line in ``.vault/blob-index``: the id and the ciphertext sha256, no path
 
 In a vault with a `vault log <vault-log.html>`_ the blob-index is not
 used and no line is written. ``add``, ``add-dir`` and ``seal`` do not read the log in
-this mode, because they use nothing it vouches for, and they sign no
+this mode since they use nothing it vouches for, and they sign no
 checkpoint. The payload and the fragment stay out of the log until a machine
 with the signing key runs ``rotate --adopt``, and stop no command there. The
 command says so on stderr:
@@ -52,20 +52,20 @@ fragment can name the same path. Resealing an edited existing entry needs a
 secret key. An older binary ignores ``.vault/a/``.
 
 gpg does this when the home has no secret key. age does it when the
-identity file is absent, because that file is the decrypt key and the ssh
+identity file is absent; that file is the decrypt key and the ssh
 key is only the signer. ``--public-only`` forces the lane even when a decrypt
 key is on disk.
 
-What a signature proves
------------------------
+What a signature establishes
+----------------------------
 
-A signature on ``.vault/e/`` proves the long-term signing key produced that
-ciphertext. gpg checks it while decrypting, so a runner with no secret key
+A signature on ``.vault/e/`` establishes that the long-term signing key produced
+that ciphertext. gpg checks it while decrypting, so a runner with no secret key
 cannot. An age ssh signature verifies with the public allowed-signers file,
 and the payload digest is still inside the ciphertext.
 
 The fragment under ``.vault/a/`` is not signed. A key minted for that one run
-would prove only that the process which encrypted the fragment could also
+would show only that the process which encrypted the fragment could also
 sign it. Anyone holding the recipient public key can do that, so it is not
 used. The same person can rewrite ``.vault/blob-index``, which is unsigned and
 carries no paths. A keyless ``check`` that matches the blob-index detects
@@ -110,7 +110,7 @@ The first matching ``wrap`` rule decides. An entry matching none uses
 that persona and the owner. ``\*\*`` is the fallback for everything else.
 
 A rule that matches and names no recipient fails before any file is written.
-The entry is not silently sealed to ``recipient``.
+The entry is never sealed to ``recipient`` by fallback.
 
 .. code:: text
 
@@ -188,9 +188,9 @@ accidental drift only. Pass ``--digests`` for a tamper check.
 
 Added, changed and missing ids are problems. If ciphertext exists and there
 is no index and no ``--digests`` file, the problem is ``no blob-index and no digest list; cannot check without a key``. If the blob-index and the records
-are both gone but a manifest or data-key file remains, that is not an empty
-vault: ``check`` fails unless ``--digests`` is passed, which is what a CI job
-needs in order to pass.
+are both gone but a manifest or data-key file remains, the vault is still
+non-empty: ``check`` fails unless ``--digests`` is passed, as required for a CI job
+to pass.
 
 ``--write-digests FILE`` writes every file under ``.vault/`` except ``config`` and
 ``\*.tmp``, including the blob-index. The file is the bytes on disk, even when
@@ -206,7 +206,7 @@ the check is already dirty.
 problem and the exit is 2. A new entry that is in the blob-index is
 internally consistent, and it still fails a comparison with an older
 snapshot. Write the list after a clean seal. Pass ``--digests`` to detect
-drift from that snapshot, not from a list rewritten in the same change.
+drift from that saved snapshot rather than a list rewritten in the same change.
 ``--json`` puts the id lists under ``manifest`` and the path lists under
 ``digests``. ``anchor`` is ``manifest``, ``blob-index``, ``log``, ``digests`` or ``none``.
 

@@ -268,7 +268,7 @@ data-aria-dark="Switch to auto color mode">
 </li>
 </ul>
 </nav>
-<p>This is the threat model for the CLI, not a third-party audit.</p>
+<p>This document is the threat model for the CLI rather than a third-party audit.</p>
 <section id="assets">
 <h2><a class="toc-backref" href="#id2" role="doc-backlink">Assets</a><a class="headerlink" href="#assets" title="Link to this heading">¶</a></h2>
 <ul class="simple">
@@ -366,7 +366,7 @@ them.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code> pointed at a file in the repository, or a changed
 <code class="docutils literal notranslate"><span class="pre">signer_identity</span></code>, makes records signed with their ssh key verify.</p></li>
 </ul>
-<p>No signature in the vault can vouch for the file that names the signers.
+<p>No signature in the vault can vouch for the file listing the signers.
 Review a diff to <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> as you would review code, and read it
 before the next <code class="docutils literal notranslate"><span class="pre">unseal</span></code> or <code class="docutils literal notranslate"><span class="pre">seal</span></code> on that checkout. A pull request that
 touches it changes the trust root. In a vault with a log a checkout remembers
@@ -431,17 +431,17 @@ hash to. Each branch remembers its last verified checkpoints.</p>
 <td><p>the log is shorter than the checkpoint this checkout remembers; commands stop with exit code 2</p></td>
 </tr>
 <tr class="row-even"><td><p>A line of <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code> changed</p></td>
-<td><p>is taken as it stands</p></td>
+<td><p>is taken as written</p></td>
 <td><p>differs from what this checkout remembers; commands stop with exit code 2</p></td>
 </tr>
 <tr class="row-odd"><td><p>A file altered or planted, checked without a secret key</p></td>
 <td><p>the blob-index shows accidental drift only</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> fails, because nobody without a signing key can add a leaf; an unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its payload pass</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">check</span> <span class="pre">--public-only</span></code> fails; nobody without a signing key can add a leaf (an unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its payload pass)</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>To hide one of the first three changes, the leaves that give it away have to
+<p>To conceal one of the first three changes, the leaves that give it away have to
 go as well. That makes the log shorter or changes a leaf this checkout has
 verified, and a checkout refuses both.</p>
 <p>The log also holds what every file hashed to after every write, signed, at
@@ -478,8 +478,7 @@ on each branch. A new name can present an older signed history.
 Trust settings must match a configuration this checkout has
 verified, or the reader must repin explicitly. A repin can also
 accept a rollback. All detached commits share one history.</p></li>
-<li><p>Other programs. The vault lock keeps other nimvault commands out and
-nothing else. A command signs the files it wrote, as they are on disk when
+<li><p>Other programs. The vault lock keeps out only other nimvault commands. A command signs the files it wrote, as they are on disk when
 it ends. What another program puts in one of them before that is signed with
 it; any other file it changed is not, and the next command compares it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">signer</span> <span class="pre">=</span> <span class="pre">none</span></code>. The checkpoint then carries a SHA-256 of its text. That
@@ -523,15 +522,15 @@ forward secrecy stays as it is.</p></li>
 opens with an old data key.</p></li>
 <li><p>A private vault repository is the way to keep ciphertext off a public
 remote. Rotation cannot reach the GitHub fork network.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> is a migration hatch. It is not a daily mode. It
-accepts an unsigned record from anyone who holds the recipient’s public key
+<li><p><code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> is a migration hatch rather than a daily mode. It
+accepts an unsigned record from anyone who has the recipient’s public key
 and can write to the repository. A signature that is present must still
 verify and come from a configured signer.</p></li>
 </ul>
 </section>
 <section id="in-repo-review-2026-09">
 <h2><a class="toc-backref" href="#id11" role="doc-backlink">In-repo review (2026-09)</a><a class="headerlink" href="#in-repo-review-2026-09" title="Link to this heading">¶</a></h2>
-<p>Not a third-party audit. Findings from reading <code class="docutils literal notranslate"><span class="pre">src/</span></code> and the test suite,
+<p>An internal review rather than a third-party audit. Findings from reading <code class="docutils literal notranslate"><span class="pre">src/</span></code> and the test suite,
 then fixing what was independently true:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">add</span></code> / <code class="docutils literal notranslate"><span class="pre">rm</span></code> / <code class="docutils literal notranslate"><span class="pre">mv</span></code> / <code class="docutils literal notranslate"><span class="pre">add-dir</span></code> used to drop the seal-key header (fixed).</p></li>
@@ -593,7 +592,7 @@ list is itself a failure.</p></li>
 <ul class="simple">
 <li><p>Blob counts, sizes and mtimes are visible.</p></li>
 <li><p>Old git objects survive <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code>. Nothing here rewrites history.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">scan</span></code> matches a fixed pattern list. It skips binaries, files over 2MB,
+<li><p><code class="docutils literal notranslate"><span class="pre">scan</span></code> matches a fixed pattern list. It skips binaries, files over 2 MB,
 lines over 2000 characters, and dependency directories on a worktree walk.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">--allow-unsigned</span></code> remains a migration hatch: it accepts missing signatures
 from legacy records, and does not skip blob-hash verification. A good
@@ -652,7 +651,7 @@ recipient key can sign records for any path.</p></li>
 <li><p>With the age backend, a record whose stanza for this identity is corrupted
 reads as one for another wrap group: age reports both as no identity
 matched. <code class="docutils literal notranslate"><span class="pre">unseal</span></code> and <code class="docutils literal notranslate"><span class="pre">check</span></code> print how many records they skipped. The gpg
-backend tells the two apart and fails.</p></li>
+backend distinguishes the two cases and fails.</p></li>
 </ul>
 </section>
 </section>

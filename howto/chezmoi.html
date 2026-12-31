@@ -313,7 +313,15 @@ unseen. To go on with the other dotfiles, keep the message:</p>
 </span></pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">unseal</span></code> writes what the vault holds over each file on disk. Run <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">seal</span></code>
-after you edit a vaulted file, or the next <code class="docutils literal notranslate"><span class="pre">chezmoi</span> <span class="pre">apply</span></code> undoes the edit.</p>
+after you edit a vaulted file, or the next <code class="docutils literal notranslate"><span class="pre">chezmoi</span> <span class="pre">apply</span></code> undoes the edit.
+A program can also write such a file, for example when it renews a login. To
+keep those files, add <code class="docutils literal notranslate"><span class="pre">keep_edits</span> <span class="pre">=</span> <span class="pre">yes</span></code> to <code class="docutils literal notranslate"><span class="pre">.vault/config</span></code>. <code class="docutils literal notranslate"><span class="pre">unseal</span></code> then
+leaves a file alone when no seal ever stored its content, names it and exits 4.
+This line lets <code class="docutils literal notranslate"><span class="pre">chezmoi</span> <span class="pre">apply</span></code> go on after that code and stops it after every
+other failure:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1">nimvault<span class="w"> </span>unseal<span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">[</span><span class="w"> </span><span class="nv">$?</span><span class="w"> </span>-eq<span class="w"> </span><span class="m">4</span><span class="w"> </span><span class="o">]</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
+</span></pre></div>
+</div>
 <p>Add the template data to your chezmoi source directory. For
 <code class="docutils literal notranslate"><span class="pre">.chezmoidata.toml</span></code>:</p>
 <div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="n">setup_vault</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;yes&quot;</span>

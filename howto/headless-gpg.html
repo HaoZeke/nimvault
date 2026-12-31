@@ -250,15 +250,15 @@ data-aria-dark="Switch to auto color mode">
 </ul>
 </nav>
 <p>Every command that reads the vault needs the secret key that opens the
-records, because paths and blob digests live inside them. <code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">check</span></code> and
-<code class="docutils literal notranslate"><span class="pre">rotate</span></code> open only the records. <code class="docutils literal notranslate"><span class="pre">seal</span></code>, <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code>, <code class="docutils literal notranslate"><span class="pre">get</span></code>, <code class="docutils literal notranslate"><span class="pre">lock</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> and <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> also encrypt or decrypt payloads. This page is how
-to unlock GPG when there is no pinentry.</p>
+records; paths and blob digests live inside them. <code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">check</span></code> and
+<code class="docutils literal notranslate"><span class="pre">rotate</span></code> open only the records. <code class="docutils literal notranslate"><span class="pre">seal</span></code>, <code class="docutils literal notranslate"><span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code>, <code class="docutils literal notranslate"><span class="pre">get</span></code>, <code class="docutils literal notranslate"><span class="pre">lock</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> and <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code> also encrypt or decrypt payloads. This page shows
+how to authorize GPG when there is no pinentry.</p>
 <p>The service-vault howto is a different problem: a dedicated empty-passphrase
-key for one machine. Do not unlock a personal passphrase-protected key in CI
-if a service vault can hold the secret instead.</p>
+key for one machine. Do not open a personal passphrase-protected key in CI
+if a service vault can store the secret instead.</p>
 <section id="throwaway-unprotected-key-ci">
 <h2><a class="toc-backref" href="#id2" role="doc-backlink">Throwaway unprotected key (CI)</a><a class="headerlink" href="#throwaway-unprotected-key-ci" title="Link to this heading">¶</a></h2>
-<p>This is what <code class="docutils literal notranslate"><span class="pre">.github/workflows/ci_test.yml</span></code> does.</p>
+<p>The workflow in <code class="docutils literal notranslate"><span class="pre">.github/workflows/ci_test.yml</span></code> uses this setup.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nv">GNUPGHOME</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span>
 </span><span data-line="2">chmod<span class="w"> </span><span class="m">700</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$GNUPGHOME</span><span class="s2">&quot;</span>
 </span><span data-line="3"><span class="nb">export</span><span class="w"> </span>GNUPGHOME

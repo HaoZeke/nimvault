@@ -56,12 +56,12 @@ Legacy combined manifests retain every unselected row and remain combined;
 
 A selected seal requires the configured encryption settings to match the recorded
 seal-key marker. A vault-wide migration or key rotation requires an explicit
-full seal. This prevents a partial operation from regrouping
+full seal. That restriction prevents a partial operation from regrouping
 unselected data keys under new recipients. The selected entries use the existing
 encryption and signature checks.
 
-Only changed files are re-encrypted. Encryption output is not deterministic --
-both backends draw a fresh session key per run -- so re-encrypting an untouched
+Only changed files are re-encrypted. Encryption output is not deterministic
+(both backends draw a fresh session key per run), so re-encrypting an untouched
 file would still produce a different blob, and a one-file edit used to arrive as
 a diff touching every blob in the vault. An entry is skipped when its plaintext
 hash, its blob, and that blob's own hash all still agree with the manifest, so a
@@ -127,7 +127,7 @@ compare them with the vault log either.
 2.1.1 ``--force``
 ^^^^^^^^^^^^^^^^^
 
-Re-encrypt every selected entry, not only the changed ones. Ignored for a public-key
+Re-encrypt every selected entry, including unchanged ones. Ignored for a public-key
 writer, which cannot read the entries it would re-encrypt.
 
 2.1.2 ``--public-only``
@@ -147,12 +147,13 @@ Fail instead of prompting. See `machine writers <../howto/machine-writers.html>`
 
 .. code:: text
 
-    nimvault unseal [PATH...] [--recipient KEY] [--allow-unsigned] [--vault DIR]
+    nimvault unseal [PATH...] [--recipient KEY] [--keep-edits | --overwrite] [--allow-unsigned] [--vault DIR]
 
 With no path this restores the whole vault. Naming paths restores only
 those entries, and a directory restores everything beneath it. A selector
 that matches nothing is an error. What the vault holds goes over a file on
-disk, also over an edit that was not sealed. ``status`` shows such an edit.
+disk, also over an edit that was not sealed. ``status`` shows such an edit, and
+``--keep-edits`` leaves it alone.
 
 Before decrypting a payload, verifies:
 
@@ -187,8 +188,8 @@ restored file that git would pick up (``WARNING: PATH is NOT gitignored``).
 
 A record encrypted only to keys whose secret part is not on this machine
 belongs to a wrap group the machine is not in. ``unseal`` skips it and prints
-how many records it could not open. A record that names a key this machine
-holds and still does not decrypt is corrupt or forged, and is fatal.
+how many records it could not open. A record encrypted to a key this machine
+possesses that still fails to decrypt is corrupt or forged, and is fatal.
 
 Exits non-zero if:
 
@@ -213,7 +214,26 @@ Exits non-zero if:
 
 - Any target path escapes the expected boundary
 
-2.2.1 ``--allow-unsigned``
+2.2.1 ``--keep-edits`` and ``--overwrite``
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+With ``--keep-edits`` a file on disk stays as it is when no seal ever stored its
+content. The run restores the other files, lists the kept ones on stderr and
+exits 4. A vault with ``keep_edits = yes`` in
+`its configuration <config.html>`_ does so on every run, and ``--overwrite``
+takes the sealed copies for one run. The two flags exclude each other.
+
+Git says what a seal stored. ``unseal`` looks for the digest of the file in the
+committed versions of its record, those of merged branches included. A copy
+from an earlier seal is therefore replaced by the newest one. A version counts
+only when its signature verifies. A shallow clone or a vault without commits
+may know too little about an old copy, and that file stays as well.
+
+To go on, run ``nimvault seal PATH`` for the file on disk, or
+``nimvault unseal --overwrite PATH`` for the sealed copy. A symbolic link is
+replaced in either case, and the file it points to stays.
+
+2.2.2 ``--allow-unsigned``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Accept a record, manifest or blob that carries no signature. A signature that
@@ -358,7 +378,7 @@ Deliberately quiet, so nothing decorative shares the stream with a secret.
 Compare payload blobs to the records, and in a vault with a
 `vault log <log.html>`_ every file the log covers to the log. ``check`` decrypts no
 payload and signs nothing. Exit 2 when anything is inconsistent, so a pre-push
-hook or a CI job can gate on it. After the problems it prints what to run for
+hook or a CI job can enforce it. After the problems it prints what to run for
 them. A missing decrypt key on a signer-configured vault is a failure unless
 ``--public-only`` was given.
 
@@ -384,9 +404,9 @@ added. Failures are:
   record opening at all
 
 In a vault with a log these are failures too, payloads included: a changed
-file, a missing file, a file that was removed and is back, a file that is not
-in the log, a write that no log has an entry for, and a file of the vault that
-git ignores, because no other checkout gets it. A log that does not verify,
+file, a missing file, a file that was removed and is back, a file absent from
+the log, an unlogged write, and a vault file ignored by git (other checkouts
+never receive it). A log that does not verify,
 got shorter or is gone is one more problem in the list, and the rest of the
 check still runs.
 
@@ -432,8 +452,8 @@ vouches for it looks healthy there right up until an ``unseal`` somewhere else.
 Remove blobs in ``.vault/`` that no manifest entry points at.
 
 A command that fails removes the payloads it wrote. An orphan is what is left
-when one is killed before the record that names its payload is written, or when
-a merge keeps a payload and drops its record. It is not only clutter: it is a
+when one is killed before the record referencing its payload is written, or when
+a merge keeps a payload and drops its record. Beyond clutter, an orphan is a
 readable copy of a secret that nothing tracks, so nothing will ever rotate or
 remove it.
 
@@ -486,14 +506,15 @@ data key that has leaked.
 2.10.1 ``--rekey``
 ^^^^^^^^^^^^^^^^^^
 
-Re-encrypt every payload this machine opens under a fresh data key. This is the
+Re-encrypt every payload this machine opens under a fresh data key. Rekeying is the
 form that answers a suspected compromise of a data key or of the plaintext, and
 the only one that does. Churn is the intent, so it bypasses the incremental
 skip. See `configuration <config.html>`_ for taking a recipient out.
 
 It needs the plaintext of every entry on disk, as the vault holds it: with a
 file that was edited it stops and lists it. ``nimvault seal`` keeps what is on
-disk and ``nimvault unseal`` takes what the vault holds; run one of them first.
+disk and ``nimvault unseal --overwrite`` takes what the vault holds; run one of
+them first.
 Without a secret key it exits 3. It does not adopt; run ``--adopt`` first.
 
 2.10.2 ``--adopt``
@@ -528,7 +549,7 @@ on disk. Vaulted paths come from verified records and match by absolute path.
 ``NAME``'s remote-tracking refs already reach. A commit in ``REV`` that this clone
 does not have is an error that says to fetch first.
 
-The pattern list skips binaries, files over 2MB, lines over 2000 characters,
+The pattern list skips binaries, files over 2 MB, lines over 2000 characters,
 and dependency directories on a worktree walk. It does not print the matching
 line.
 
@@ -559,7 +580,7 @@ content hash are decrypted:
 
 ``[modified]``
     local differs from vault (``seal`` takes the local file,
-    ``unseal`` what the vault holds)
+    ``unseal --overwrite`` what the vault holds)
 
 ``[missing]``
     the vault has the entry and its file is not on disk (needs
@@ -781,7 +802,7 @@ or a removed log. A normal branch switch needs no repin.
 -----------------------
 
 Every command accepts ``--vault DIR``. The vault repository need not be the one
-you are standing in, which is what lets ``.vault/`` sit in a private repository
+you are standing in, letting ``.vault/`` sit in a private repository
 while the dotfiles it protects stay public. Resolution order:
 
 1. ``--vault DIR``
@@ -822,6 +843,8 @@ See the `private vault repository how-to <../howto/private-vault-repo.html>`_.
     |    2 | ``check`` or ``doctor`` found an inconsistency, or the vault log refused a command |
     +------+------------------------------------------------------------------------------------+
     |    3 | Non-interactive run would have prompted, or there is no secret key to use          |
+    +------+------------------------------------------------------------------------------------+
+    |    4 | ``unseal`` kept a file with an edit that no seal stored                            |
     +------+------------------------------------------------------------------------------------+
 
 What the vault log refuses is listed under ``log``. ``.vault/e`` or ``.vault/a`` as a

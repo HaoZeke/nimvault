@@ -336,7 +336,7 @@ deletion or the hash of a file. Each branch remembers the epoch,
 settings and last verified checkpoint of each writer. A shorter
 log or a changed prefix stops a load. A public-key writer can leave
 unsigned append fragments and their payloads.</p>
-<p>The leaves name files and hashes and nothing else: no entry path and no
+<p>The leaves record only files and hashes: no entry path and no
 plaintext digest.</p>
 </section>
 <section id="directory-layout">
@@ -422,8 +422,8 @@ A name here can bring an entry back even when it is not an id.</p></li>
 <p>The plaintext <code class="docutils literal notranslate"><span class="pre">config</span></code>, <code class="docutils literal notranslate"><span class="pre">blob-index</span></code>, <code class="docutils literal notranslate"><span class="pre">.gitattributes</span></code>, the log files,
 editor backups and temporary writes are outside this set. Changes to
 trust settings are checked separately.</p>
-<p>A covered file whose name cannot be a leaf path, because it holds a control
-character or is over 4096 bytes, gets no leaf from any command. It is not in
+<p>A covered file whose name cannot be a leaf path (it contains a control
+character or is over 4096 bytes) gets no leaf from any command. It is not in
 the log and stops a command like any other such file, and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code>
 cannot sign it: remove or rename the file.</p>
 </section>
@@ -439,7 +439,7 @@ log does not take one for an absent file:</p>
 fragment or its payload would pass</p></li>
 </ul>
 <p>A link in place of <code class="docutils literal notranslate"><span class="pre">e/</span></code> or <code class="docutils literal notranslate"><span class="pre">a/</span></code> is reported without walking through it.
-A record behind the link cannot satisfy a leaf that names it.</p>
+A record behind the link cannot satisfy a leaf naming it.</p>
 <p>No command signs a link. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> and <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">accept</span></code> fail with exit code 1
 while a link is among the files they would sign, and sign nothing:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: .vault/&lt;path&gt; is a symbolic link. The log signs regular files only: remove it or put the file back.
@@ -464,7 +464,7 @@ exit code 1 when <code class="docutils literal notranslate"><span class="pre">.v
 <h3><a class="toc-backref" href="#id8" role="doc-backlink">3.3 Order</a><a class="headerlink" href="#order" title="Link to this heading">¶</a></h3>
 <p>The clock is a Lamport clock (Lamport, CACM 1978,
 <a class="reference external" href="https://doi.org/10.1145/359545.359563">doi:10.1145/359545.359563</a>). A
-command stamps all its leaves with one more than the highest clock it
+command tags all its leaves with one more than the highest clock it
 loaded in this epoch and appends them sorted by path. The first write
 in an epoch has clock 1. A missing clock below the maximum can indicate a
 missing writer. A guarded command warns and <code class="docutils literal notranslate"><span class="pre">check</span></code> reports the gap.</p>
@@ -493,7 +493,7 @@ its newline</p>
 </dl>
 <p>The root commits to every leaf and to their order. The root over the first
 <code class="docutils literal notranslate"><span class="pre">m</span></code> leaves depends on those leaves alone, so a log that only grows keeps
-every earlier root reachable. This is the same tree RFC 6962 defines, which
+every earlier root reachable. That tree matches the one RFC 6962 defines, which
 is the one the C2SP documents name.</p>
 </section>
 <section id="checkpoint">
@@ -590,8 +590,8 @@ one the config yields:</p>
 <dt><code class="docutils literal notranslate"><span class="pre">none</span></code></dt><dd><p>the key id of the digest line</p>
 </dd>
 </dl>
-<p>A line under another name or key id is ignored, which is what the
-signed-note format asks for a line from an unknown key. At least one line
+<p>A line under another name or key id is ignored, as required by the
+signed-note format for a line from an unknown key. At least one line
 must count, and at most four may. Every line that counts must verify:</p>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">gpg</span></code></dt><dd><p>a good signature whose primary key the config names and
@@ -708,8 +708,8 @@ pin, and the root over the pinned number of leaves equals the pinned root.</p></
 <li><p>The signature verifies. This step is skipped when the checkpoint equals
 the pin: the root commits to every leaf, so it is the text whose signature
 this checkout has already checked, or has made itself.</p></li>
-<li><p>Each signed leaf parses. A malformed leaf might hide a removal, so a
-reader cannot silently pass over it.</p></li>
+<li><p>Each signed leaf parses. A malformed leaf might conceal a removal, so a
+reader cannot pass over it without failing.</p></li>
 </ol>
 <p>Every log for which this branch has a pin must still be there.
 When a branch has pins, a missing <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> stops the command.</p>
@@ -752,7 +752,7 @@ version put back, a file dropped, a removed entry restored. The fourth is a
 file nobody vouched for. A writer that can sign logs every file it writes. A
 record under <code class="docutils literal notranslate"><span class="pre">e/</span></code> loads whatever its file name is, so an old signed record
 saved under a new name would bring its entry back.</p>
-<p>The fifth group stops nothing, because a writer with no secret key cannot
+<p>The fifth group stops nothing; a writer with no secret key cannot
 log its files. While a signature is required, a command does not take such a
 fragment for an entry before <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--adopt</span></code>. The exception is <code class="docutils literal notranslate"><span class="pre">who</span></code> with no
 path: it verifies no record signature, and lists the path in a fragment with
@@ -1000,7 +1000,7 @@ checkout. It signs the checkpoint before it writes or removes anything under
 out.</p>
 <p>The first checkpoint names a new epoch. All its leaves have clock 1.
 <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> refuses an existing log and checks for a log this checkout
-remembers. Removing the log directory cannot silently start a new one.
+remembers. Removing the log directory cannot start a new one unnoticed.
 For an intentional removal, review the vault before <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">repin</span></code>.</p>
 <p>The plaintext <code class="docutils literal notranslate"><span class="pre">.vault/blob-index</span></code> is outside the log. <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">init</span></code> removes it
 once the log is on disk, and in a vault with a log no command writes it or

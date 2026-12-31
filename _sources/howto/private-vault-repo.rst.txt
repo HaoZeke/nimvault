@@ -30,7 +30,7 @@ Most explicit first:
 
 4. the current git repository, which is the behaviour that predates this
 
-The pointer file is the one to reach for day to day, because it makes
+The pointer file is the practical default day to day; it makes
 ``nimvault status`` work from the content repository with nothing else set up:
 
 .. code:: bash
@@ -39,12 +39,12 @@ The pointer file is the one to reach for day to day, because it makes
     printf '# vault lives here\n~/Git/private/dotfiles-vault\n' > .nimvault
     nimvault status        # reads the vault in the other repository
 
-Commit ``.nimvault``. It names a path, not a secret.
+Commit ``.nimvault``. It stores only a path.
 
 2 Moving an existing vault
 --------------------------
 
-The vault is self-contained: ``.vault/`` holds the manifest, the blobs and the
+The vault is self-contained: ``.vault/`` contains the manifest, the blobs and the
 data keys. Moving it is a directory move plus a pointer.
 
 .. code:: bash
@@ -88,5 +88,5 @@ rather than guessing:
 
     FATAL: `root` is set while the vault lives in another repository.
 
-Set ``root`` to an absolute path, or unset it so entries store a ``~/`` prefix,
-which is what makes a vault portable between machines anyway.
+Set ``root`` to an absolute path, or unset it so entries store a ``~/`` prefix
+and stay portable between machines.

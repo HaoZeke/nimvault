@@ -73,7 +73,7 @@ and the files that differ from the log.
       a40e7716c2d95b03  112 leaves  root 1c7d9e0f2a4b6c8d
     every file under .vault matches the log
 
-It exits 0 whatever it lists. ``nimvault check`` is the gate: it exits 2 when
+It exits 0 whatever it lists. ``nimvault check`` enforces the invariant: it exits 2 when
 a file differs from the log, and 1 when a record itself does not verify.
 
 Check the keys and the first checkpoint against a trusted copy when
@@ -274,7 +274,7 @@ A command refuses a shorter log on the same branch with exit code 2.
     FATAL: vault log 3f9c2a71d05be846 went back from 300 leaves to 288.
       This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
 
-This can happen when you restore an old log on the current branch,
+That failure can happen when you restore an old log on the current branch,
 stash uncommitted vault changes or step backwards during a bisect.
 Detached commits in one checkout share a single set of pins.
 
@@ -313,7 +313,7 @@ verifies, as a new clone does, and leaves what this checkout remembers alone:
 
     NIMVAULT_STATE_DIR=$(mktemp -d) nimvault get ~/.config/myapp/secrets.env
 
-Use a new directory for each step of a bisect, because the directory
+Use a new directory for each step of a bisect; the directory
 remembers the step before. ``git bisect run`` takes exit code 2 for a bad
 commit, so a script that calls nimvault needs this as well.
 
@@ -464,7 +464,7 @@ In a vault with a log, ``check --public-only`` compares the files under
 ``.vault/`` with the signed log, and ``anchor`` in the JSON is ``log``. A file
 that was altered, removed, or put back after its removal fails the check. So
 does a planted ``e/`` record under any name, and a planted payload with no
-fragment, because nobody without a signing key can add a line for it. The
+fragment, since nobody without a signing key can add a line for it. The
 blob-index comparison of a vault without a log detects accidental drift only.
 
 The log is the anchor whenever ``.vault/log/`` exists. When a log does not
@@ -472,7 +472,7 @@ verify, that is the one problem in the list and ``anchor`` is still ``log``: the
 check does not fall back to the blob-index.
 
 One kind of file passes without a line: an unsigned ``a/`` fragment and its
-payload, which is what the append of a public-key writer looks like. A
+payload, produced by the append of a public-key writer. A
 ``check`` with a secret key reports them until they are adopted.
 
 The job exits 2 when a file differs from the log or a log does not verify.
@@ -540,7 +540,7 @@ verifies with the keys that stay.
 4. Check the files again. To keep the epoch and all its leaves,
    endorse each checkpoint that depends on the retiring key. The
    example below shows how. To start a new epoch, export any history
-   you want to keep with ``nimvault log export --dir DIR``. Then run
+   to keep with ``nimvault log export --dir DIR``. Then run
    ``nimvault log init --reset`` on the machine with the new signing
    key and verify that only its log remains.
 

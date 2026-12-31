@@ -309,7 +309,7 @@ value wins:</p>
 </div>
 <p>Whitespace around the <code class="docutils literal notranslate"><span class="pre">=</span></code> is ignored, and so is a key nimvault does not know.
 Each key but <code class="docutils literal notranslate"><span class="pre">wrap</span></code> takes one value. Two lines that give it different ones are
-refused, because a reader sees the first and the program would use the last:</p>
+refused, since a reader sees the first and the program would use the last:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span><span data-line="1">FATAL: .vault/config has more than one signer line
 </span></pre></div>
 </div>
@@ -325,7 +325,7 @@ directory those names refer to. For example, <code class="docutils literal notra
 <code class="docutils literal notranslate"><span class="pre">unseal</span> <span class="pre">parts/key</span></code> both use the current directory for <code class="docutils literal notranslate"><span class="pre">parts/key</span></code>.
 A name beginning with <code class="docutils literal notranslate"><span class="pre">~/</span></code> still refers to the home directory.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">wrap</span></code></dt><dd><p>Repeatable. <code class="docutils literal notranslate"><span class="pre">&lt;glob&gt;:&lt;recipient&gt;[,&lt;recipient&gt;...]</span></code> – which
+<dt><code class="docutils literal notranslate"><span class="pre">wrap</span></code></dt><dd><p>Repeatable. <code class="docutils literal notranslate"><span class="pre">&lt;glob&gt;:&lt;recipient&gt;[,&lt;recipient&gt;...]</span></code> specifies which
 recipients may open the entries matching a path pattern. See below.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">backend</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">gpg</span></code> (default) or <code class="docutils literal notranslate"><span class="pre">age</span></code>. Also <code class="docutils literal notranslate"><span class="pre">NIMVAULT_BACKEND</span></code>. Any other
@@ -344,6 +344,10 @@ signs the checkpoints of the <a class="reference external" href="log.html">vault
 <dt><code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code></dt><dd><p>SSH allowed-signers file used to verify that signature.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">signer_identity</span></code></dt><dd><p>Principal to match inside <code class="docutils literal notranslate"><span class="pre">allowed_signers</span></code>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">keep_edits</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">yes</span></code> or <code class="docutils literal notranslate"><span class="pre">no</span></code> (default). With <code class="docutils literal notranslate"><span class="pre">yes</span></code>, <code class="docutils literal notranslate"><span class="pre">unseal</span></code> leaves a file
+on disk alone when no seal ever stored its content, lists it and exits 4.
+See <a class="reference external" href="cli.html">unseal</a>.</p>
 </dd>
 </dl>
 <section id="the-config-is-trusted-as-written">
@@ -422,7 +426,7 @@ before. <code class="docutils literal notranslate"><span class="pre">rotate</spa
 <p>If the vault has a <a class="reference external" href="log.html">vault log</a>, follow the
 <a class="reference external" href="../howto/vault-log.html">signer rotation procedure</a> before dropping a verification key.
 Keep both keys through the first rotation. Check the records and
-endorse each checkpoint that needs the retiring key. You can also
+endorse each checkpoint that needs the retiring key, or
 start a new epoch with the key that stays. Only then remove the old
 key, review the settings and repin. Use <code class="docutils literal notranslate"><span class="pre">rotate</span> <span class="pre">--rekey</span></code> for the final rotation
 when the old recipient must lose access to new ciphertext.</p>
@@ -466,8 +470,8 @@ keys before relying on this.</p>
 </section>
 <section id="break-glass-recovery">
 <h3><a class="toc-backref" href="#id13" role="doc-backlink">3.5 Break-glass recovery</a><a class="headerlink" href="#break-glass-recovery" title="Link to this heading">¶</a></h3>
-<p>Because a group takes several recipients, an offline key – generated once,
-printed or kept on removable media, never on any machine – can be added to
+<p>Because a group takes several recipients, an offline key (generated once,
+printed or kept on removable media, never on any machine) can be added to
 the general rule. It then opens the vault if every machine is lost, without a
 threshold scheme or any additional machinery.</p>
 </section>

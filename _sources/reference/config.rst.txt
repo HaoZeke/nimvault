@@ -36,7 +36,7 @@ If none are set, nimvault exits with an error.
 
 Whitespace around the ``=`` is ignored, and so is a key nimvault does not know.
 Each key but ``wrap`` takes one value. Two lines that give it different ones are
-refused, because a reader sees the first and the program would use the last:
+refused, since a reader sees the first and the program would use the last:
 
 .. code:: text
 
@@ -57,7 +57,7 @@ Recognized keys:
     A name beginning with ``~/`` still refers to the home directory.
 
 ``wrap``
-    Repeatable. ``<glob>:<recipient>[,<recipient>...]`` -- which
+    Repeatable. ``<glob>:<recipient>[,<recipient>...]`` specifies which
     recipients may open the entries matching a path pattern. See below.
 
 ``backend``
@@ -82,6 +82,11 @@ Recognized keys:
 
 ``signer_identity``
     Principal to match inside ``allowed_signers``.
+
+``keep_edits``
+    ``yes`` or ``no`` (default). With ``yes``, ``unseal`` leaves a file
+    on disk alone when no seal ever stored its content, lists it and exits 4.
+    See `unseal <cli.html>`_.
 
 2.1 The config is trusted as written
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -177,7 +182,7 @@ before. ``rotate --rekey`` encrypts the payloads again under new data keys.
 If the vault has a `vault log <log.html>`_, follow the
 `signer rotation procedure <../howto/vault-log.html>`_ before dropping a verification key.
 Keep both keys through the first rotation. Check the records and
-endorse each checkpoint that needs the retiring key. You can also
+endorse each checkpoint that needs the retiring key, or
 start a new epoch with the key that stays. Only then remove the old
 key, review the settings and repin. Use ``rotate --rekey`` for the final rotation
 when the old recipient must lose access to new ciphertext.
@@ -230,8 +235,8 @@ keys before relying on this.
 3.5 Break-glass recovery
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Because a group takes several recipients, an offline key -- generated once,
-printed or kept on removable media, never on any machine -- can be added to
+Because a group takes several recipients, an offline key (generated once,
+printed or kept on removable media, never on any machine) can be added to
 the general rule. It then opens the vault if every machine is lost, without a
 threshold scheme or any additional machinery.
 

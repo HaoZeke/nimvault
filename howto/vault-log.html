@@ -344,7 +344,7 @@ and the files that differ from the log.</p>
 </span><span data-line="4">every file under .vault matches the log
 </span></pre></div>
 </div>
-<p>It exits 0 whatever it lists. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> is the gate: it exits 2 when
+<p>It exits 0 whatever it lists. <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">check</span></code> enforces the invariant: it exits 2 when
 a file differs from the log, and 1 when a record itself does not verify.</p>
 <p>Check the keys and the first checkpoint against a trusted copy when
 you open a clone or a branch for the first time. A successful read
@@ -509,7 +509,7 @@ repinning either. The lock still covers the whole checkout.</p>
 </span><span data-line="2">  This machine has verified the longer log. If the history was rewritten on purpose, `nimvault log repin` accepts it.
 </span></pre></div>
 </div>
-<p>This can happen when you restore an old log on the current branch,
+<p>That failure can happen when you restore an old log on the current branch,
 stash uncommitted vault changes or step backwards during a bisect.
 Detached commits in one checkout share a single set of pins.</p>
 <p>A commit from before the first write of another checkout does not have that
@@ -538,7 +538,7 @@ verifies, as a new clone does, and leaves what this checkout remembers alone:</p
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span data-line="1"><span class="nv">NIMVAULT_STATE_DIR</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span><span class="w"> </span>nimvault<span class="w"> </span>get<span class="w"> </span>~/.config/myapp/secrets.env
 </span></pre></div>
 </div>
-<p>Use a new directory for each step of a bisect, because the directory
+<p>Use a new directory for each step of a bisect; the directory
 remembers the step before. <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">bisect</span> <span class="pre">run</span></code> takes exit code 2 for a bad
 commit, so a script that calls nimvault needs this as well.</p>
 </section>
@@ -664,13 +664,13 @@ there does not verify. With <code class="docutils literal notranslate"><span cla
 <code class="docutils literal notranslate"><span class="pre">.vault/</span></code> with the signed log, and <code class="docutils literal notranslate"><span class="pre">anchor</span></code> in the JSON is <code class="docutils literal notranslate"><span class="pre">log</span></code>. A file
 that was altered, removed, or put back after its removal fails the check. So
 does a planted <code class="docutils literal notranslate"><span class="pre">e/</span></code> record under any name, and a planted payload with no
-fragment, because nobody without a signing key can add a line for it. The
+fragment, since nobody without a signing key can add a line for it. The
 blob-index comparison of a vault without a log detects accidental drift only.</p>
 <p>The log is the anchor whenever <code class="docutils literal notranslate"><span class="pre">.vault/log/</span></code> exists. When a log does not
 verify, that is the one problem in the list and <code class="docutils literal notranslate"><span class="pre">anchor</span></code> is still <code class="docutils literal notranslate"><span class="pre">log</span></code>: the
 check does not fall back to the blob-index.</p>
 <p>One kind of file passes without a line: an unsigned <code class="docutils literal notranslate"><span class="pre">a/</span></code> fragment and its
-payload, which is what the append of a public-key writer looks like. A
+payload, produced by the append of a public-key writer. A
 <code class="docutils literal notranslate"><span class="pre">check</span></code> with a secret key reports them until they are adopted.</p>
 <p>The job exits 2 when a file differs from the log or a log does not verify.</p>
 <p>A fresh runner has no remembered checkpoints. Each run then accepts any log
@@ -727,7 +727,7 @@ Pull those changes before proceeding.</p></li>
 <li><p>Check the files again. To keep the epoch and all its leaves,
 endorse each checkpoint that depends on the retiring key. The
 example below shows how. To start a new epoch, export any history
-you want to keep with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">export</span> <span class="pre">--dir</span> <span class="pre">DIR</span></code>. Then run
+to keep with <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">export</span> <span class="pre">--dir</span> <span class="pre">DIR</span></code>. Then run
 <code class="docutils literal notranslate"><span class="pre">nimvault</span> <span class="pre">log</span> <span class="pre">init</span> <span class="pre">--reset</span></code> on the machine with the new signing
 key and verify that only its log remains.</p></li>
 <li><p>Remove the old key from the config or the allowed signers. Review the

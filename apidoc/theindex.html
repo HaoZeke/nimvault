@@ -1189,6 +1189,12 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
      refuseEdited = false)" href="nimvault/commands.html#seal%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc seal(repo: string; cfg: GpgConfig; force = false; only: seq[string] = @[];
      refuseEdited = false)</a></li>
           </ul></dd>
+<dt><a name="sealedBefore" href="#sealedBefore"><span>sealedBefore:</span></a></dt><dd><ul class="simple">
+<li><a class="reference external"
+          data-doc-search-tag="manifest: proc sealedBefore(repo: string; cfg: GpgConfig; id, digest: string;
+             verifySig = false; checkPresent = false): bool" href="nimvault/manifest.html#sealedBefore%2Cstring%2CGpgConfig%2Cstring%2Cstring">manifest: proc sealedBefore(repo: string; cfg: GpgConfig; id, digest: string;
+             verifySig = false; checkPresent = false): bool</a></li>
+          </ul></dd>
 <dt><a name="sealKey" href="#sealKey"><span>sealKey:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="manifest: proc sealKey(cfg: GpgConfig): string" href="nimvault/manifest.html#sealKey%2CGpgConfig">manifest: proc sealKey(cfg: GpgConfig): string</a></li>
@@ -1342,8 +1348,8 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <dt><a name="unseal" href="#unseal"><span>unseal:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
           data-doc-search-tag="commands: proc unseal(repo: string; cfg: GpgConfig; allowUnsigned = false;
-       only: seq[string] = @[])" href="nimvault/commands.html#unseal%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc unseal(repo: string; cfg: GpgConfig; allowUnsigned = false;
-       only: seq[string] = @[])</a></li>
+       only: seq[string] = @[]): seq[string]" href="nimvault/commands.html#unseal%2Cstring%2CGpgConfig%2Cseq%5Bstring%5D">commands: proc unseal(repo: string; cfg: GpgConfig; allowUnsigned = false;
+       only: seq[string] = @[]): seq[string]</a></li>
           </ul></dd>
 <dt><a name="unsealReport" href="#unsealReport"><span>unsealReport:</span></a></dt><dd><ul class="simple">
 <li><a class="reference external"
@@ -1523,7 +1529,7 @@ html:not([data-sembr]) .manual-services .sembr-toggle{display:none}
 <div class="twelve-columns footer">
         <span class="nim-sprite"></span>
         <br>
-        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-28 05:48:46 UTC</small>
+        <small style="color: var(--hint);">Made with Nim. Generated: 2026-12-31 20:56:32 UTC</small>
       </div>
     </div>
   </div>

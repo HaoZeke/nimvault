@@ -5,7 +5,7 @@ Threat model
 
 .. contents::
 
-This is the threat model for the CLI, not a third-party audit.
+This document is the threat model for the CLI rather than a third-party audit.
 
 Assets
 ------
@@ -100,7 +100,7 @@ all of that:
 - ``allowed_signers`` pointed at a file in the repository, or a changed
   ``signer_identity``, makes records signed with their ssh key verify.
 
-No signature in the vault can vouch for the file that names the signers.
+No signature in the vault can vouch for the file listing the signers.
 Review a diff to ``.vault/config`` as you would review code, and read it
 before the next ``unseal`` or ``seal`` on that checkout. A pull request that
 touches it changes the trust root. In a vault with a log a checkout remembers
@@ -150,23 +150,23 @@ hash to. Each branch remembers its last verified checkpoints.
 
 .. table::
 
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
-    | Change                                                  | Without a log                              | With a log                                                                                                                           |
-    +=========================================================+============================================+======================================================================================================================================+
-    | An older signed copy of one entry                       | verifies                                   | the files do not match their latest leaves; commands stop with exit code 2                                                           |
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
-    | One entry removed                                       | verifies, and the entry is absent          | the files are missing against the log; commands stop with exit code 2                                                                |
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
-    | A removed entry put back                                | verifies, and the entry is there again     | the latest leaves of the files record their removal; commands stop with exit code 2                                                  |
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
-    | All of ``.vault/`` put back, log included               | verifies                                   | the log is shorter than the checkpoint this checkout remembers; commands stop with exit code 2                                       |
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
-    | A line of ``.vault/config`` changed                     | is taken as it stands                      | differs from what this checkout remembers; commands stop with exit code 2                                                            |
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
-    | A file altered or planted, checked without a secret key | the blob-index shows accidental drift only | ``check --public-only`` fails, because nobody without a signing key can add a leaf; an unsigned ``a/`` fragment and its payload pass |
-    +---------------------------------------------------------+--------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------+
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
+    | Change                                                  | Without a log                              | With a log                                                                                                                    |
+    +=========================================================+============================================+===============================================================================================================================+
+    | An older signed copy of one entry                       | verifies                                   | the files do not match their latest leaves; commands stop with exit code 2                                                    |
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
+    | One entry removed                                       | verifies, and the entry is absent          | the files are missing against the log; commands stop with exit code 2                                                         |
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
+    | A removed entry put back                                | verifies, and the entry is there again     | the latest leaves of the files record their removal; commands stop with exit code 2                                           |
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
+    | All of ``.vault/`` put back, log included               | verifies                                   | the log is shorter than the checkpoint this checkout remembers; commands stop with exit code 2                                |
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
+    | A line of ``.vault/config`` changed                     | is taken as written                        | differs from what this checkout remembers; commands stop with exit code 2                                                     |
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
+    | A file altered or planted, checked without a secret key | the blob-index shows accidental drift only | ``check --public-only`` fails; nobody without a signing key can add a leaf (an unsigned ``a/`` fragment and its payload pass) |
+    +---------------------------------------------------------+--------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------+
 
-To hide one of the first three changes, the leaves that give it away have to
+To conceal one of the first three changes, the leaves that give it away have to
 go as well. That makes the log shorter or changes a leaf this checkout has
 verified, and a checkout refuses both.
 
@@ -212,8 +212,7 @@ What it does not change
   verified, or the reader must repin explicitly. A repin can also
   accept a rollback. All detached commits share one history.
 
-- Other programs. The vault lock keeps other nimvault commands out and
-  nothing else. A command signs the files it wrote, as they are on disk when
+- Other programs. The vault lock keeps out only other nimvault commands. A command signs the files it wrote, as they are on disk when
   it ends. What another program puts in one of them before that is signed with
   it; any other file it changed is not, and the next command compares it.
 
@@ -266,15 +265,15 @@ Limits that stay
 - A private vault repository is the way to keep ciphertext off a public
   remote. Rotation cannot reach the GitHub fork network.
 
-- ``--allow-unsigned`` is a migration hatch. It is not a daily mode. It
-  accepts an unsigned record from anyone who holds the recipient's public key
+- ``--allow-unsigned`` is a migration hatch rather than a daily mode. It
+  accepts an unsigned record from anyone who has the recipient's public key
   and can write to the repository. A signature that is present must still
   verify and come from a configured signer.
 
 In-repo review (2026-09)
 ------------------------
 
-Not a third-party audit. Findings from reading ``src/`` and the test suite,
+An internal review rather than a third-party audit. Findings from reading ``src/`` and the test suite,
 then fixing what was independently true:
 
 - ``add`` / ``rm`` / ``mv`` / ``add-dir`` used to drop the seal-key header (fixed).
@@ -357,7 +356,7 @@ Still accepted:
 
 - Old git objects survive ``rotate --rekey``. Nothing here rewrites history.
 
-- ``scan`` matches a fixed pattern list. It skips binaries, files over 2MB,
+- ``scan`` matches a fixed pattern list. It skips binaries, files over 2 MB,
   lines over 2000 characters, and dependency directories on a worktree walk.
 
 - ``--allow-unsigned`` remains a migration hatch: it accepts missing signatures
@@ -431,4 +430,4 @@ Still accepted:
 - With the age backend, a record whose stanza for this identity is corrupted
   reads as one for another wrap group: age reports both as no identity
   matched. ``unseal`` and ``check`` print how many records they skipped. The gpg
-  backend tells the two apart and fails.
+  backend distinguishes the two cases and fails.
