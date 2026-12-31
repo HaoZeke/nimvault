@@ -1027,10 +1027,49 @@ proc restoreProblems(repo: string, cfg: GpgConfig, entries: seq[VaultEntry],
       for work in works:
         discardPrivate(work)
 
+when defined(nimvaultTest):
+  ## Test seam: run after the history of an entry was read.
+  var unsealHistoryReadHook*: proc(destPath: string) {.closure.}
+
+proc holdsEdit(repo: string, cfg: GpgConfig, e: VaultEntry,
+               dest, sealed: string, requireSig: bool): bool =
+  ## Whether the file at `dest` says something no seal stored, which the sealed
+  ## copy with the digest `sealed` would write over. What an earlier seal stored
+  ## is no edit. A symbolic link is replaced, and the file it points to stays.
+  proc onDisk(): string =
+    if symlinkExists(dest) or not fileExists(dest): ""
+    else: vaultDigest(dest)
+  try:
+    let found = onDisk()
+    if found.len == 0 or found == sealed:
+      return false
+    if not sealedBefore(repo, cfg, e.id, found, verifySig = requireSig,
+                        checkPresent = true):
+      return true
+    when defined(nimvaultTest):
+      if unsealHistoryReadHook != nil:
+        unsealHistoryReadHook(dest)
+    # The history takes a while to read. What was written meanwhile is an edit.
+    onDisk() notin [found, sealed, ""]
+  except CatchableError:
+    # Nothing shows that the vault has what a file it cannot read says.
+    true
+
+proc keptLines(kept: seq[string]): string =
+  ## What `unseal` left alone, and the two ways on.
+  result = &"  kept {kept.len} file(s) with an edit that no seal stored:\n"
+  for path in kept:
+    result.add(&"    {path}\n")
+  result.add("  `nimvault seal PATH` takes the file on disk, " &
+             "`nimvault unseal --overwrite PATH` the sealed copy")
+
 proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
-             only: seq[string] = @[]) =
+             only: seq[string] = @[]): seq[string] {.discardable.} =
   ## Decrypt tracked entries back to their target paths. With no selector this
   ## restores the whole vault; with one it restores only what was named.
+  ##
+  ## The sealed copy goes over what is on disk. With `cfg.keepEdits` a file
+  ## with an edit that no seal stored stays as it is, and its path is returned.
   ##
   ## The selective form exists because all-or-nothing forces the caller to
   ## express any partial restore somewhere else. A machine that should hold a
@@ -1128,6 +1167,18 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
         for snap in snaps.mitems:
           discardSnapshot(snap)
 
+  template settle(e: VaultEntry, sp: StagedPath, job: Drain,
+                  hash: var OutputHash) =
+    ## Place the staged file, or leave the one on disk. The comparison comes
+    ## last, so an edit made while the vault was read counts as well.
+    if cfg.keepEdits and holdsEdit(repo, cfg, e, sp.destPath,
+                                   finishOutput(hash), requireSig):
+      result.add(e.path)
+    else:
+      placeStaged(sp, job)
+      inc placed
+      nvEcho(&"  {e.path}")
+
   # Then each entry is staged, decrypted, checked and placed before the next
   # is staged (direct blobs a batch at a time), so the descriptors held do not
   # grow with the vault. A failure here stops the run; what was already
@@ -1145,8 +1196,9 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
       var snap: BlobSnapshot
       try:
         snap = snapshotBlob(repo, cfg, e, requireSig)
+        var hash = beginOutput()
         var jobs = @[Drain(p: decryptWithDekStream(cfg, deks[e.id], snap.path, work),
-                           outFd: sp.fd)]
+                           outFd: sp.fd, hash: addr hash)]
         drain(jobs)
         var problem = decryptFailure(e, jobs[0])
         if problem.len == 0:
@@ -1154,18 +1206,17 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
         if problem.len > 0:
           refuse(problem)
         assertBlobMatches(repo, cfg, e, requireSig)
-        placeStaged(sp, jobs[0])
+        settle(e, sp, jobs[0], hash)
       finally:
         discardStaged(sp)
         discardSnapshot(snap)
         discardPrivate(work)
-      inc placed
-      nvEcho(&"  {e.path}")
 
     for first in countup(0, direct.high, batchSize):
       let batch = direct[first .. min(first + batchSize - 1, direct.high)]
       var sps: seq[StagedPath] = @[]
       var snaps: seq[BlobSnapshot] = @[]
+      var hashes = newSeqWith(batch.len, beginOutput())
       try:
         for e in batch:
           sps.add(stageBeside(resolvePath(cfg, e.path), cfg))
@@ -1173,7 +1224,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
           var snap = snapshotBlob(repo, cfg, batch[i], requireSig)
           snaps.add(snap)
           Drain(p: decryptStream(cfg, snap.path),
-                outFd: sps[i].fd))
+                outFd: sps[i].fd, hash: addr hashes[i]))
         drain(jobs)
         for k, e in batch:
           var problem = decryptFailure(e, jobs[k])
@@ -1184,9 +1235,7 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
         for e in batch:
           assertBlobMatches(repo, cfg, e, requireSig)
         for k, e in batch:
-          placeStaged(sps[k], jobs[k])
-          inc placed
-          nvEcho(&"  {e.path}")
+          settle(e, sps[k], jobs[k], hashes[k])
       finally:
         for sp in sps:
           discardStaged(sp)
@@ -1194,7 +1243,9 @@ proc unseal*(repo: string, cfg: GpgConfig, allowUnsigned = false,
           discardSnapshot(snap)
 
   warnUnignored(cfg, entries)
-  nvEcho(&"\nUnsealed {entries.len} file(s).")
+  nvEcho(&"\nUnsealed {placed} file(s).")
+  if result.len > 0:
+    stderr.writeLine(keptLines(result))
 
 proc noteUnopened(n: int, command: string) =
   ## A machine in one wrap group cannot do anything about the records of the
@@ -3430,8 +3481,10 @@ proc sealReport*(repo: string, cfg: GpgConfig): string =
 
 proc unsealReport*(repo: string, cfg: GpgConfig, allowUnsigned = false,
                    only: seq[string] = @[]): string =
-  unseal(repo, cfg, allowUnsigned, only)
-  "Unsealed vault entries.\n"
+  let kept = unseal(repo, cfg, allowUnsigned, only)
+  result = "Unsealed vault entries.\n"
+  if kept.len > 0:
+    result.add(keptLines(kept) & "\n")
 
 proc addReport*(repo, path: string, cfg: GpgConfig, noGitignore = false): string =
   add(repo, path, cfg, noGitignore)

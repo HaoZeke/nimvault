@@ -60,14 +60,25 @@ proc doSeal(path: seq[string] = @[], recipient = "", force = false, vault = "",
     let (repo, cfg) = prepare(recipient, vault, publicOnly, noninteractive)
     commands.seal(repo, cfg, force, path)
 
+const KeptAnEdit = 4
+  ## Exit code of an `unseal` that restored the rest and left an edited file.
+
 proc doUnseal(path: seq[string] = @[], recipient = "", allowUnsigned = false,
-              vault = "") =
+              vault = "", keepEdits = false, overwrite = false) =
   ## With no path this restores the whole vault, which is the long-standing
   ## behaviour. Naming paths restores only those, and a directory restores
-  ## everything beneath it.
+  ## everything beneath it. `--keep-edits` leaves a file with an edit that no
+  ## seal stored, names it and exits 4. `keep_edits = yes` in `.vault/config`
+  ## makes that the rule for the vault, and `--overwrite` lifts it once.
+  if keepEdits and overwrite:
+    stderr.writeLine "usage: nimvault unseal [PATH...] [--keep-edits | --overwrite]"
+    quit 1
   cliRun:
-    let (repo, cfg) = resolve(recipient, vault)
-    commands.unseal(repo, cfg, allowUnsigned, path)
+    var (repo, cfg) = resolve(recipient, vault)
+    if keepEdits or overwrite:
+      cfg.keepEdits = keepEdits
+    if commands.unseal(repo, cfg, allowUnsigned, path).len > 0:
+      quit KeptAnEdit
 
 proc doAdd(path: seq[string], recipient = "", noGitignore = false, vault = "",
            publicOnly = false, noninteractive = false) =
@@ -262,6 +273,8 @@ proc main*(args: seq[string] = commandLineParams()) =
     [doUnseal, cmdName = "unseal", positional = "path",
      help = {"recipient": rh, "vault": vh,
              "allowUnsigned": "accept records with no signature; a present one must verify",
+             "keepEdits": "leave a file with an edit that no seal stored; exit 4",
+             "overwrite": "write the sealed copy over an edit, also with keep_edits",
              "path": "restore only these entries (default: all)"}],
     [doAdd, cmdName = "add", positional = "path",
      help = {"recipient": rh, "vault": vh,

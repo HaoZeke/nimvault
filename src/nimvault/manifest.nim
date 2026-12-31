@@ -5,7 +5,9 @@ import std/[os, strutils, strformat, sysrand, tables, sets, sequtils, algorithm,
 import ./gpg
 import ./crypto
 import ./dek
+from ./fsat import burnString
 from ./tlog import shown
+from ./vaultrepo import gitCapture
 
 type
   EntryKind* = enum
@@ -682,6 +684,71 @@ proc loadManifest*(repo: string, verifySig = false,
                    cfg = GpgConfig(), checkPresent = false): seq[VaultEntry] =
   ## Entries only; see [loadManifestMeta] when the seal key matters.
   loadManifestMeta(repo, verifySig, cfg, checkPresent).entries
+
+proc sealedBefore*(repo: string, cfg: GpgConfig, id, digest: string,
+                   verifySig = false, checkPresent = false): bool =
+  ## Whether a commit of the vault records `digest` as the plaintext of entry
+  ## `id`. A file that says this is a copy from an earlier seal, and git still
+  ## has its payload.
+  ##
+  ## The record of the entry is asked, or the combined manifest where the vault
+  ## has no records. `--full-history` keeps the commits of a merged branch whose
+  ## version was not taken. A version that does not open or verify here counts
+  ## for nothing, and a vault without commits answers no.
+  let split = hasSplitEntries(repo)
+  let current = if split: findEntryFile(repo, cfg, id)
+                else: findManifest(repo, cfg)
+  if current.len == 0:
+    return false
+  let name = "./" & relativePath(current, repo, '/')
+  let log = gitCapture(repo, @["rev-list", "--full-history", "HEAD", "--", name],
+                       there = true)
+  if log.code != 0:
+    return false
+  let work = privateWorkDir()
+  defer: discardPrivate(work)
+
+  proc fetch(commit, suffix, dest: string): bool =
+    let blob = gitCapture(repo, @["cat-file", "blob", commit & ":" & name & suffix],
+                          there = true)
+    result = blob.code == 0
+    if result:
+      writePrivateFile(dest & suffix, blob.outp)
+
+  proc names(plain: string): bool =
+    if split:
+      let got = parseEntryPlain(plain)
+      return got.ok and got.entry.id == id and got.entry.contentHash == digest
+    parseCombined(plain).rows.anyIt(it.id == id and it.contentHash == digest)
+
+  let commits = log.outp.splitWhitespace
+  let step = if split: gpgParallelism() else: 1
+  for first in countup(0, commits.high, step):
+    var copies: seq[string] = @[]
+    for k in first .. min(first + step - 1, commits.high):
+      let copy = work / ("former-" & $k & current.splitFile.ext)
+      # The commit that removed the file has no version of it.
+      if fetch(commits[k], "", copy):
+        if cfg.effectiveSigner == "ssh":
+          discard fetch(commits[k], ".sig", copy)
+        copies.add(copy)
+    var plains: seq[string] = @[]
+    if split:
+      for got in decryptManyToString(cfg, copies, verifySig, checkPresent):
+        if got.err.len == 0:
+          plains.add(got.plain)
+    else:
+      # A combined manifest may be larger than one record is allowed to be.
+      for copy in copies:
+        try:
+          plains.add(verifyAndDecryptToString(cfg, copy, verifySig, checkPresent))
+        except CatchableError:
+          discard
+    for plain in plains.mitems:
+      result = result or names(plain)
+      burnString(plain)
+    if result:
+      return
 
 proc saveManifest*(repo: string, entries: seq[VaultEntry], cfg: GpgConfig,
                    sealKey = "", envelope = false,
