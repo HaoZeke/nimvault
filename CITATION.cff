@@ -11,5 +11,5 @@ authors:
 repository-code: "https://github.com/HaoZeke/nimvault"
 url: "https://nimvault.rgoswami.me/"
 license: MIT
-version: "0.7.0"
-date-released: "2026-12-28"
+version: "0.8.0"
+date-released: "2026-12-31"

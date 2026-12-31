@@ -4,6 +4,14 @@ Changelog
 
 .. towncrier release notes start
 
+nimvault 0.8.0 (2026-12-31)
+===========================
+
+Added
+-----
+
+- ``nimvault unseal --keep-edits`` leaves a file on disk alone when no seal ever stored its content. It restores the other files, lists the kept ones and exits with 4. ``keep_edits = yes`` in ``.vault/config`` does so on every run, and ``--overwrite`` takes the sealed copies for one run. (keep-edits)
+
 nimvault 0.7.0 (2026-12-28)
 ===========================
 

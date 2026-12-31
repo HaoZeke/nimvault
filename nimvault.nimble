@@ -1,5 +1,5 @@
 # Package
-version       = "0.7.0"
+version       = "0.8.0"
 author        = "Rohit Goswami"
 description   = "GPG-encrypted opaque-blob vault with hidden filenames"
 license       = "MIT"

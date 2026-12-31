@@ -1,2 +1,2 @@
 ## Single package version. cli, the C ABI and tmeta all read this.
-const Version* = "0.7.0"
+const Version* = "0.8.0"

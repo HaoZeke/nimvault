@@ -2,7 +2,7 @@
 
 The [release history](CHANGELOG.rst) lists changes by version.
 
-## [Unreleased]
+## [0.8.0](https://github.com/HaoZeke/nimvault/releases/tag/v0.8.0) - 2026-12-31
 
 ### Added
 
