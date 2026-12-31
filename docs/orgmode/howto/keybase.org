@@ -52,7 +52,7 @@ digraph G {
 GPG private keys are the single point of failure for any vault system. Without
 the private key, sealed blobs are unrecoverable. Keybase solves the
 distribution problem: your key is stored encrypted on Keybase's servers, tied
-to your identity, and retrievable on any machine where you can authenticate.
+to your identity, and retrievable on any authenticated machine.
 
 This avoids:
 
@@ -82,7 +82,7 @@ To verify the push worked:
 keybase pgp list
 #+end_src
 
-If you need to update the key after adding UIDs or extending expiry:
+If you need to update the key after adding user IDs or extending expiry:
 
 #+begin_src bash
 keybase pgp update

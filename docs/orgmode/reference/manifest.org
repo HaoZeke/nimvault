@@ -101,11 +101,11 @@ is in its ~# vault-wrap~ line: the first 16 hex digits of a SHA-256 over the
 backend, the recipient group of the entry's path, the signer and ~sign_key~. A
 record without that line goes by the seal key.
 
-A changed setting rewrites records and no payloads. A full ~seal~ writes again
+A changed setting rewrites only records and leaves payloads untouched. A full ~seal~ writes again
 each record it opens whose line is not what the configuration gives, and the
 stub when the seal key differs, so a rule for one path costs one record and
-the stub. A payload under its own data key names no recipient and carries no
-signature, so nothing in it depends on the settings. A payload with no data
+the stub. A payload under its own data key omits recipients and signatures,
+so nothing in it depends on the settings. A payload with no data
 key has the old recipient inside the blob, and is encrypted again under a
 fresh data key.
 
@@ -200,7 +200,7 @@ payload alone.
 
 A vault may hold both formats while a migration drains. The data key is the
 discriminator: an entry that has one is v6, an entry without is encrypted to
-the recipient directly. The two cannot disagree, because a key is only ever
+the recipient directly. The two cannot disagree; a key is only ever
 written by the encryption that used it.
 
 *** Key files
@@ -254,7 +254,7 @@ tamper signal. See [[file:../howto/machine-writers.org][machine writers]].
 A record signs one entry, and its id is the name of its file. It does not sign
 the set of entries, and it does not say which of two signed versions of an
 entry is the later one. The optional [[file:log.org][vault log]] signs both. In a
-vault that has one, a record that is not the one the log names stops every
+vault that has one, any record other than the one the log names stops every
 command that checks the files against the log, and ~check --public-only~
 compares the files with the signed log and not with the blob-index.
 
@@ -300,9 +300,9 @@ recipients and not signed. The path stays inside the ciphertext. Existing
 ~e/~ records, payloads, ~keys.*~ and the manifest are not opened and not
 rewritten.
 
-A signature on ~e/~ proves the long-term signing key produced that ciphertext.
-An encrypt-only fragment has no signature. A per-run key would prove only that
-the writer could sign what it had just written.
+A signature on ~e/~ establishes that the long-term signing key produced that
+ciphertext. An encrypt-only fragment has no signature. A per-run key would show
+only that the writer could sign what it had just written.
 
 A signed record wins when both exist for one id or one path. A keyed load
 does not trust an unsigned fragment while signing is required. ~rotate
