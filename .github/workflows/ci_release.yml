@@ -1,7 +1,7 @@
 name: Release
 on:
   push:
-    branches: ["feat/**", develop, main]
+    branches: [main]
     paths:
       - src/**
       - nimvault.nimble
@@ -11,9 +11,23 @@ on:
       - scripts/*release*.py
     tags:
       - "v*"
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - src/**
+      - nimvault.nimble
+      - tests/tplatform.nim
+      - .github/workflows/ci_release.yml
+      - .github/actions/nim-deps/action.yml
+      - scripts/*release*.py
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) }}
 
 jobs:
   check-tag:
