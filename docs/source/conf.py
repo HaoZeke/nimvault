@@ -11,7 +11,7 @@ extensions = [
 ]
 
 templates_path = ["_templates"]
-exclude_patterns = []
+exclude_patterns = [".well-known"]
 
 # -- Options for HTML output -------------------------------------------------
 html_theme = "shibuya"
@@ -63,5 +63,20 @@ def _link_org_chapter(app, pagename, templatename, context, doctree):
         context["page_source_suffix"] = ".org" if chapter.is_file() else None
 
 
+def _publish_well_known(app, exception):
+    """Copy .well-known discovery assets and .nojekyll into the HTML output."""
+    if exception is not None or app.builder.name not in ("html", "dirhtml"):
+        return
+    import shutil
+    from pathlib import Path as _Path
+
+    src_dir = _Path(app.confdir) / ".well-known"
+    out_dir = _Path(app.outdir)
+    if src_dir.is_dir():
+        shutil.copytree(src_dir, out_dir / ".well-known", dirs_exist_ok=True)
+    (out_dir / ".nojekyll").touch()
+
+
 def setup(app):
     app.connect("html-page-context", _link_org_chapter)
+    app.connect("build-finished", _publish_well_known)
