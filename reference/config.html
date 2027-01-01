@@ -9,14 +9,12 @@
   </script><link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=e1a1ceaf" />
     <link rel="stylesheet" type="text/css" href="../_static/shibuya.css?v=a318c5d4" />
     <link media="print" rel="stylesheet" type="text/css" href="../_static/print.css?v=20ff2c19" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-:root {
-  --sy-f-text: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
-  --sy-f-heading: "Inter", var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
-}
+    <style>
+  :root {
+    --sy-f-text: var(--sy-f-sys), var(--sy-f-cjk), sans-serif;
+    --sy-f-heading: var(--sy-f-text);
+    --sy-f-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
 </style>
     <meta name="description" content="GPG-backed opaque secret vault for managing dotfiles and private configuration alongside chezmoi."/>
   <meta property="og:type" content="website"/>
@@ -48,7 +46,10 @@
     }
   }
   </script>
-  <script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
+  <meta name="color-scheme" content="light dark">
+<link rel="service-doc" href="/llms.txt">
+<script defer src="../_static/webmcp.js"></script>
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="e50159f805825cb290dd8307e518b42a" data-errors="true"></script>
 <script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
 <script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
 <style>

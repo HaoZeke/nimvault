@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+  "skills": [
+    {
+      "name": "nimvault",
+      "type": "skill-md",
+      "description": "Encrypted secret and configuration vault documentation and Nim API reference for nimvault.",
+      "url": "https://nimvault.rgoswami.me/.well-known/agent-skills/nimvault/SKILL.md",
+      "digest": "sha256:d18882daa0e1a63f94afa78f418c050a138456b54b609fdc1953a4e3dc62c89e"
+    }
+  ]
+}
